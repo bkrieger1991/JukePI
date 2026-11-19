@@ -1,0 +1,135 @@
+"""Pygame display initialization and main 800x480 touchscreen loop."""
+
+import logging
+import os
+import time
+from typing import Optional
+
+# Must be set before importing pygame to prevent PipeWire / ALSA audio stream conflicts.
+os.environ["SDL_AUDIODRIVER"] = "dummy"
+
+import pygame
+
+from jonibox.state_machine import ScreenMode, StateMachine
+from jonibox.ui.screens.error_screen import ErrorScreen
+from jonibox.ui.screens.idle_screen import IdleScreen
+from jonibox.ui.screens.player_screen import PlayerScreen
+from jonibox.ui.screens.unknown_tag_screen import UnknownTagScreen
+
+logger = logging.getLogger(__name__)
+
+
+class UIRenderer:
+    """Owns the Pygame window, font resources, and 30 FPS screen dispatch loop."""
+
+    SCREEN_WIDTH: int = 800
+    SCREEN_HEIGHT: int = 480
+    BACKGROUND_COLOR: tuple[int, int, int] = (16, 20, 26)
+
+    def __init__(
+        self,
+        state_machine: StateMachine,
+        mascot_paths: Optional[list[str]] = None,
+        fullscreen: bool = True,
+        fps: int = 30,
+    ) -> None:
+        self.state_machine: StateMachine = state_machine
+        self.fullscreen: bool = fullscreen
+        self.fps: int = max(1, int(fps))
+
+        self.player_screen: PlayerScreen = PlayerScreen()
+        self.idle_screen: IdleScreen = IdleScreen(mascot_paths=mascot_paths)
+        self.unknown_tag_screen: UnknownTagScreen = UnknownTagScreen()
+        self.error_screen: ErrorScreen = ErrorScreen()
+
+        self._screen: Optional[pygame.Surface] = None
+        self._fonts: dict[str, pygame.font.Font] = {}
+        self._clock: Optional[pygame.time.Clock] = None
+        self._running: bool = False
+
+    def initialize(self) -> None:
+        """Initialize Pygame display surface, mouse visibility, and fonts."""
+        if self._screen is not None:
+            return
+
+        if os.name == "posix" and "DISPLAY" not in os.environ:
+            os.environ["DISPLAY"] = ":0"
+
+        pygame.init()
+        flags = (pygame.FULLSCREEN | pygame.NOFRAME) if self.fullscreen else 0
+        self._screen = pygame.display.set_mode((self.SCREEN_WIDTH, self.SCREEN_HEIGHT), flags)
+        pygame.display.set_caption("JoniBox")
+        pygame.mouse.set_visible(False)
+
+        self._fonts = {
+            "huge": pygame.font.SysFont("dejavusans", 34, bold=True),
+            "title": pygame.font.SysFont("dejavusans", 28, bold=True),
+            "med": pygame.font.SysFont("dejavusans", 20, bold=True),
+            "small": pygame.font.SysFont("dejavusans", 16),
+        }
+        self._clock = pygame.time.Clock()
+
+    def stop(self) -> None:
+        """Request the main rendering loop to exit cleanly."""
+        self._running = False
+
+    def run(self) -> None:
+        """Run the blocking Pygame event and rendering loop until stopped."""
+        self.initialize()
+        if self._screen is None or self._clock is None:
+            return
+
+        self._running = True
+        try:
+            while self._running:
+                now = time.time()
+                self.state_machine.update(
+                    now=now,
+                    is_scrubbing=self.player_screen.is_scrubbing,
+                )
+
+                mode = self.state_machine.get_screen_mode(now=now)
+                self._process_events(mode)
+                self._render_frame(mode, now)
+
+                pygame.display.flip()
+                self._clock.tick(self.fps)
+        finally:
+            self._running = False
+            pygame.quit()
+
+    def _process_events(self, mode: ScreenMode) -> None:
+        """Poll Pygame input events and route them to the active screen."""
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT or (
+                event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE
+            ):
+                self._running = False
+                return
+
+            if mode in (ScreenMode.PLAYING, ScreenMode.TAG_REMOVED_GRACE):
+                self.player_screen.handle_event(event, self.state_machine)
+
+    def _render_frame(self, mode: ScreenMode, now: float) -> None:
+        """Draw the active screen onto the display surface."""
+        if self._screen is None:
+            return
+
+        self._screen.fill(self.BACKGROUND_COLOR)
+
+        if mode in (ScreenMode.PLAYING, ScreenMode.TAG_REMOVED_GRACE):
+            self.player_screen.draw(self._screen, self._fonts, self.state_machine, now)
+        elif mode == ScreenMode.ERROR:
+            self.error_screen.draw(
+                self._screen,
+                self._fonts,
+                self.state_machine.error_message or "",
+            )
+        elif mode == ScreenMode.UNKNOWN_TAG:
+            self.unknown_tag_screen.draw(
+                self._screen,
+                self._fonts,
+                self.state_machine.unknown_tag_display or "",
+            )
+        else:
+            self.idle_screen.draw(self._screen, self._fonts)

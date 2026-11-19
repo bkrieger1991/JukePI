@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "device_name": "JoniBox",
+  "volume": {
+    "max_hardware_limit": 60,
+    "current_virtual_volume": 40,
+    "startup_volume": 35
+  },
+  "playback": {
+    "grace_period_seconds": 10,
+    "seek_step_seconds": 15
+  },
+  "display": {
+    "idle_timeout_seconds": 300,
+    "sleep_mode_enabled": true
+  },
+  "usage_limits": {
+    "enabled": false,
+    "morning_start": "07:00",
+    "evening_end": "20:00",
+    "weekend_morning_start": "08:00",
+    "weekend_evening_end": "21:00"
+  },
+  "network": {
+    "api_port": 8080,
+    "api_token": ""
+  }
+}

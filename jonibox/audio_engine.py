@@ -1,0 +1,234 @@
+"""MPV subprocess lifecycle manager and JSON IPC audio controller."""
+
+from dataclasses import dataclass
+import json
+import logging
+import os
+import socket
+import subprocess
+import time
+from typing import Any, Optional
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class PlaybackStatus:
+    """Snapshot of the current MPV playback state and track metadata."""
+
+    time_pos: float = 0.0
+    duration: float = 0.0
+    playlist_pos: int = 0
+    media_title: Optional[str] = None
+    artist: Optional[str] = None
+    album: Optional[str] = None
+    volume: float = 35.0
+    paused: bool = False
+
+
+class AudioEngine:
+    """Controls audio playback exclusively through an external mpv IPC socket."""
+
+    def __init__(self, socket_path: str = "/tmp/mpvsocket", startup_volume: int = 35) -> None:
+        self.socket_path: str = socket_path
+        self.startup_volume: int = max(0, min(100, int(startup_volume)))
+        self._process: Optional[subprocess.Popen[bytes]] = None
+
+    def start(self) -> bool:
+        """Launch the background mpv daemon and wait briefly for its IPC socket."""
+        if self._process is not None and self._process.poll() is None:
+            return True
+
+        self._remove_stale_socket()
+        cmd = [
+            "mpv",
+            "--idle=yes",
+            "--keep-open=yes",
+            f"--input-ipc-server={self.socket_path}",
+            "--no-video",
+            f"--volume={self.startup_volume}",
+        ]
+        try:
+            self._process = subprocess.Popen(
+                cmd,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            logger.info("Started mpv with PID %d on socket %s", self._process.pid, self.socket_path)
+        except OSError as exc:
+            logger.error("Failed to start mpv process: %s", exc)
+            self._process = None
+            return False
+
+        deadline = time.monotonic() + 0.5
+        while time.monotonic() < deadline:
+            if os.path.exists(self.socket_path):
+                return True
+            time.sleep(0.05)
+
+        return True
+
+    def stop_process(self) -> None:
+        """Terminate the mpv subprocess gracefully and remove the IPC socket."""
+        proc = self._process
+        self._process = None
+        if proc is not None:
+            try:
+                if proc.poll() is None:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=2.0)
+                    except subprocess.TimeoutExpired:
+                        logger.warning("mpv did not terminate in time; forcing kill.")
+                        proc.kill()
+                        proc.wait(timeout=1.0)
+            except OSError as exc:
+                logger.warning("Error while stopping mpv process: %s", exc)
+
+        self._remove_stale_socket()
+
+    def _remove_stale_socket(self) -> None:
+        """Delete an existing IPC socket path if present."""
+        if os.path.exists(self.socket_path):
+            try:
+                os.remove(self.socket_path)
+            except OSError:
+                pass
+
+    def send_command(self, command: list[Any], timeout: float = 0.2) -> Optional[dict[str, Any]]:
+        """Send a JSON IPC command to mpv and return the parsed response dict."""
+        if not os.path.exists(self.socket_path):
+            return None
+
+        address_family = getattr(socket, "AF_UNIX", socket.AF_INET)
+        payload = json.dumps({"command": command}) + "\n"
+        try:
+            with socket.socket(address_family, socket.SOCK_STREAM) as client:
+                client.settimeout(timeout)
+                client.connect(self.socket_path)
+                client.sendall(payload.encode("utf-8"))
+                raw_response = client.recv(4096)
+        except OSError:
+            return None
+
+        if not raw_response:
+            return None
+
+        decoded = raw_response.decode("utf-8", errors="replace")
+        fallback_obj: Optional[dict[str, Any]] = None
+        for line in decoded.splitlines():
+            stripped = line.strip()
+            if not stripped:
+                continue
+            try:
+                parsed = json.loads(stripped)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(parsed, dict):
+                if "event" not in parsed:
+                    return parsed
+                if fallback_obj is None:
+                    fallback_obj = parsed
+        return fallback_obj
+
+    def get_property(self, prop_name: str, default: Any = None) -> Any:
+        """Fetch an mpv property value via IPC, returning default on failure."""
+        response = self.send_command(["get_property", prop_name])
+        if response and "data" in response and response["data"] is not None:
+            return response["data"]
+        return default
+
+    def set_property(self, prop_name: str, value: Any) -> bool:
+        """Set an mpv property value via IPC."""
+        response = self.send_command(["set_property", prop_name, value])
+        if response is None:
+            return False
+        error = response.get("error")
+        return error in (None, "success")
+
+    def load_album_files(self, files: list[str]) -> None:
+        """Replace the current mpv playlist with files and start playback."""
+        if not files:
+            return
+        self.send_command(["stop"])
+        for index, file_path in enumerate(files):
+            mode = "replace" if index == 0 else "append"
+            self.send_command(["loadfile", file_path, mode])
+        self.play()
+
+    def play(self) -> None:
+        """Resume or start playback."""
+        self.set_property("pause", False)
+
+    def pause(self) -> None:
+        """Pause playback immediately."""
+        self.set_property("pause", True)
+
+    def stop(self) -> None:
+        """Stop playback and clear the active item."""
+        self.send_command(["stop"])
+
+    def next_track(self) -> None:
+        """Advance to the next track in the current playlist."""
+        self.send_command(["playlist-next"])
+
+    def prev_track(self) -> None:
+        """Return to the previous track in the current playlist."""
+        self.send_command(["playlist-prev"])
+
+    def seek_absolute(self, target_seconds: float) -> None:
+        """Seek to an absolute timestamp in seconds within the current track."""
+        clamped = max(0.0, float(target_seconds))
+        self.send_command(["seek", clamped, "absolute"])
+
+    def add_volume(self, delta: int) -> None:
+        """Adjust mpv volume relative to the current level."""
+        self.send_command(["add", "volume", int(delta)])
+
+    def set_volume(self, volume: float) -> None:
+        """Set mpv volume to a specific value."""
+        clamped = max(0.0, min(100.0, float(volume)))
+        self.set_property("volume", clamped)
+
+    def poll_status(self, fallback_time_pos: float = 0.0) -> PlaybackStatus:
+        """Query mpv properties to build a consolidated PlaybackStatus snapshot."""
+        raw_time_pos = self.get_property("time-pos", fallback_time_pos)
+        raw_duration = self.get_property("duration", 0.0)
+        raw_playlist_pos = self.get_property("playlist-pos", 0)
+        raw_volume = self.get_property("volume", float(self.startup_volume))
+        raw_paused = self.get_property("pause", False)
+
+        return PlaybackStatus(
+            time_pos=_safe_float(raw_time_pos, fallback_time_pos),
+            duration=_safe_float(raw_duration, 0.0),
+            playlist_pos=_safe_int(raw_playlist_pos, 0),
+            media_title=_optional_str(self.get_property("media-title")),
+            artist=_optional_str(self.get_property("metadata/by-key/artist")),
+            album=_optional_str(self.get_property("metadata/by-key/album")),
+            volume=_safe_float(raw_volume, float(self.startup_volume)),
+            paused=bool(raw_paused),
+        )
+
+
+def _safe_float(value: Any, default: float) -> float:
+    """Convert value to float, falling back to default on conversion errors."""
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _safe_int(value: Any, default: int) -> int:
+    """Convert value to int, falling back to default on conversion errors."""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _optional_str(value: Any) -> Optional[str]:
+    """Convert truthy non-empty metadata values to str."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text if text else None

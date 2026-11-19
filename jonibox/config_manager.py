@@ -1,0 +1,300 @@
+"""Configuration loading, validation, and path resolution for JoniBox."""
+
+from dataclasses import asdict, dataclass, field
+import json
+import logging
+import os
+import re
+import tempfile
+import threading
+from typing import Any, Optional
+
+logger = logging.getLogger(__name__)
+
+_TIME_PATTERN = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _clamp_int(value: Any, default: int, min_val: int, max_val: Optional[int] = None) -> int:
+    """Parse an integer from untrusted input and clamp it to safe bounds."""
+    if isinstance(value, bool):
+        return default
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return default
+    if parsed < min_val:
+        parsed = min_val
+    if max_val is not None and parsed > max_val:
+        parsed = max_val
+    return parsed
+
+
+def _parse_bool(value: Any, default: bool) -> bool:
+    """Parse a boolean value safely, falling back to default if invalid."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered in ("true", "1", "yes"):
+            return True
+        if lowered in ("false", "0", "no"):
+            return False
+    return default
+
+
+def _parse_time_str(value: Any, default: str) -> str:
+    """Validate an HH:MM 24-hour time string."""
+    if isinstance(value, str):
+        candidate = value.strip()
+        if _TIME_PATTERN.match(candidate):
+            return candidate
+    return default
+
+
+def _deep_merge(base: dict[str, Any], updates: dict[str, Any]) -> dict[str, Any]:
+    """Recursively merge partial dictionary updates into a copy of base."""
+    merged = dict(base)
+    for key, value in updates.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = _deep_merge(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
+
+
+@dataclass
+class VolumeConfig:
+    """Audio volume settings and hardware ceiling configuration."""
+
+    max_hardware_limit: int = 60
+    current_virtual_volume: int = 40
+    startup_volume: int = 35
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "VolumeConfig":
+        """Build a validated VolumeConfig from a raw dictionary."""
+        raw = data if isinstance(data, dict) else {}
+        return cls(
+            max_hardware_limit=_clamp_int(raw.get("max_hardware_limit"), 60, 1, 100),
+            current_virtual_volume=_clamp_int(raw.get("current_virtual_volume"), 40, 0, 100),
+            startup_volume=_clamp_int(raw.get("startup_volume"), 35, 0, 100),
+        )
+
+
+@dataclass
+class PlaybackConfig:
+    """Playback timing and seeking behavior configuration."""
+
+    grace_period_seconds: int = 10
+    seek_step_seconds: int = 15
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "PlaybackConfig":
+        """Build a validated PlaybackConfig from a raw dictionary."""
+        raw = data if isinstance(data, dict) else {}
+        return cls(
+            grace_period_seconds=_clamp_int(raw.get("grace_period_seconds"), 10, 1),
+            seek_step_seconds=_clamp_int(raw.get("seek_step_seconds"), 15, 1),
+        )
+
+
+@dataclass
+class DisplayConfig:
+    """Display power-saving and sleep timeout settings."""
+
+    idle_timeout_seconds: int = 300
+    sleep_mode_enabled: bool = True
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "DisplayConfig":
+        """Build a validated DisplayConfig from a raw dictionary."""
+        raw = data if isinstance(data, dict) else {}
+        return cls(
+            idle_timeout_seconds=_clamp_int(raw.get("idle_timeout_seconds"), 300, 10),
+            sleep_mode_enabled=_parse_bool(raw.get("sleep_mode_enabled"), True),
+        )
+
+
+@dataclass
+class UsageLimitsConfig:
+    """Bedtime / permitted listening hours configuration."""
+
+    enabled: bool = False
+    morning_start: str = "07:00"
+    evening_end: str = "20:00"
+    weekend_morning_start: str = "08:00"
+    weekend_evening_end: str = "21:00"
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "UsageLimitsConfig":
+        """Build a validated UsageLimitsConfig from a raw dictionary."""
+        raw = data if isinstance(data, dict) else {}
+        return cls(
+            enabled=_parse_bool(raw.get("enabled"), False),
+            morning_start=_parse_time_str(raw.get("morning_start"), "07:00"),
+            evening_end=_parse_time_str(raw.get("evening_end"), "20:00"),
+            weekend_morning_start=_parse_time_str(raw.get("weekend_morning_start"), "08:00"),
+            weekend_evening_end=_parse_time_str(raw.get("weekend_evening_end"), "21:00"),
+        )
+
+
+@dataclass
+class NetworkConfig:
+    """Local REST API server networking configuration."""
+
+    api_port: int = 8080
+    api_token: str = ""
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "NetworkConfig":
+        """Build a validated NetworkConfig from a raw dictionary."""
+        raw = data if isinstance(data, dict) else {}
+        token = raw.get("api_token", "")
+        return cls(
+            api_port=_clamp_int(raw.get("api_port"), 8080, 1, 65535),
+            api_token=str(token) if token is not None else "",
+        )
+
+
+@dataclass
+class JoniBoxConfig:
+    """Top-level persistent JoniBox device configuration."""
+
+    version: int = 1
+    device_name: str = "JoniBox"
+    volume: VolumeConfig = field(default_factory=VolumeConfig)
+    playback: PlaybackConfig = field(default_factory=PlaybackConfig)
+    display: DisplayConfig = field(default_factory=DisplayConfig)
+    usage_limits: UsageLimitsConfig = field(default_factory=UsageLimitsConfig)
+    network: NetworkConfig = field(default_factory=NetworkConfig)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "JoniBoxConfig":
+        """Validate and deserialize a complete or partial configuration dictionary."""
+        raw = data if isinstance(data, dict) else {}
+        device_name = str(raw.get("device_name") or "JoniBox").strip() or "JoniBox"
+        return cls(
+            version=_clamp_int(raw.get("version"), 1, 1),
+            device_name=device_name,
+            volume=VolumeConfig.from_dict(raw.get("volume")),
+            playback=PlaybackConfig.from_dict(raw.get("playback")),
+            display=DisplayConfig.from_dict(raw.get("display")),
+            usage_limits=UsageLimitsConfig.from_dict(raw.get("usage_limits")),
+            network=NetworkConfig.from_dict(raw.get("network")),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize configuration dataclasses into a plain JSON-compatible dict."""
+        return asdict(self)
+
+
+def resolve_config_path() -> str:
+    """Resolve the active config.json path for Pi or development environments."""
+    env_path = os.environ.get("JONIBOX_CONFIG_PATH")
+    if env_path:
+        return env_path
+    pi_home = "/home/jonibox"
+    if os.path.isdir(pi_home):
+        return os.path.join(pi_home, "config.json")
+    return os.path.join(_REPO_ROOT, "config.json")
+
+
+def resolve_music_dir() -> str:
+    """Resolve the root directory containing album folders."""
+    env_path = os.environ.get("JONIBOX_MUSIC_DIR")
+    if env_path:
+        return env_path
+    pi_music = "/home/jonibox/music"
+    if os.path.isdir(pi_music):
+        return pi_music
+    return os.path.join(_REPO_ROOT, "music")
+
+
+def resolve_mpv_socket() -> str:
+    """Resolve the IPC socket path used to communicate with mpv."""
+    return os.environ.get("JONIBOX_MPV_SOCKET") or "/tmp/mpvsocket"
+
+
+def resolve_mascot_paths() -> list[str]:
+    """Return ordered candidate file paths for the idle mascot illustration."""
+    candidates = [
+        "/home/jonibox/music/idle_mascot.jpg",
+        "/home/jonibox/idle_mascot.jpg",
+        os.path.join(resolve_music_dir(), "idle_mascot.jpg"),
+        os.path.join(_REPO_ROOT, "assets", "idle_mascot.jpg"),
+    ]
+    deduped: list[str] = []
+    for path in candidates:
+        if path not in deduped:
+            deduped.append(path)
+    return deduped
+
+
+class ConfigManager:
+    """Thread-safe manager for loading, validating, and persisting config.json."""
+
+    def __init__(self, config_path: Optional[str] = None) -> None:
+        self.config_path: str = config_path or resolve_config_path()
+        self._lock = threading.RLock()
+        self._config: JoniBoxConfig = self.load()
+
+    def load(self) -> JoniBoxConfig:
+        """Load and validate configuration from disk, creating defaults if missing."""
+        with self._lock:
+            if not os.path.exists(self.config_path):
+                logger.info("Config file %s not found; using default configuration.", self.config_path)
+                self._config = JoniBoxConfig()
+                return self._config
+
+            try:
+                with open(self.config_path, "r", encoding="utf-8") as handle:
+                    raw_data = json.load(handle)
+                if not isinstance(raw_data, dict):
+                    raise ValueError("Configuration root must be a JSON object.")
+                self._config = JoniBoxConfig.from_dict(raw_data)
+            except (OSError, ValueError, json.JSONDecodeError) as exc:
+                logger.warning("Failed to load config from %s (%s); falling back to defaults.", self.config_path, exc)
+                self._config = JoniBoxConfig()
+            return self._config
+
+    def save(self, config: Optional[JoniBoxConfig] = None) -> bool:
+        """Persist the active or supplied configuration atomically to disk."""
+        with self._lock:
+            target = config if config is not None else self._config
+            self._config = target
+            parent_dir = os.path.dirname(os.path.abspath(self.config_path))
+            if parent_dir:
+                os.makedirs(parent_dir, exist_ok=True)
+
+            tmp_path: Optional[str] = None
+            try:
+                fd, tmp_path = tempfile.mkstemp(prefix=".config_", suffix=".tmp", dir=parent_dir or ".")
+                with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                    json.dump(target.to_dict(), handle, indent=2, ensure_ascii=False)
+                    handle.write("\n")
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                os.replace(tmp_path, self.config_path)
+                return True
+            except OSError as exc:
+                logger.error("Failed to save configuration to %s: %s", self.config_path, exc)
+                if tmp_path and os.path.exists(tmp_path):
+                    try:
+                        os.remove(tmp_path)
+                    except OSError:
+                        pass
+                return False
+
+    def update(self, partial_data: dict[str, Any]) -> JoniBoxConfig:
+        """Merge partial dictionary updates, validate them, and persist to disk."""
+        with self._lock:
+            merged = _deep_merge(self._config.to_dict(), partial_data)
+            validated = JoniBoxConfig.from_dict(merged)
+            self.save(validated)
+            return self._config
+
+    def get_config(self) -> JoniBoxConfig:
+        """Return the current in-memory validated configuration."""
+        with self._lock:
+            return self._config

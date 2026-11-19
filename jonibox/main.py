@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Application entry point and thread/process lifecycle coordinator for JoniBox."""
+
+import logging
+import os
+import signal
+import sys
+from types import FrameType
+from typing import Optional
+
+# Enforce dummy Pygame audio driver before any pygame import to avoid PipeWire conflicts.
+os.environ["SDL_AUDIODRIVER"] = "dummy"
+if os.name == "posix":
+    os.environ.setdefault("DISPLAY", ":0")
+
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, _PROJECT_ROOT)
+
+from jonibox.audio_engine import AudioEngine
+from jonibox.config_manager import (
+    ConfigManager,
+    resolve_mascot_paths,
+    resolve_mpv_socket,
+    resolve_music_dir,
+)
+from jonibox.library_scanner import LibraryScanner
+from jonibox.rfid_service import RFIDService
+from jonibox.state_machine import StateMachine
+from jonibox.ui.renderer import UIRenderer
+
+logger = logging.getLogger(__name__)
+
+
+def _configure_logging() -> None:
+    """Configure root console logging format and level."""
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    )
+
+
+def main() -> int:
+    """Initialize all JoniBox subsystems, run the UI loop, and shut down cleanly."""
+    _configure_logging()
+    logger.info("Starting JoniBox core application.")
+
+    config_manager = ConfigManager()
+    config = config_manager.get_config()
+
+    library_scanner = LibraryScanner(music_dir=resolve_music_dir())
+    library_scanner.scan()
+
+    audio_engine = AudioEngine(
+        socket_path=resolve_mpv_socket(),
+        startup_volume=config.volume.startup_volume,
+    )
+    if not audio_engine.start():
+        logger.warning("mpv audio backend could not be started cleanly.")
+
+    state_machine = StateMachine(
+        config_manager=config_manager,
+        library_scanner=library_scanner,
+        audio_engine=audio_engine,
+    )
+
+    rfid_service = RFIDService(
+        on_tag_placed=state_machine.on_tag_placed,
+        on_tag_removed=state_machine.on_tag_removed,
+    )
+    rfid_service.start()
+
+    renderer = UIRenderer(
+        state_machine=state_machine,
+        mascot_paths=resolve_mascot_paths(),
+    )
+
+    def _handle_shutdown_signal(signum: int, _frame: Optional[FrameType]) -> None:
+        logger.info("Received signal %d; shutting down JoniBox.", signum)
+        renderer.stop()
+
+    signal.signal(signal.SIGINT, _handle_shutdown_signal)
+    if hasattr(signal, "SIGTERM"):
+        signal.signal(signal.SIGTERM, _handle_shutdown_signal)
+
+    try:
+        renderer.run()
+    finally:
+        logger.info("Cleaning up RFID service and MPV audio engine.")
+        rfid_service.stop()
+        audio_engine.stop_process()
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

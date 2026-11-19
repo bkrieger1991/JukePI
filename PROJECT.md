@@ -469,7 +469,7 @@ sudo systemctl enable jonibox.service
 
 To ensure maximum code quality, prevent AI context exhaustion, and allow rigorous manual verification at each phase, execution MUST proceed through sequential milestones:
 
-### Milestone 1: JoniBox Core Modularization (Raspberry Pi)
+### Milestone 1: JoniBox Core Modularization (Raspberry Pi) [DONE]
 * Refactor the validated prototype into clean, single-responsibility modules:
   - `config_manager.py`: Configuration loading, validation, and defaults.
   - `rfid_service.py`: Non-blocking RC522 polling thread with debouncing.
