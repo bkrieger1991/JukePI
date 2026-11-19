@@ -20,7 +20,7 @@ from mutagen import File as MutagenFile
 from PIL import Image, ImageDraw
 import requests
 
-from jonibox.library_scanner import LibraryScanner
+from jonibox.library_scanner import LibraryScanner, _parse_bool_flag
 from jonibox_manager.models import (
     AlbumImportResult,
     ImportProgressUpdate,
@@ -358,6 +358,143 @@ def extract_audio_tags(album_dir: str) -> tuple[str, str]:
     return ("", "")
 
 
+def scan_local_album_metadata(
+    folder_path: str,
+    include_cover_bytes: bool = True,
+) -> SpotifyAlbumMetadata:
+    """Inspect a local directory of audio files and build a preview metadata object."""
+    clean_path = str(folder_path or "").strip()
+    if not clean_path or not os.path.isdir(clean_path):
+        raise SpotifyImportError(
+            "Bitte ein gültiges lokales Album- oder Hörbuch-Verzeichnis auswählen."
+        )
+
+    abs_dir = os.path.abspath(clean_path)
+    folder_name = os.path.basename(os.path.normpath(abs_dir)) or "album"
+    audio_entries = sorted(
+        entry
+        for entry in os.listdir(abs_dir)
+        if entry.lower().endswith(LibraryScanner.SUPPORTED_AUDIO_EXTENSIONS)
+        and os.path.isfile(os.path.join(abs_dir, entry))
+    )
+    if not audio_entries:
+        raise SpotifyImportError(
+            "Im ausgewählten Verzeichnis wurden keine unterstützten Audio-Dateien gefunden."
+        )
+
+    manifest_title = ""
+    manifest_artist = ""
+    manifest_audiobook = False
+    manifest_path = os.path.join(abs_dir, "album.json")
+    if os.path.isfile(manifest_path):
+        try:
+            with open(manifest_path, "r", encoding="utf-8") as handle:
+                parsed = json.load(handle)
+            if isinstance(parsed, dict):
+                manifest_title = str(parsed.get("titel") or "").strip()
+                manifest_artist = str(parsed.get("interpret") or "").strip()
+                manifest_audiobook = _parse_bool_flag(parsed.get("audiobook", False))
+        except (OSError, json.JSONDecodeError):
+            pass
+
+    tracks: list[SpotifyTrackPreview] = []
+    detected_album = ""
+    detected_artist = ""
+
+    for idx, entry in enumerate(audio_entries, start=1):
+        full_path = os.path.join(abs_dir, entry)
+        stem = os.path.splitext(entry)[0]
+        match = _LEADING_TRACK_NUMBER_RE.match(stem)
+        fallback_num = int(match.group(1)) if match else idx
+        fallback_title = match.group(2).strip() if match else stem
+
+        track_title = fallback_title
+        track_artist = ""
+        track_num = fallback_num
+        duration_secs = 0
+
+        try:
+            audio = MutagenFile(full_path, easy=True)
+        except Exception:
+            audio = None
+
+        if audio is not None:
+            info = getattr(audio, "info", None)
+            if info is not None and getattr(info, "length", None):
+                duration_secs = max(0, int(round(float(info.length))))
+
+            tags = getattr(audio, "tags", None)
+            if tags:
+                title_vals = tags.get("title") or []
+                if title_vals and str(title_vals[0]).strip():
+                    track_title = str(title_vals[0]).strip()
+
+                artist_vals = tags.get("artist") or tags.get("albumartist") or []
+                if artist_vals and str(artist_vals[0]).strip():
+                    track_artist = str(artist_vals[0]).strip()
+
+                album_vals = tags.get("album") or []
+                if not detected_album and album_vals and str(album_vals[0]).strip():
+                    detected_album = str(album_vals[0]).strip()
+
+                album_artist_vals = tags.get("albumartist") or tags.get("artist") or []
+                if not detected_artist and album_artist_vals and str(album_artist_vals[0]).strip():
+                    detected_artist = str(album_artist_vals[0]).strip()
+
+                num_vals = tags.get("tracknumber") or []
+                if num_vals:
+                    raw_num = str(num_vals[0]).split("/", 1)[0].strip()
+                    if raw_num.isdigit():
+                        track_num = int(raw_num)
+
+        tracks.append(
+            SpotifyTrackPreview(
+                track_number=track_num,
+                title=track_title,
+                artist=track_artist,
+                duration_seconds=duration_secs,
+                track_url=full_path,
+            )
+        )
+
+    final_title = detected_album or manifest_title or folder_name
+    final_artist = detected_artist or manifest_artist or "Unbekannter Künstler"
+
+    cover_bytes: Optional[bytes] = None
+    if include_cover_bytes:
+        raw_cover: Optional[bytes] = None
+        for cover_name in LibraryScanner.COVER_FILENAMES:
+            cover_candidate = os.path.join(abs_dir, cover_name)
+            if os.path.isfile(cover_candidate):
+                try:
+                    with open(cover_candidate, "rb") as handle:
+                        raw_cover = handle.read()
+                    break
+                except OSError:
+                    raw_cover = None
+        if raw_cover is None:
+            raw_cover = extract_embedded_cover_bytes(abs_dir)
+        if raw_cover:
+            try:
+                cover_bytes = normalize_cover_image(raw_cover)
+            except SpotifyImportError:
+                cover_bytes = raw_cover
+
+    return SpotifyAlbumMetadata(
+        source_url=abs_dir,
+        canonical_url=abs_dir,
+        spotify_id=folder_name,
+        source_type="local",
+        title=final_title,
+        artist=final_artist,
+        track_count=len(tracks),
+        cover_url=None,
+        tracks=tracks,
+        cover_image_bytes=cover_bytes,
+        audiobook=manifest_audiobook,
+    )
+
+
 class SpotDLProgressParser:
     """Parses real-time spotdl CLI stdout lines into normalized German progress updates."""
 
@@ -642,7 +779,20 @@ def _fetch_spotdl_library_metadata(canonical_url: str, source_type: str, spotify
 
 
 def find_ffmpeg_executable() -> Optional[str]:
-    """Locate ffmpeg on PATH or in standard Windows installation directories."""
+    """Locate ffmpeg in PyInstaller bundles, PATH, or standard Windows directories."""
+    bundle_dirs: list[str] = []
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        bundle_dirs.append(str(meipass))
+    if getattr(sys, "frozen", False):
+        bundle_dirs.append(os.path.dirname(os.path.abspath(sys.executable)))
+
+    for bundle_dir in bundle_dirs:
+        for binary_name in ("ffmpeg.exe", "ffmpeg"):
+            candidate = os.path.join(bundle_dir, binary_name)
+            if os.path.isfile(candidate):
+                return os.path.realpath(candidate)
+
     on_path = shutil.which("ffmpeg")
     if on_path:
         return os.path.realpath(on_path)
@@ -715,10 +865,32 @@ class SpotifyImporter:
             return self._ffmpeg_executable
         return find_ffmpeg_executable()
 
+    def ensure_ffmpeg_available(self) -> Optional[str]:
+        """Return an available ffmpeg path or attempt automatic download into ~/.spotdl."""
+        ffmpeg_path = self.resolve_ffmpeg_executable()
+        if ffmpeg_path:
+            return ffmpeg_path
+
+        try:
+            from spotdl.utils.config import get_spotdl_path
+            from spotdl.utils.ffmpeg import download_ffmpeg
+
+            os.makedirs(get_spotdl_path(), exist_ok=True)
+            downloaded = download_ffmpeg()
+            if downloaded and os.path.isfile(str(downloaded)):
+                return os.path.realpath(str(downloaded))
+        except Exception as exc:
+            logger.warning("Automatic ffmpeg download fallback failed: %s", exc)
+
+        return self.resolve_ffmpeg_executable()
+
     def resolve_spotdl_command(self) -> list[str]:
         """Resolve the command prefix used to invoke the spotdl CLI."""
         if self._spotdl_executable:
             return [self._spotdl_executable]
+
+        if getattr(sys, "frozen", False):
+            return [sys.executable, "--internal-spotdl"]
 
         venv_dir = os.path.dirname(sys.executable)
         for binary_name in ("spotdl.exe", "spotdl"):
@@ -895,11 +1067,11 @@ class SpotifyImporter:
         resolved_type = source_type or parsed_type
         os.makedirs(output_dir, exist_ok=True)
 
+        ffmpeg_path = self.ensure_ffmpeg_available()
         cmd = self.build_spotdl_command(canonical_url, output_dir, source_type=resolved_type)
         env = os.environ.copy()
         env["PYTHONIOENCODING"] = "utf-8"
         env["PYTHONUNBUFFERED"] = "1"
-        ffmpeg_path = self.resolve_ffmpeg_executable()
         if ffmpeg_path:
             ffmpeg_dirs: list[str] = []
             for candidate_dir in (
@@ -1015,6 +1187,7 @@ class SpotifyImporter:
         titel: str = "",
         interpret: str = "",
         cover_bytes: Optional[bytes] = None,
+        audiobook: bool = False,
     ) -> tuple[str, str, list[str], str]:
         """Finalize track ordering, cover.jpg (>=500x500), and album.json in album_dir."""
         clean_tag = str(tag_id or "").strip()
@@ -1064,6 +1237,7 @@ class SpotifyImporter:
             "tag_id": clean_tag,
             "titel": final_titel,
             "interpret": final_interpret,
+            "audiobook": bool(audiobook),
         }
         with open(manifest_path, "w", encoding="utf-8") as handle:
             json.dump(manifest_payload, handle, indent=2, ensure_ascii=False)
@@ -1177,6 +1351,140 @@ class SpotifyImporter:
 
         return "rest"
 
+    def fetch_local_metadata(
+        self,
+        folder_path: str,
+        include_cover_bytes: bool = True,
+    ) -> SpotifyAlbumMetadata:
+        """Inspect a local album/audiobook directory and return preview metadata."""
+        return scan_local_album_metadata(folder_path, include_cover_bytes=include_cover_bytes)
+
+    @staticmethod
+    def _copy_local_album_files(
+        source_dir: str,
+        staging_dir: str,
+        on_progress: Optional[Callable[[ImportProgressUpdate], None]] = None,
+    ) -> None:
+        """Copy supported audio tracks and optional cover artwork into staging_dir."""
+        audio_entries = sorted(
+            entry
+            for entry in os.listdir(source_dir)
+            if entry.lower().endswith(LibraryScanner.SUPPORTED_AUDIO_EXTENSIONS)
+            and os.path.isfile(os.path.join(source_dir, entry))
+        )
+        if not audio_entries:
+            raise SpotifyImportError(
+                "Im ausgewählten Verzeichnis wurden keine unterstützten Audio-Dateien gefunden."
+            )
+
+        total = len(audio_entries)
+        for idx, entry in enumerate(audio_entries, start=1):
+            shutil.copy2(os.path.join(source_dir, entry), os.path.join(staging_dir, entry))
+            if on_progress is not None:
+                progress = 0.15 + (0.65 * idx / total)
+                on_progress(
+                    ImportProgressUpdate(
+                        stage="packaging",
+                        progress=progress,
+                        message=f"Bereite lokale Dateien vor ({idx} von {total}) …",
+                        current_track=idx,
+                        total_tracks=total,
+                        track_title=entry,
+                    )
+                )
+
+        for cover_name in LibraryScanner.COVER_FILENAMES:
+            src_cover = os.path.join(source_dir, cover_name)
+            if os.path.isfile(src_cover):
+                shutil.copy2(src_cover, os.path.join(staging_dir, cover_name))
+                break
+
+    def _run_staged_pipeline(
+        self,
+        clean_tag: str,
+        final_titel: str,
+        final_interpret: str,
+        folder_name: str,
+        metadata: SpotifyAlbumMetadata,
+        prepare_fn: Callable[[str], None],
+        deploy_mode: str,
+        smb_share_root: Optional[str],
+        on_progress: Optional[Callable[[ImportProgressUpdate], None]],
+        work_dir: Optional[str],
+        audiobook: bool = False,
+    ) -> AlbumImportResult:
+        """Stage audio files, assemble package, deploy to JoniBox, and trigger rescan."""
+        import tempfile
+
+        def _emit(update: ImportProgressUpdate) -> None:
+            if on_progress is not None:
+                on_progress(update)
+
+        if work_dir:
+            album_dir = os.path.join(work_dir, folder_name)
+            os.makedirs(album_dir, exist_ok=True)
+            temp_ctx = None
+        else:
+            temp_ctx = tempfile.TemporaryDirectory(prefix="jonibox_import_")
+            album_dir = os.path.join(temp_ctx.name, folder_name)
+            os.makedirs(album_dir, exist_ok=True)
+
+        try:
+            prepare_fn(album_dir)
+
+            _emit(
+                ImportProgressUpdate(
+                    stage="packaging",
+                    progress=0.84,
+                    message="Erstelle album.json und optimiere Cover-Bild …",
+                    total_tracks=metadata.track_count,
+                )
+            )
+            final_titel, final_interpret, track_files, _cover_path = self.assemble_package(
+                album_dir=album_dir,
+                tag_id=clean_tag,
+                titel=final_titel,
+                interpret=final_interpret,
+                cover_bytes=metadata.cover_image_bytes,
+                audiobook=audiobook,
+            )
+
+            used_method = self.deploy_package(
+                album_dir=album_dir,
+                tag_id=clean_tag,
+                deploy_mode=deploy_mode,
+                smb_share_root=smb_share_root,
+                on_progress=_emit,
+            )
+
+            _emit(
+                ImportProgressUpdate(
+                    stage="completed",
+                    progress=1.0,
+                    message=(
+                        f"Fertig! „{final_titel}“ ({len(track_files)} Titel) "
+                        f"wurde erfolgreich übertragen."
+                    ),
+                    current_track=len(track_files),
+                    total_tracks=len(track_files),
+                )
+            )
+
+            return AlbumImportResult(
+                success=True,
+                tag_id=clean_tag,
+                titel=final_titel,
+                interpret=final_interpret,
+                folder_name=folder_name,
+                track_count=len(track_files),
+                deploy_method=used_method,
+                local_package_path=album_dir if work_dir else None,
+                audiobook=bool(audiobook),
+            )
+        finally:
+            if temp_ctx is not None:
+                temp_ctx.cleanup()
+
     def run_import_pipeline(
         self,
         spotify_url: str,
@@ -1189,6 +1497,7 @@ class SpotifyImporter:
         on_progress: Optional[Callable[[ImportProgressUpdate], None]] = None,
         cancel_event: Optional[threading.Event] = None,
         work_dir: Optional[str] = None,
+        audiobook: bool = False,
     ) -> AlbumImportResult:
         """Execute the full metadata -> download -> package -> deploy -> rescan workflow."""
         clean_tag = str(tag_id or "").strip()
@@ -1227,18 +1536,7 @@ class SpotifyImporter:
                 fallback=f"album_{clean_tag}",
             )
 
-            import tempfile
-
-            if work_dir:
-                album_dir = os.path.join(work_dir, folder_name)
-                os.makedirs(album_dir, exist_ok=True)
-                temp_ctx = None
-            else:
-                temp_ctx = tempfile.TemporaryDirectory(prefix="jonibox_import_")
-                album_dir = os.path.join(temp_ctx.name, folder_name)
-                os.makedirs(album_dir, exist_ok=True)
-
-            try:
+            def _prepare_spotdl(album_dir: str) -> None:
                 _emit(
                     ImportProgressUpdate(
                         stage="downloading",
@@ -1257,56 +1555,19 @@ class SpotifyImporter:
                     progress_range=(0.08, 0.80),
                 )
 
-                _emit(
-                    ImportProgressUpdate(
-                        stage="packaging",
-                        progress=0.84,
-                        message="Erstelle album.json und optimiere Cover-Bild …",
-                        total_tracks=metadata.track_count,
-                    )
-                )
-                final_titel, final_interpret, track_files, _cover_path = self.assemble_package(
-                    album_dir=album_dir,
-                    tag_id=clean_tag,
-                    titel=final_titel,
-                    interpret=final_interpret,
-                    cover_bytes=metadata.cover_image_bytes,
-                )
-
-                used_method = self.deploy_package(
-                    album_dir=album_dir,
-                    tag_id=clean_tag,
-                    deploy_mode=deploy_mode,
-                    smb_share_root=smb_share_root,
-                    on_progress=_emit,
-                )
-
-                _emit(
-                    ImportProgressUpdate(
-                        stage="completed",
-                        progress=1.0,
-                        message=(
-                            f"Fertig! „{final_titel}“ ({len(track_files)} Titel) "
-                            f"wurde erfolgreich übertragen."
-                        ),
-                        current_track=len(track_files),
-                        total_tracks=len(track_files),
-                    )
-                )
-
-                return AlbumImportResult(
-                    success=True,
-                    tag_id=clean_tag,
-                    titel=final_titel,
-                    interpret=final_interpret,
-                    folder_name=folder_name,
-                    track_count=len(track_files),
-                    deploy_method=used_method,
-                    local_package_path=album_dir if work_dir else None,
-                )
-            finally:
-                if temp_ctx is not None:
-                    temp_ctx.cleanup()
+            return self._run_staged_pipeline(
+                clean_tag=clean_tag,
+                final_titel=final_titel,
+                final_interpret=final_interpret,
+                folder_name=folder_name,
+                metadata=metadata,
+                prepare_fn=_prepare_spotdl,
+                deploy_mode=deploy_mode,
+                smb_share_root=smb_share_root,
+                on_progress=_emit,
+                work_dir=work_dir,
+                audiobook=audiobook,
+            )
 
         except SpotifyImportError as exc:
             is_cancelled = cancel_event is not None and cancel_event.is_set()
@@ -1324,6 +1585,7 @@ class SpotifyImporter:
                 interpret=final_interpret,
                 folder_name=folder_name,
                 error_message=str(exc),
+                audiobook=bool(audiobook),
             )
         except Exception as exc:
             logger.exception("Unexpected Spotify import pipeline failure: %s", exc)
@@ -1336,4 +1598,105 @@ class SpotifyImporter:
                 interpret=final_interpret,
                 folder_name=folder_name,
                 error_message=msg,
+                audiobook=bool(audiobook),
+            )
+
+    def run_local_import_pipeline(
+        self,
+        local_dir: str,
+        tag_id: str,
+        title_override: str = "",
+        artist_override: str = "",
+        metadata: Optional[SpotifyAlbumMetadata] = None,
+        deploy_mode: str = "auto",
+        smb_share_root: Optional[str] = None,
+        on_progress: Optional[Callable[[ImportProgressUpdate], None]] = None,
+        work_dir: Optional[str] = None,
+        audiobook: bool = False,
+    ) -> AlbumImportResult:
+        """Package a local audio directory with album.json + cover.jpg and deploy to JoniBox."""
+        clean_tag = str(tag_id or "").strip()
+        final_titel = str(title_override or "").strip()
+        final_interpret = str(artist_override or "").strip()
+        folder_name = ""
+
+        def _emit(update: ImportProgressUpdate) -> None:
+            if on_progress is not None:
+                on_progress(update)
+
+        try:
+            if not clean_tag:
+                raise SpotifyImportError("Bitte zuerst eine NFC-Kachel-ID eingeben oder übernehmen.")
+
+            clean_dir = str(local_dir or "").strip()
+            if not clean_dir or not os.path.isdir(clean_dir):
+                raise SpotifyImportError(
+                    "Bitte ein gültiges lokales Album- oder Hörbuch-Verzeichnis auswählen."
+                )
+            abs_dir = os.path.abspath(clean_dir)
+
+            if (
+                metadata is None
+                or metadata.source_type != "local"
+                or os.path.abspath(metadata.canonical_url or "") != abs_dir
+            ):
+                _emit(
+                    ImportProgressUpdate(
+                        stage="metadata",
+                        progress=0.08,
+                        message="Lese lokale Album-Metadaten ein …",
+                    )
+                )
+                metadata = self.fetch_local_metadata(abs_dir, include_cover_bytes=True)
+
+            if not final_titel:
+                final_titel = (metadata.title or os.path.basename(abs_dir)).strip()
+            if not final_interpret:
+                final_interpret = (metadata.artist or "Unbekannter Künstler").strip()
+
+            folder_name = build_album_slug(
+                final_titel,
+                final_interpret,
+                fallback=f"album_{clean_tag}",
+            )
+
+            return self._run_staged_pipeline(
+                clean_tag=clean_tag,
+                final_titel=final_titel,
+                final_interpret=final_interpret,
+                folder_name=folder_name,
+                metadata=metadata,
+                prepare_fn=lambda album_dir: self._copy_local_album_files(
+                    abs_dir, album_dir, on_progress=_emit
+                ),
+                deploy_mode=deploy_mode,
+                smb_share_root=smb_share_root,
+                on_progress=_emit,
+                work_dir=work_dir,
+                audiobook=audiobook,
+            )
+
+        except SpotifyImportError as exc:
+            _emit(ImportProgressUpdate(stage="error", progress=1.0, message=str(exc)))
+            return AlbumImportResult(
+                success=False,
+                tag_id=clean_tag,
+                titel=final_titel,
+                interpret=final_interpret,
+                folder_name=folder_name,
+                error_message=str(exc),
+                audiobook=bool(audiobook),
+            )
+        except Exception as exc:
+            logger.exception("Unexpected local album import failure: %s", exc)
+            msg = f"Unerwarteter Fehler beim lokalen Import: {exc}"
+            _emit(ImportProgressUpdate(stage="error", progress=1.0, message=msg))
+            return AlbumImportResult(
+                success=False,
+                tag_id=clean_tag,
+                titel=final_titel,
+                interpret=final_interpret,
+                folder_name=folder_name,
+                error_message=msg,
+                audiobook=bool(audiobook),
             )

@@ -126,7 +126,7 @@ The Raspberry Pi application is implemented in Python 3, structured into loosely
 │           ├── system.py           # Reboot, shutdown, service restart
 │           ├── library.py          # Album list, metadata, upload handler
 │           └── status.py           # Health, WiFi, current track, volume
-├── music/                          # Samba share root (\\musikbox\Musik)
+├── music/                          # Samba share root (\\jonibox\Musik)
 │   ├── idle_mascot_day.jpg         # Daytime idle mascot illustration
 │   ├── idle_mascot_evening.jpg     # Evening/night idle mascot illustration
 │   ├── bedtime_mascot.jpg          # Bedtime mascot illustration
@@ -239,7 +239,7 @@ The device runs a deterministic finite state machine (`state_machine.py`) handli
 
 ## 6. HTTP REST API Specification (Pi Backend)
 
-A lightweight FastAPI service runs on `http://musikbox.local:8080`.
+A lightweight FastAPI service runs on `http://jonibox.local:8080`.
 
 | Method | Endpoint | Description | Request Payload / Params |
 |---|---|---|---|
@@ -266,8 +266,8 @@ The Windows application serves as the primary administration and content-managem
   * **Modern Aesthetics:** Native dark-mode appearance matching contemporary audio software (rounded corners, smooth sliders, high-DPI scaling).
   * **Packaging:** Compiles into a single, standalone Windows `.exe` using `PyInstaller` (`--noconsole --onefile`).
 * **Alternative Option:** `PySide6` (Qt for Python) if native OS styling or complex multi-threading (`QThread`) is preferred.
-* **Network Protocol:** HTTP/REST to the JoniBox API on port 8080 + optional SMB direct file access (`\\musikbox\Musik`).
-* **Auto-Discovery:** mDNS / Zeroconf resolving `http://musikbox.local:8080` or manual IP fallback.
+* **Network Protocol:** HTTP/REST to the JoniBox API on port 8080 + optional SMB direct file access (`\\jonibox\Musik`).
+* **Auto-Discovery:** mDNS / Zeroconf resolving `http://jonibox.local:8080` or manual IP fallback.
 
 ### 7.2 The "All-in-One" Spotify Import Pipeline
 
@@ -317,7 +317,7 @@ The core parent workflow is executed in three frictionless steps:
      }
      ```
    * **Transfer Options:**
-     * *Direct SMB Transfer (Fastest):* Copies the completed folder directly to the mounted network share `\\musikbox\Musik\<album_slug>\`.
+     * *Direct SMB Transfer (Fastest):* Copies the completed folder directly to the mounted network share `\\jonibox\Musik\<album_slug>\`.
      * *REST API Upload:* Packages the folder into a zip payload and posts to `POST /api/library/upload`.
    * **Rescan Trigger:** Sends `POST /api/library/rescan` to the Pi. The new album is immediately playable.
 

@@ -3,11 +3,52 @@
 from dataclasses import asdict, dataclass
 import json
 import logging
+import math
 import os
+import tempfile
 import threading
 from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
+
+
+def _parse_bool_flag(value: Any) -> bool:
+    """Parse a boolean flag from JSON/form values safely."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered in ("true", "1", "yes", "ja"):
+            return True
+        if lowered in ("false", "0", "no", "nein", ""):
+            return False
+    return False
+
+
+def _parse_non_negative_int(value: Any, default: int = 0) -> int:
+    """Parse a non-negative integer from JSON metadata, returning default on error."""
+    if value is None or isinstance(value, bool):
+        return default
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return default
+    return max(0, parsed)
+
+
+def _parse_non_negative_float(value: Any, default: float = 0.0) -> float:
+    """Parse a finite non-negative float from JSON metadata, returning default on error."""
+    if value is None or isinstance(value, bool):
+        return default
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(parsed):
+        return default
+    return max(0.0, parsed)
 
 
 @dataclass
@@ -20,6 +61,9 @@ class Album:
     files: list[str]
     cover: Optional[str]
     path: str
+    audiobook: bool = False
+    saved_track_index: int = 0
+    saved_time_pos: float = 0.0
 
     def __getitem__(self, key: str) -> Any:
         """Allow dictionary-style field access for backward compatibility."""
@@ -97,6 +141,31 @@ class LibraryScanner:
             logger.warning("Skipping album %s with no supported audio files.", album_dir)
             return None
 
+        audiobook = _parse_bool_flag(data.get("audiobook", False))
+        saved_track_index = 0
+        saved_time_pos = 0.0
+        if audiobook:
+            raw_track: Any = 0
+            for key in ("saved_track_index", "track_index", "resume_track", "track"):
+                if key in data and data[key] is not None:
+                    raw_track = data[key]
+                    break
+
+            raw_pos: Any = 0.0
+            for key in ("saved_time_pos", "time_pos", "resume_pos", "second", "seconds", "position"):
+                if key in data and data[key] is not None:
+                    raw_pos = data[key]
+                    break
+
+            parsed_track = _parse_non_negative_int(raw_track, default=0)
+            parsed_pos = _parse_non_negative_float(raw_pos, default=0.0)
+            if 0 <= parsed_track < len(audio_files):
+                saved_track_index = parsed_track
+                saved_time_pos = round(max(0.0, parsed_pos), 2)
+            else:
+                saved_track_index = 0
+                saved_time_pos = 0.0
+
         cover_path = self._find_cover_art(album_dir)
         return Album(
             tag_id=tag_id,
@@ -105,6 +174,9 @@ class LibraryScanner:
             files=audio_files,
             cover=cover_path,
             path=album_dir,
+            audiobook=audiobook,
+            saved_track_index=saved_track_index,
+            saved_time_pos=saved_time_pos,
         )
 
     def _collect_audio_files(self, album_dir: str) -> list[str]:
@@ -143,3 +215,58 @@ class LibraryScanner:
         """Return a shallow copy of the indexed album library."""
         with self._lock:
             return dict(self._library)
+
+    def save_audiobook_progress(self, tag_id: str, track_index: int, time_pos: float) -> bool:
+        """Persist track index and second offset into an audiobook's album.json."""
+        clean_tag = str(tag_id).strip()
+        with self._lock:
+            album = self._library.get(clean_tag)
+            if album is None or not album.audiobook:
+                return False
+
+            if album.files:
+                clamped_track = max(0, min(len(album.files) - 1, int(track_index)))
+            else:
+                clamped_track = max(0, int(track_index))
+            clamped_pos = round(max(0.0, float(time_pos)), 2)
+
+            album.saved_track_index = clamped_track
+            album.saved_time_pos = clamped_pos
+
+            manifest_path = os.path.join(album.path, "album.json")
+            manifest: dict[str, Any] = {}
+            if os.path.isfile(manifest_path):
+                try:
+                    with open(manifest_path, "r", encoding="utf-8") as handle:
+                        parsed = json.load(handle)
+                    if isinstance(parsed, dict):
+                        manifest = parsed
+                except (OSError, json.JSONDecodeError):
+                    manifest = {}
+
+            manifest["tag_id"] = album.tag_id
+            manifest["titel"] = album.titel
+            manifest["interpret"] = album.interpret
+            manifest["audiobook"] = True
+            manifest["saved_track_index"] = clamped_track
+            manifest["saved_time_pos"] = clamped_pos
+
+            tmp_path: Optional[str] = None
+            try:
+                os.makedirs(album.path, exist_ok=True)
+                fd, tmp_path = tempfile.mkstemp(prefix=".album_", suffix=".tmp", dir=album.path)
+                with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                    json.dump(manifest, handle, indent=2, ensure_ascii=False)
+                    handle.write("\n")
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                os.replace(tmp_path, manifest_path)
+                return True
+            except OSError as exc:
+                logger.warning("Failed to persist audiobook progress to %s: %s", manifest_path, exc)
+                if tmp_path and os.path.exists(tmp_path):
+                    try:
+                        os.remove(tmp_path)
+                    except OSError:
+                        pass
+                return False

@@ -271,6 +271,7 @@ class SpotifyAlbumMetadata:
     cover_url: Optional[str] = None
     tracks: list[SpotifyTrackPreview] = field(default_factory=list)
     cover_image_bytes: Optional[bytes] = field(default=None, repr=False)
+    audiobook: bool = False
 
     @property
     def total_duration_seconds(self) -> int:
@@ -301,8 +302,14 @@ class SpotifyAlbumMetadata:
         source_url = _as_str(raw.get("source_url"), "")
         canonical_url = _as_str(raw.get("canonical_url"), source_url)
         source_type = _as_str(raw.get("source_type"), "album").lower() or "album"
-        if source_type not in ("album", "playlist", "track"):
+        if source_type not in ("album", "playlist", "track", "local"):
             source_type = "album"
+
+        raw_audiobook = raw.get("audiobook", False)
+        if isinstance(raw_audiobook, str):
+            audiobook = raw_audiobook.strip().lower() in ("true", "1", "yes", "ja")
+        else:
+            audiobook = bool(raw_audiobook)
 
         return cls(
             source_url=source_url,
@@ -315,6 +322,7 @@ class SpotifyAlbumMetadata:
             cover_url=_as_optional_str(raw.get("cover_url")),
             tracks=tracks,
             cover_image_bytes=cover_bytes,
+            audiobook=audiobook,
         )
 
 
@@ -348,3 +356,4 @@ class AlbumImportResult:
     deploy_method: str = ""
     local_package_path: Optional[str] = None
     error_message: Optional[str] = None
+    audiobook: bool = False

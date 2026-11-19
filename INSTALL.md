@@ -248,7 +248,7 @@ With SSH key authentication configured between Windows and the Raspberry Pi, dep
 .\deploy.ps1
 ```
 
-Default target is `jonibox@musikbox.local` (`/home/jonibox`). You can override host, user, or flags as needed:
+Default target is `jonibox@jonibox.local` (`/home/jonibox`). You can override host, user, or flags as needed:
 
 ```powershell
 # Deploy to a specific IP or hostname
@@ -288,7 +288,7 @@ spotdl --download-ffmpeg
 
 #### Launching `JoniBox Manager` from Python
 
-Run the desktop admin client from the repository root (uses mDNS auto-discovery for `musikbox.local:8080` by default):
+Run the desktop admin client from the repository root (uses mDNS auto-discovery for `jonibox.local:8080` by default):
 
 ```powershell
 python -m jonibox_manager
@@ -306,12 +306,16 @@ Switch to the **„🎵 Spotify-Album-Importer“** tab in `JoniBox Manager` (or
 
 1. **Spotify-Quelle & Vorschau:** Paste a Spotify album or playlist URL (`https://open.spotify.com/album/...` or `playlist/...`) and click **„🔍 Metadaten laden“** to inspect the cover artwork, title, artist, and track list.
 2. **NFC-Kachel zuweisen:** Place a new unassigned resin tile on the JoniBox and click **„⚡ Letzte gescannte Kachel von Box übernehmen“** (`GET /api/status/last-unknown-tag`) or type the UID manually.
-3. **Download & Bereitstellung:** Choose the transfer mode (**Automatisch**, **REST-API Upload (HTTP ZIP)** via `POST /api/library/upload`, or **Direkter SMB-Transfer** to `\\musikbox\Musik`) and click **„🚀 Album herunterladen & auf JoniBox übertragen“**. The app downloads MP3 tracks via `spotdl` with a live progress bar, normalizes `cover.jpg` (>= 500x500 px) and `album.json`, deploys the folder, and triggers `POST /api/library/rescan`.
+3. **Download & Bereitstellung:** Choose the transfer mode (**Automatisch**, **REST-API Upload (HTTP ZIP)** via `POST /api/library/upload`, or **Direkter SMB-Transfer** to `\\jonibox\Musik`) and click **„🚀 Album herunterladen & auf JoniBox übertragen“**. The app downloads MP3 tracks via `spotdl` with a live progress bar, normalizes `cover.jpg` (>= 500x500 px) and `album.json`, deploys the folder, and triggers `POST /api/library/rescan`.
 
-#### Building the Standalone Windows Executable (`PyInstaller`)
+#### Building the Self-Contained All-in-One Windows Executable (`build_windows.ps1`)
 
-Package `JoniBox Manager` into a single standalone `.exe` under `dist\JoniBoxManager.exe`:
+Build a single standalone `dist\JoniBoxManager.exe` containing Python, all dependencies (`customtkinter`, `spotdl`, `yt-dlp`, `pillow`, `mutagen`, `zeroconf`), and `ffmpeg.exe` / `ffprobe.exe` so it runs on non-developer Windows PCs without installing Python or FFmpeg:
 
 ```powershell
-pyinstaller --noconsole --onefile --name "JoniBoxManager" --paths . --collect-all customtkinter --collect-all PIL jonibox_manager/main.py
+.\build_windows.ps1
 ```
+
+Optional flags:
+- `-OneDir`: Builds an unpacked folder bundle (`dist\JoniBoxManager\JoniBoxManager.exe`) for faster startup.
+- `-SkipTests`: Skips running the `unittest` suite before packaging.

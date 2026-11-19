@@ -2,6 +2,7 @@
 
 import io
 import tkinter
+from tkinter import filedialog
 from typing import Any, Callable, Optional
 
 import customtkinter as ctk
@@ -37,6 +38,12 @@ _TRANSFER_MODE_LABELS: dict[str, str] = {
     "Direkter SMB-Transfer (Netzlaufwerk)": "smb",
 }
 _TRANSFER_MODE_REVERSE: dict[str, str] = {v: k for k, v in _TRANSFER_MODE_LABELS.items()}
+
+_SOURCE_MODE_LABELS: dict[str, str] = {
+    "🎵 Spotify-Link": "spotify",
+    "📁 Lokales Verzeichnis": "local",
+}
+_SOURCE_MODE_REVERSE: dict[str, str] = {v: k for k, v in _SOURCE_MODE_LABELS.items()}
 
 
 class _SafeCTkTextbox(ctk.CTkTextbox):
@@ -89,6 +96,7 @@ class SpotifyImporterView(ScrollablePanel):
         self._current_metadata: Optional[SpotifyAlbumMetadata] = None
         self._cover_ctk_image: Optional[ctk.CTkImage] = None
         self._library_rows: list[ctk.CTkFrame] = []
+        self._source_mode: str = "spotify"
 
         self.grid_columnconfigure(0, weight=1)
 
@@ -100,15 +108,27 @@ class SpotifyImporterView(ScrollablePanel):
         self._render_cover_bytes(generate_fallback_cover_image("JoniBox", ""))
 
     def _build_source_card(self) -> None:
-        card = create_section_card(self, "1. Spotify-Quelle & Metadaten-Vorschau")
+        card = create_section_card(self, "1. Quelle & Metadaten-Vorschau")
         card.grid(row=0, column=0, sticky="ew", pady=(0, 12))
 
-        url_row = ctk.CTkFrame(card, fg_color="transparent")
-        url_row.grid(row=1, column=0, sticky="ew", padx=16, pady=(0, 12))
-        url_row.grid_columnconfigure(0, weight=1)
+        self.source_mode_switch = ctk.CTkSegmentedButton(
+            card,
+            values=list(_SOURCE_MODE_LABELS.keys()),
+            selected_color=ACCENT_PRIMARY,
+            selected_hover_color=ACCENT_HOVER,
+            unselected_color=ACCENT_SECONDARY,
+            unselected_hover_color=ACCENT_SECONDARY_HOVER,
+            command=self._on_source_mode_selected,
+        )
+        self.source_mode_switch.set(_SOURCE_MODE_REVERSE["spotify"])
+        self.source_mode_switch.grid(row=1, column=0, sticky="w", padx=16, pady=(0, 10))
+
+        self.spotify_source_row = ctk.CTkFrame(card, fg_color="transparent")
+        self.spotify_source_row.grid(row=2, column=0, sticky="ew", padx=16, pady=(0, 12))
+        self.spotify_source_row.grid_columnconfigure(0, weight=1)
 
         self.url_entry = ctk.CTkEntry(
-            url_row,
+            self.spotify_source_row,
             placeholder_text="https://open.spotify.com/album/... oder Playlist-URL einfügen",
             height=36,
         )
@@ -116,7 +136,7 @@ class SpotifyImporterView(ScrollablePanel):
         self.url_entry.bind("<Return>", lambda _e: self._handle_load_metadata())
 
         self.load_metadata_button = ctk.CTkButton(
-            url_row,
+            self.spotify_source_row,
             text="🔍 Metadaten laden",
             width=165,
             height=36,
@@ -126,6 +146,41 @@ class SpotifyImporterView(ScrollablePanel):
         )
         self.load_metadata_button.grid(row=0, column=1)
 
+        self.local_source_row = ctk.CTkFrame(card, fg_color="transparent")
+        self.local_source_row.grid(row=2, column=0, sticky="ew", padx=16, pady=(0, 12))
+        self.local_source_row.grid_columnconfigure(0, weight=1)
+
+        self.local_dir_entry = ctk.CTkEntry(
+            self.local_source_row,
+            placeholder_text="Lokalen Album- oder Hörbuch-Ordner wählen …",
+            height=36,
+        )
+        self.local_dir_entry.grid(row=0, column=0, sticky="ew", padx=(0, 10))
+        self.local_dir_entry.bind("<Return>", lambda _e: self._handle_load_metadata())
+
+        self.browse_dir_button = ctk.CTkButton(
+            self.local_source_row,
+            text="📂 Ordner wählen …",
+            width=155,
+            height=36,
+            fg_color=ACCENT_SECONDARY,
+            hover_color=ACCENT_SECONDARY_HOVER,
+            command=self.browse_local_directory,
+        )
+        self.browse_dir_button.grid(row=0, column=1, padx=(0, 8))
+
+        self.load_local_metadata_button = ctk.CTkButton(
+            self.local_source_row,
+            text="🔍 Metadaten einlesen",
+            width=165,
+            height=36,
+            fg_color=ACCENT_PRIMARY,
+            hover_color=ACCENT_HOVER,
+            command=self._handle_load_metadata,
+        )
+        self.load_local_metadata_button.grid(row=0, column=2)
+        self.local_source_row.grid_remove()
+
         preview_box = ctk.CTkFrame(
             card,
             fg_color=BG_CARD_INNER,
@@ -133,7 +188,7 @@ class SpotifyImporterView(ScrollablePanel):
             border_width=1,
             border_color=BORDER_SUBTLE,
         )
-        preview_box.grid(row=2, column=0, sticky="ew", padx=16, pady=(0, 14))
+        preview_box.grid(row=3, column=0, sticky="ew", padx=16, pady=(0, 14))
         preview_box.grid_columnconfigure(1, weight=1)
 
         self.cover_preview_label = ctk.CTkLabel(
@@ -175,6 +230,17 @@ class SpotifyImporterView(ScrollablePanel):
         )
         self.artist_entry.grid(row=1, column=1, sticky="ew", pady=(0, 8))
 
+        self.audiobook_var = ctk.BooleanVar(value=False)
+        self.audiobook_switch = ctk.CTkSwitch(
+            fields_box,
+            text="📖 Als Hörbuch markieren (Hörfortschritt speichern)",
+            variable=self.audiobook_var,
+            progress_color=ACCENT_PRIMARY,
+            font=ctk.CTkFont(size=12),
+            text_color=TEXT_PRIMARY,
+        )
+        self.audiobook_switch.grid(row=2, column=0, columnspan=2, sticky="w", pady=(2, 6))
+
         self.track_summary_label = ctk.CTkLabel(
             fields_box,
             text="Noch keine Metadaten geladen.",
@@ -182,7 +248,7 @@ class SpotifyImporterView(ScrollablePanel):
             text_color=TEXT_MUTED,
             anchor="w",
         )
-        self.track_summary_label.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(2, 4))
+        self.track_summary_label.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(2, 4))
 
         self.track_list_textbox = _SafeCTkTextbox(
             preview_box,
@@ -417,6 +483,53 @@ class SpotifyImporterView(ScrollablePanel):
         if url:
             self.url_entry.insert(0, str(url).strip())
 
+    def get_source_mode(self) -> str:
+        """Return the active import source mode ('spotify' or 'local')."""
+        return self._source_mode
+
+    def _on_source_mode_selected(self, selected_label: str) -> None:
+        self.set_source_mode(_SOURCE_MODE_LABELS.get(selected_label, "spotify"))
+
+    def set_source_mode(self, mode: str) -> None:
+        """Switch the source input card between 'spotify' and 'local' directory mode."""
+        target = "local" if str(mode).strip().lower() == "local" else "spotify"
+        self._source_mode = target
+        self.source_mode_switch.set(_SOURCE_MODE_REVERSE[target])
+        if target == "local":
+            self.spotify_source_row.grid_remove()
+            self.local_source_row.grid()
+            self.deploy_button.configure(text="📦 Lokales Album auf JoniBox übertragen")
+        else:
+            self.local_source_row.grid_remove()
+            self.spotify_source_row.grid()
+            self.deploy_button.configure(text="🚀 Album herunterladen & auf JoniBox übertragen")
+        self._refresh_scroll_region()
+
+    def get_local_directory(self) -> str:
+        """Return the selected local album or audiobook directory path."""
+        return self.local_dir_entry.get().strip()
+
+    def set_local_directory(self, folder_path: str) -> None:
+        """Populate the local directory path entry programmatically."""
+        self.local_dir_entry.delete(0, "end")
+        if folder_path:
+            self.local_dir_entry.insert(0, str(folder_path).strip())
+
+    def browse_local_directory(self) -> Optional[str]:
+        """Open a native folder picker dialog and automatically load metadata if chosen."""
+        initial_dir = self.get_local_directory() or None
+        selected = filedialog.askdirectory(
+            parent=self,
+            title="Album- oder Hörbuch-Verzeichnis auswählen",
+            initialdir=initial_dir,
+        )
+        if not selected:
+            return None
+        self.set_source_mode("local")
+        self.set_local_directory(selected)
+        self._handle_load_metadata()
+        return selected
+
     def get_tag_id(self) -> str:
         """Return the trimmed NFC tag UID from the assignment input."""
         return self.tag_id_entry.get().strip()
@@ -430,6 +543,24 @@ class SpotifyImporterView(ScrollablePanel):
     def get_album_overrides(self) -> tuple[str, str]:
         """Return (album_title, artist) values currently displayed in the preview inputs."""
         return (self.title_entry.get().strip(), self.artist_entry.get().strip())
+
+    def is_audiobook(self) -> bool:
+        """Return True when the album/directory is marked as an audiobook."""
+        return bool(self.audiobook_var.get())
+
+    def get_audiobook(self) -> bool:
+        """Return the current audiobook toggle state."""
+        return self.is_audiobook()
+
+    def set_audiobook(self, audiobook: bool) -> None:
+        """Set the audiobook toggle switch programmatically."""
+        self.audiobook_var.set(bool(audiobook))
+
+    def toggle_audiobook(self) -> bool:
+        """Toggle the audiobook flag and return the updated boolean state."""
+        new_state = not self.is_audiobook()
+        self.set_audiobook(new_state)
+        return new_state
 
     def get_transfer_mode(self) -> str:
         """Return the normalized deployment mode ('auto', 'rest', or 'smb')."""
@@ -461,11 +592,15 @@ class SpotifyImporterView(ScrollablePanel):
         if metadata.artist:
             self.artist_entry.insert(0, metadata.artist)
 
+        if metadata.audiobook:
+            self.set_audiobook(True)
+
         total_dur = metadata.total_duration_seconds
         type_label = {
             "album": "Album",
             "playlist": "Playlist",
             "track": "Einzeltitel",
+            "local": "Lokaler Ordner",
         }.get(metadata.source_type, "Album")
         track_count = metadata.track_count or len(metadata.tracks)
         if track_count > 0:
@@ -512,20 +647,31 @@ class SpotifyImporterView(ScrollablePanel):
             )
 
     def set_loading_metadata(self, loading: bool) -> None:
-        """Toggle metadata button state while querying Spotify."""
+        """Toggle metadata button state while querying Spotify or scanning local files."""
+        state = "disabled" if loading else "normal"
         self.load_metadata_button.configure(
-            state="disabled" if loading else "normal",
+            state=state,
             text="⏳ Lade …" if loading else "🔍 Metadaten laden",
         )
+        self.load_local_metadata_button.configure(
+            state=state,
+            text="⏳ Lese ein …" if loading else "🔍 Metadaten einlesen",
+        )
+        self.browse_dir_button.configure(state=state)
 
     def set_importing_state(self, importing: bool) -> None:
-        """Disable conflicting inputs and enable Cancel during background download."""
+        """Disable conflicting inputs and enable Cancel during background import."""
         normal_or_disabled = "disabled" if importing else "normal"
         self.deploy_button.configure(state=normal_or_disabled)
         self.load_metadata_button.configure(state=normal_or_disabled)
+        self.load_local_metadata_button.configure(state=normal_or_disabled)
+        self.browse_dir_button.configure(state=normal_or_disabled)
+        self.source_mode_switch.configure(state=normal_or_disabled)
         self.adopt_tag_button.configure(state=normal_or_disabled)
         self.url_entry.configure(state=normal_or_disabled)
+        self.local_dir_entry.configure(state=normal_or_disabled)
         self.tag_id_entry.configure(state=normal_or_disabled)
+        self.audiobook_switch.configure(state=normal_or_disabled)
         self.cancel_button.configure(state="normal" if importing else "disabled")
 
     def update_progress(self, update: ImportProgressUpdate) -> None:
@@ -594,7 +740,8 @@ class SpotifyImporterView(ScrollablePanel):
             row.grid(row=idx, column=0, sticky="ew", pady=(0, 6))
             row.grid_columnconfigure(0, weight=1)
 
-            info_text = f"{titel}  •  {interpret}\nKachel: {tag_id}  •  {track_count} Titel"
+            audiobook_suffix = "  •  📖 Hörbuch" if album.get("audiobook") else ""
+            info_text = f"{titel}  •  {interpret}\nKachel: {tag_id}  •  {track_count} Titel{audiobook_suffix}"
             ctk.CTkLabel(
                 row,
                 text=info_text,

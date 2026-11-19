@@ -12,7 +12,7 @@ import zipfile
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
-from jonibox.library_scanner import Album, LibraryScanner
+from jonibox.library_scanner import Album, LibraryScanner, _parse_bool_flag
 from jonibox.state_machine import StateMachine
 
 logger = logging.getLogger(__name__)
@@ -30,6 +30,9 @@ def _serialize_album(album: Album) -> dict[str, Any]:
         "tag_id": album.tag_id,
         "titel": album.titel,
         "interpret": album.interpret,
+        "audiobook": album.audiobook,
+        "saved_track_index": album.saved_track_index,
+        "saved_time_pos": album.saved_time_pos,
         "track_count": len(album.files),
         "files": [os.path.basename(track_path) for track_path in album.files],
         "cover": album.cover,
@@ -178,6 +181,7 @@ def create_library_router(
         titel: Optional[str] = Form(default=None),
         interpret: Optional[str] = Form(default=None),
         folder_name: Optional[str] = Form(default=None),
+        audiobook: Optional[bool] = Form(default=None),
     ) -> dict[str, Any]:
         generic_uploads: list[UploadFile] = []
         for single in (file, archive):
@@ -271,6 +275,10 @@ def create_library_router(
                 "titel": final_titel,
                 "interpret": final_interpret,
             }
+            if audiobook is not None:
+                normalized_manifest["audiobook"] = bool(audiobook)
+            elif "audiobook" in normalized_manifest:
+                normalized_manifest["audiobook"] = _parse_bool_flag(normalized_manifest["audiobook"])
             with open(manifest_path, "w", encoding="utf-8") as handle:
                 json.dump(normalized_manifest, handle, indent=2, ensure_ascii=False)
                 handle.write("\n")

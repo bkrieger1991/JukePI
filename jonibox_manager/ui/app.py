@@ -146,7 +146,7 @@ class JoniBoxManagerApp(ctk.CTk):
 
         self.importer_tab_button = ctk.CTkButton(
             nav_bar,
-            text="🎵 Spotify-Album-Importer",
+            text="🎵 Album-Importer (Spotify / Lokal)",
             fg_color=ACCENT_SECONDARY,
             hover_color=ACCENT_SECONDARY_HOVER,
             height=34,
@@ -527,35 +527,56 @@ class JoniBoxManagerApp(ctk.CTk):
         return deleted
 
     def load_spotify_metadata_now(
-        self, url: Optional[str] = None
+        self,
+        url: Optional[str] = None,
+        source_mode: Optional[str] = None,
+        local_dir: Optional[str] = None,
     ) -> Optional[SpotifyAlbumMetadata]:
-        """Fetch Spotify album/playlist metadata and display preview with cover art."""
+        """Fetch Spotify or local folder album metadata and display preview with cover art."""
+        on_main = threading.current_thread() is threading.main_thread()
+        resolved_source = (
+            source_mode
+            if source_mode is not None
+            else (self.spotify_importer_view.get_source_mode() if on_main else "spotify")
+        )
         target_url = (
             url.strip()
             if url is not None
-            else (
-                self.spotify_importer_view.get_spotify_url()
-                if threading.current_thread() is threading.main_thread()
-                else ""
-            )
+            else (self.spotify_importer_view.get_spotify_url() if on_main else "")
+        )
+        target_dir = (
+            local_dir.strip()
+            if local_dir is not None
+            else (self.spotify_importer_view.get_local_directory() if on_main else "")
+        )
+
+        loading_msg = (
+            "Lese lokale Album-Metadaten ein …"
+            if resolved_source == "local"
+            else "Lade Spotify-Metadaten …"
         )
         self._run_on_ui_thread(
             lambda: self.spotify_importer_view.set_loading_metadata(True)
         )
         self._run_on_ui_thread(
             lambda: self.spotify_importer_view.set_status_message(
-                "Lade Spotify-Metadaten …",
+                loading_msg,
                 tone="info",
             )
         )
         try:
-            metadata = self.importer.fetch_metadata(target_url, include_cover_bytes=True)
+            if resolved_source == "local":
+                metadata = self.importer.fetch_local_metadata(
+                    target_dir, include_cover_bytes=True
+                )
+            else:
+                metadata = self.importer.fetch_metadata(target_url, include_cover_bytes=True)
         except (SpotifyImportError, Exception) as exc:
             err_msg = str(exc)
             self._run_on_ui_thread(
                 lambda: self.spotify_importer_view.set_status_message(err_msg, tone="danger")
             )
-            self._set_footer_status(f"Spotify-Metadaten Fehler: {err_msg}", "danger")
+            self._set_footer_status(f"Metadaten-Fehler: {err_msg}", "danger")
             return None
         finally:
             self._run_on_ui_thread(
@@ -571,7 +592,7 @@ class JoniBoxManagerApp(ctk.CTk):
 
         self._run_on_ui_thread(_apply_preview)
         self._set_footer_status(
-            f"Spotify-Vorschau geladen: {metadata.title or metadata.spotify_id}.",
+            f"Vorschau geladen: {metadata.title or metadata.spotify_id}.",
             "success",
         )
         return metadata
@@ -611,8 +632,11 @@ class JoniBoxManagerApp(ctk.CTk):
         deploy_mode: Optional[str] = None,
         smb_share_root: Optional[str] = None,
         work_dir: Optional[str] = None,
+        source_mode: Optional[str] = None,
+        local_dir: Optional[str] = None,
+        audiobook: Optional[bool] = None,
     ) -> Optional[AlbumImportResult]:
-        """Run the full Spotify download, packaging, and JoniBox deployment pipeline."""
+        """Run the Spotify or local-folder packaging and JoniBox deployment pipeline."""
         if self._import_in_flight:
             return None
 
@@ -620,10 +644,20 @@ class JoniBoxManagerApp(ctk.CTk):
         if on_main:
             self._sync_transport_params_from_ui()
 
+        resolved_source = (
+            source_mode
+            if source_mode is not None
+            else (self.spotify_importer_view.get_source_mode() if on_main else "spotify")
+        )
         resolved_url = (
             spotify_url
             if spotify_url is not None
             else (self.spotify_importer_view.get_spotify_url() if on_main else "")
+        )
+        resolved_local_dir = (
+            local_dir
+            if local_dir is not None
+            else (self.spotify_importer_view.get_local_directory() if on_main else "")
         )
         resolved_tag = (
             tag_id
@@ -650,6 +684,11 @@ class JoniBoxManagerApp(ctk.CTk):
             if smb_share_root is not None
             else (self.spotify_importer_view.get_smb_share_path() if on_main else None)
         )
+        resolved_audiobook = (
+            bool(audiobook)
+            if audiobook is not None
+            else (self.spotify_importer_view.is_audiobook() if on_main else False)
+        )
         cached_metadata = self.spotify_importer_view.get_current_metadata()
 
         self._import_cancel_event.clear()
@@ -658,21 +697,37 @@ class JoniBoxManagerApp(ctk.CTk):
             lambda: self.spotify_importer_view.set_importing_state(True)
         )
 
+        progress_cb = lambda upd: self._run_on_ui_thread(
+            lambda u=upd: self.spotify_importer_view.update_progress(u)
+        )
         try:
-            result = self.importer.run_import_pipeline(
-                spotify_url=resolved_url,
-                tag_id=resolved_tag,
-                title_override=resolved_title,
-                artist_override=resolved_artist,
-                metadata=cached_metadata,
-                deploy_mode=resolved_mode,
-                smb_share_root=resolved_smb,
-                on_progress=lambda upd: self._run_on_ui_thread(
-                    lambda u=upd: self.spotify_importer_view.update_progress(u)
-                ),
-                cancel_event=self._import_cancel_event,
-                work_dir=work_dir,
-            )
+            if resolved_source == "local":
+                result = self.importer.run_local_import_pipeline(
+                    local_dir=resolved_local_dir,
+                    tag_id=resolved_tag,
+                    title_override=resolved_title,
+                    artist_override=resolved_artist,
+                    metadata=cached_metadata,
+                    deploy_mode=resolved_mode,
+                    smb_share_root=resolved_smb,
+                    on_progress=progress_cb,
+                    work_dir=work_dir,
+                    audiobook=resolved_audiobook,
+                )
+            else:
+                result = self.importer.run_import_pipeline(
+                    spotify_url=resolved_url,
+                    tag_id=resolved_tag,
+                    title_override=resolved_title,
+                    artist_override=resolved_artist,
+                    metadata=cached_metadata,
+                    deploy_mode=resolved_mode,
+                    smb_share_root=resolved_smb,
+                    on_progress=progress_cb,
+                    cancel_event=self._import_cancel_event,
+                    work_dir=work_dir,
+                    audiobook=resolved_audiobook,
+                )
         finally:
             self._import_in_flight = False
             self._run_on_ui_thread(
@@ -757,9 +812,20 @@ class JoniBoxManagerApp(ctk.CTk):
         self._run_async(self.trigger_rescan_now)
 
     def _on_load_metadata_clicked(self) -> None:
+        source_mode = self.spotify_importer_view.get_source_mode()
         url = self.spotify_importer_view.get_spotify_url()
-        self._set_footer_status("Lade Spotify-Metadaten …", "muted")
-        self._run_async(lambda: self.load_spotify_metadata_now(url=url))
+        local_dir = self.spotify_importer_view.get_local_directory()
+        self._set_footer_status(
+            "Lese lokale Metadaten ein …" if source_mode == "local" else "Lade Spotify-Metadaten …",
+            "muted",
+        )
+        self._run_async(
+            lambda: self.load_spotify_metadata_now(
+                url=url,
+                source_mode=source_mode,
+                local_dir=local_dir,
+            )
+        )
 
     def _on_adopt_tag_clicked(self) -> None:
         self._sync_transport_params_from_ui()
@@ -770,12 +836,20 @@ class JoniBoxManagerApp(ctk.CTk):
         if self._import_in_flight:
             return
         self._sync_transport_params_from_ui()
+        source_mode = self.spotify_importer_view.get_source_mode()
         url = self.spotify_importer_view.get_spotify_url()
+        local_dir = self.spotify_importer_view.get_local_directory()
         tag_id = self.spotify_importer_view.get_tag_id()
         title_override, artist_override = self.spotify_importer_view.get_album_overrides()
         deploy_mode = self.spotify_importer_view.get_transfer_mode()
         smb_path = self.spotify_importer_view.get_smb_share_path()
-        self._set_footer_status("Starte Spotify-Download und Übertragung …", "muted")
+        audiobook = self.spotify_importer_view.is_audiobook()
+        self._set_footer_status(
+            "Bereite lokales Album vor und übertrage …"
+            if source_mode == "local"
+            else "Starte Spotify-Download und Übertragung …",
+            "muted",
+        )
         self._run_async(
             lambda: self.deploy_spotify_album_now(
                 spotify_url=url,
@@ -784,6 +858,9 @@ class JoniBoxManagerApp(ctk.CTk):
                 artist_override=artist_override,
                 deploy_mode=deploy_mode,
                 smb_share_root=smb_path,
+                source_mode=source_mode,
+                local_dir=local_dir,
+                audiobook=audiobook,
             )
         )
 

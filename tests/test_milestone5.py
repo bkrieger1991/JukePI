@@ -4,6 +4,7 @@ import gc
 import io
 import json
 import os
+import sys
 import tempfile
 import threading
 import time
@@ -11,7 +12,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 import customtkinter as ctk
-from mutagen.id3 import APIC, ID3, TALB, TPE1
+from mutagen.id3 import APIC, ID3, TALB, TIT2, TPE1, TRCK
 from PIL import Image
 
 from jonibox.api.server import APIServer
@@ -37,6 +38,7 @@ from jonibox_manager.spotify_importer import (
     normalize_cover_image,
     normalize_track_filenames,
     parse_spotify_url,
+    scan_local_album_metadata,
 )
 from jonibox_manager.transport import LocalNetworkTransport
 from jonibox_manager.ui.app import JoniBoxManagerApp
@@ -357,6 +359,38 @@ class TestSpotifyUrlAndPackageHelpers(unittest.TestCase):
                     captured["env"]["PATH"].startswith(os.path.dirname(os.path.realpath(fake_ffmpeg)))
                 )
 
+    def test_frozen_bundle_ffmpeg_and_internal_spotdl_runner(self) -> None:
+        from jonibox_manager import main as manager_main
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            bundled_ffmpeg = os.path.join(tmpdir, "ffmpeg.exe")
+            with open(bundled_ffmpeg, "wb") as handle:
+                handle.write(b"MZ")
+
+            with patch.object(sys, "_MEIPASS", tmpdir, create=True):
+                self.assertEqual(find_ffmpeg_executable(), os.path.realpath(bundled_ffmpeg))
+
+        importer = SpotifyImporter(transport=MagicMock())
+        with patch.object(sys, "frozen", True, create=True):
+            self.assertEqual(
+                importer.resolve_spotdl_command(),
+                [sys.executable, manager_main.INTERNAL_SPOTDL_FLAG],
+            )
+
+        observed_argv: list[str] = []
+
+        def _fake_spotdl_entry() -> None:
+            observed_argv.extend(sys.argv)
+            raise SystemExit(0)
+
+        with patch("spotdl.console.console_entry_point", side_effect=_fake_spotdl_entry), patch(
+            "jonibox_manager.main.JoniBoxManagerApp"
+        ) as app_cls:
+            exit_code = manager_main.main(["--internal-spotdl", "--version"])
+            self.assertEqual(exit_code, 0)
+            self.assertEqual(observed_argv, ["spotdl", "--version"])
+            app_cls.assert_not_called()
+
 
 class TestSpotifyImporterWithLiveBackend(unittest.TestCase):
     """End-to-end tests of SpotifyImporter against a live JoniBox APIServer."""
@@ -630,6 +664,103 @@ class TestSpotifyImporterGUI(unittest.TestCase):
 
         self.assertTrue(app.delete_library_album_now("DEAD_BEEF_99"))
         self.assertIn("0 Alben", app.spotify_importer_view.library_count_label.cget("text"))
+
+    def test_local_directory_metadata_and_gui_end_to_end(self) -> None:
+        tmpdir = tempfile.TemporaryDirectory()
+        self.addCleanup(tmpdir.cleanup)
+        local_album_dir = os.path.join(tmpdir.name, "local_hoerbuch")
+        os.makedirs(local_album_dir, exist_ok=True)
+
+        empty_dir = os.path.join(tmpdir.name, "empty_dir")
+        os.makedirs(empty_dir, exist_ok=True)
+        with self.assertRaises(SpotifyImportError):
+            scan_local_album_metadata(empty_dir)
+
+        cover_bytes = normalize_cover_image(_make_png_bytes(300, 300, "RGB"))
+        for idx in (1, 2, 10):
+            mp3_path = os.path.join(local_album_dir, f"{idx} - Kapitel {idx}.mp3")
+            with open(mp3_path, "wb") as handle:
+                handle.write(_make_minimal_mp3_bytes())
+            tags = ID3()
+            tags.add(TALB(encoding=3, text="Der Zauberlehrling"))
+            tags.add(TPE1(encoding=3, text="Kiddinx"))
+            tags.add(TIT2(encoding=3, text=f"Szene {idx}"))
+            tags.add(TRCK(encoding=3, text=f"{idx}/10"))
+            if idx == 1:
+                tags.add(
+                    APIC(
+                        encoding=3,
+                        mime="image/jpeg",
+                        type=3,
+                        desc="Cover",
+                        data=cover_bytes,
+                    )
+                )
+            tags.save(mp3_path)
+
+        scanned = scan_local_album_metadata(local_album_dir)
+        self.assertEqual(scanned.source_type, "local")
+        self.assertEqual(scanned.title, "Der Zauberlehrling")
+        self.assertEqual(scanned.artist, "Kiddinx")
+        self.assertEqual(scanned.track_count, 3)
+        self.assertIsNotNone(scanned.cover_image_bytes)
+        self.assertEqual(scanned.tracks[0].title, "Szene 1")
+
+        backend = _LiveBackendHarness(os.path.join(tmpdir.name, "pi"))
+        self.addCleanup(backend.stop)
+        transport = LocalNetworkTransport(host="127.0.0.1", port=backend.port, timeout=3.0)
+        self.addCleanup(transport.close)
+
+        app = JoniBoxManagerApp(
+            transport=transport,
+            auto_connect=False,
+            confirm_actions=False,
+        )
+        app.withdraw()
+        self.addCleanup(lambda: _destroy_ctk_safely(app))
+
+        app.connect_manual_now()
+        app.switch_view("importer")
+
+        with patch(
+            "jonibox_manager.ui.views.spotify_importer_view.filedialog.askdirectory",
+            return_value=local_album_dir,
+        ):
+            # Wire browse callback to invoke synchronous metadata load in test
+            app.spotify_importer_view._on_load_metadata = lambda: app.load_spotify_metadata_now()
+            chosen = app.spotify_importer_view.browse_local_directory()
+
+        self.assertEqual(chosen, local_album_dir)
+        self.assertEqual(app.spotify_importer_view.get_source_mode(), "local")
+        self.assertEqual(
+            app.spotify_importer_view.get_album_overrides(),
+            ("Der Zauberlehrling", "Kiddinx"),
+        )
+
+        backend.state_machine.on_tag_placed("LOCAL_TAG_42", now=4000.0)
+        self.assertEqual(app.adopt_last_unknown_tag_now(), "LOCAL_TAG_42")
+
+        app.spotify_importer_view.set_transfer_mode("rest")
+        result = app.deploy_spotify_album_now()
+        self.assertIsNotNone(result)
+        assert result is not None
+        self.assertTrue(result.success, result.error_message)
+        self.assertEqual(result.deploy_method, "rest")
+        self.assertEqual(result.track_count, 3)
+
+        # Original local directory remains clean (album.json was only created in staging)
+        self.assertFalse(os.path.exists(os.path.join(local_album_dir, "album.json")))
+
+        # Album is indexed and immediately playable on JoniBox StateMachine
+        indexed = backend.library_scanner.get_album("LOCAL_TAG_42")
+        self.assertIsNotNone(indexed)
+        assert indexed is not None
+        self.assertEqual(indexed.titel, "Der Zauberlehrling")
+        self.assertTrue(os.path.basename(indexed.files[0]).startswith("01 - "))
+        self.assertTrue(os.path.basename(indexed.files[-1]).startswith("10 - "))
+
+        backend.state_machine.on_tag_placed("LOCAL_TAG_42", now=4010.0)
+        self.assertEqual(backend.state_machine.get_screen_mode(), ScreenMode.PLAYING)
 
 
 if __name__ == "__main__":

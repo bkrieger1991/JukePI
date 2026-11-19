@@ -175,15 +175,37 @@ class AudioEngine:
         error = response.get("error")
         return error in (None, "success")
 
-    def load_album_files(self, files: list[str]) -> None:
+    def load_album_files(
+        self,
+        files: list[str],
+        start_index: int = 0,
+        start_time_pos: float = 0.0,
+    ) -> None:
         """Replace the current mpv playlist with files and start playback."""
         if not files:
             return
+        clamped_index = max(0, min(len(files) - 1, int(start_index)))
+        clamped_pos = max(0.0, float(start_time_pos))
+
         self.send_command(["stop"])
         for index, file_path in enumerate(files):
             mode = "replace" if index == 0 else "append"
             self.send_command(["loadfile", file_path, mode])
+        if clamped_index > 0:
+            self.set_property("playlist-pos", clamped_index)
         self.play()
+        if clamped_pos > 0.0:
+            resp = self.send_command(["seek", clamped_pos, "absolute"])
+            if (
+                self._process is not None
+                and (resp is None or resp.get("error") not in (None, "success"))
+            ):
+                deadline = time.monotonic() + 0.5
+                while time.monotonic() < deadline:
+                    time.sleep(0.03)
+                    retry_resp = self.send_command(["seek", clamped_pos, "absolute"])
+                    if retry_resp is not None and retry_resp.get("error") in (None, "success"):
+                        break
 
     def play(self) -> None:
         """Resume or start playback."""

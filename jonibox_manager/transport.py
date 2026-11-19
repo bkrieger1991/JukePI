@@ -140,8 +140,8 @@ class LocalNetworkTransport(IBoxTransport):
             self.smb_share_root = smb_share_root
 
     def _build_headers(self) -> dict[str, str]:
-        """Build HTTP headers including Connection: close and optional API token auth."""
-        headers: dict[str, str] = {"Connection": "close"}
+        """Build HTTP headers including optional API token authentication."""
+        headers: dict[str, str] = {}
         if self.api_token:
             headers["Authorization"] = f"Bearer {self.api_token}"
             headers["X-API-Token"] = self.api_token
