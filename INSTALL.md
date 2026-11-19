@@ -187,7 +187,35 @@ python -m unittest discover -s tests -v
 python -m compileall jonibox tests
 ```
 
-### 2.3 Companion App & SpotDL Dependencies (Preparation for Milestones 4 & 5)
+### 2.3 Semi-Manual Raspberry Pi Deployment (`deploy.ps1`)
+
+With SSH key authentication configured between Windows and the Raspberry Pi, deploy local changes in one command from PowerShell:
+
+```powershell
+.\deploy.ps1
+```
+
+Default target is `jonibox@musikbox.local` (`/home/jonibox`). You can override host, user, or flags as needed:
+
+```powershell
+# Deploy to a specific IP or hostname
+.\deploy.ps1 -TargetHost 192.168.178.50 -User jonibox
+
+# Or persist defaults in your environment
+$env:JONIBOX_SSH_HOST = "192.168.178.50"
+$env:JONIBOX_SSH_USER = "jonibox"
+.\deploy.ps1
+
+# Also overwrite the Pi's config.json with the local template
+.\deploy.ps1 -OverwriteConfig
+
+# Sync files without restarting the player process
+.\deploy.ps1 -SkipRestart
+```
+
+Existing album folders under `/home/jonibox/music/` and existing `/home/jonibox/config.json` settings are preserved by default.
+
+### 2.4 Companion App & SpotDL Dependencies (Preparation for Milestones 4 & 5)
 
 Install FFmpeg (required by `spotdl`) and the Windows Companion App Python dependencies:
 
