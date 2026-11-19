@@ -101,10 +101,12 @@ class PlaybackConfig:
 
 @dataclass
 class DisplayConfig:
-    """Display power-saving and sleep timeout settings."""
+    """Display power-saving, sleep timeout, and daytime mascot schedule settings."""
 
     idle_timeout_seconds: int = 300
     sleep_mode_enabled: bool = True
+    day_mascot_start: str = "08:00"
+    day_mascot_end: str = "17:00"
 
     @classmethod
     def from_dict(cls, data: Any) -> "DisplayConfig":
@@ -113,6 +115,8 @@ class DisplayConfig:
         return cls(
             idle_timeout_seconds=_clamp_int(raw.get("idle_timeout_seconds"), 300, 10),
             sleep_mode_enabled=_parse_bool(raw.get("sleep_mode_enabled"), True),
+            day_mascot_start=_parse_time_str(raw.get("day_mascot_start"), "08:00"),
+            day_mascot_end=_parse_time_str(raw.get("day_mascot_end"), "17:00"),
         )
 
 
@@ -216,19 +220,46 @@ def resolve_mpv_socket() -> str:
     return os.environ.get("JONIBOX_MPV_SOCKET") or "/tmp/mpvsocket"
 
 
-def resolve_mascot_paths() -> list[str]:
-    """Return ordered candidate file paths for the idle mascot illustration."""
+def _resolve_asset_paths(filename: str) -> list[str]:
+    """Return ordered, deduplicated candidate file paths for a mascot asset."""
     candidates = [
-        "/home/jonibox/music/idle_mascot.jpg",
-        "/home/jonibox/idle_mascot.jpg",
-        os.path.join(resolve_music_dir(), "idle_mascot.jpg"),
-        os.path.join(_REPO_ROOT, "assets", "idle_mascot.jpg"),
+        f"/home/jonibox/music/{filename}",
+        f"/home/jonibox/{filename}",
+        os.path.join(resolve_music_dir(), filename),
+        os.path.join(_REPO_ROOT, "assets", filename),
     ]
     deduped: list[str] = []
     for path in candidates:
         if path not in deduped:
             deduped.append(path)
     return deduped
+
+
+def resolve_day_mascot_paths() -> list[str]:
+    """Return ordered candidate file paths for the daytime idle mascot illustration."""
+    return _resolve_asset_paths("idle_mascot_day.jpg")
+
+
+def resolve_evening_mascot_paths() -> list[str]:
+    """Return ordered candidate file paths for the evening idle mascot illustration."""
+    deduped: list[str] = []
+    for path in (
+        _resolve_asset_paths("idle_mascot_evening.jpg")
+        + _resolve_asset_paths("idle_mascot.jpg")
+    ):
+        if path not in deduped:
+            deduped.append(path)
+    return deduped
+
+
+def resolve_mascot_paths() -> list[str]:
+    """Return ordered candidate file paths for the idle mascot illustration."""
+    return resolve_evening_mascot_paths()
+
+
+def resolve_bedtime_mascot_paths() -> list[str]:
+    """Return ordered candidate file paths for the bedtime mascot illustration."""
+    return _resolve_asset_paths("bedtime_mascot.jpg")
 
 
 class ConfigManager:

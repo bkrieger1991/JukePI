@@ -12,7 +12,9 @@
   },
   "display": {
     "idle_timeout_seconds": 300,
-    "sleep_mode_enabled": true
+    "sleep_mode_enabled": true,
+    "day_mascot_start": "08:00",
+    "day_mascot_end": "17:00"
   },
   "usage_limits": {
     "enabled": false,

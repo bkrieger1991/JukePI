@@ -6,6 +6,7 @@ import logging
 import os
 import socket
 import subprocess
+import threading
 import time
 from typing import Any, Optional
 
@@ -29,63 +30,90 @@ class PlaybackStatus:
 class AudioEngine:
     """Controls audio playback exclusively through an external mpv IPC socket."""
 
-    def __init__(self, socket_path: str = "/tmp/mpvsocket", startup_volume: int = 35) -> None:
+    def __init__(
+        self,
+        socket_path: str = "/tmp/mpvsocket",
+        startup_volume: int = 35,
+        max_hardware_limit: int = 100,
+    ) -> None:
         self.socket_path: str = socket_path
         self.startup_volume: int = max(0, min(100, int(startup_volume)))
+        self.virtual_volume: float = float(self.startup_volume)
+        self.max_hardware_limit: int = max(1, min(100, int(max_hardware_limit)))
         self._process: Optional[subprocess.Popen[bytes]] = None
+        self._lock = threading.RLock()
+
+    @staticmethod
+    def virtual_to_real_volume(virtual_volume: float, max_hardware_limit: int) -> float:
+        """Map a 0-100% virtual volume linearly onto the physical hardware limit."""
+        clamped_virtual = max(0.0, min(100.0, float(virtual_volume)))
+        clamped_limit = max(1, min(100, int(max_hardware_limit)))
+        return round(clamped_virtual * (clamped_limit / 100.0), 2)
+
+    @staticmethod
+    def real_to_virtual_volume(real_volume: float, max_hardware_limit: int) -> float:
+        """Map a physical mpv volume back onto the 0-100% virtual volume scale."""
+        clamped_limit = max(1, min(100, int(max_hardware_limit)))
+        clamped_real = max(0.0, min(float(clamped_limit), float(real_volume)))
+        return round((clamped_real / float(clamped_limit)) * 100.0, 2)
 
     def start(self) -> bool:
         """Launch the background mpv daemon and wait briefly for its IPC socket."""
-        if self._process is not None and self._process.poll() is None:
-            return True
-
-        self._remove_stale_socket()
-        cmd = [
-            "mpv",
-            "--idle=yes",
-            "--keep-open=yes",
-            f"--input-ipc-server={self.socket_path}",
-            "--no-video",
-            f"--volume={self.startup_volume}",
-        ]
-        try:
-            self._process = subprocess.Popen(
-                cmd,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            logger.info("Started mpv with PID %d on socket %s", self._process.pid, self.socket_path)
-        except OSError as exc:
-            logger.error("Failed to start mpv process: %s", exc)
-            self._process = None
-            return False
-
-        deadline = time.monotonic() + 0.5
-        while time.monotonic() < deadline:
-            if os.path.exists(self.socket_path):
+        with self._lock:
+            if self._process is not None and self._process.poll() is None:
                 return True
-            time.sleep(0.05)
 
-        return True
+            self._remove_stale_socket()
+            initial_real_volume = int(
+                round(self.virtual_to_real_volume(self.virtual_volume, self.max_hardware_limit))
+            )
+            cmd = [
+                "mpv",
+                "--idle=yes",
+                "--keep-open=yes",
+                f"--input-ipc-server={self.socket_path}",
+                "--no-video",
+                f"--volume={initial_real_volume}",
+            ]
+            try:
+                self._process = subprocess.Popen(
+                    cmd,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                logger.info("Started mpv with PID %d on socket %s", self._process.pid, self.socket_path)
+            except OSError as exc:
+                logger.error("Failed to start mpv process: %s", exc)
+                self._process = None
+                return False
+
+            deadline = time.monotonic() + 0.5
+            while time.monotonic() < deadline:
+                if os.path.exists(self.socket_path):
+                    return True
+                time.sleep(0.05)
+
+            return True
 
     def stop_process(self) -> None:
         """Terminate the mpv subprocess gracefully and remove the IPC socket."""
-        proc = self._process
-        self._process = None
-        if proc is not None:
-            try:
-                if proc.poll() is None:
-                    proc.terminate()
-                    try:
-                        proc.wait(timeout=2.0)
-                    except subprocess.TimeoutExpired:
-                        logger.warning("mpv did not terminate in time; forcing kill.")
-                        proc.kill()
-                        proc.wait(timeout=1.0)
-            except OSError as exc:
-                logger.warning("Error while stopping mpv process: %s", exc)
+        with self._lock:
+            proc = self._process
+            self._process = None
+            if proc is not None:
+                try:
+                    if proc.poll() is None:
+                        proc.terminate()
+                        try:
+                            proc.wait(timeout=2.0)
+                        except subprocess.TimeoutExpired:
+                            logger.warning("mpv did not terminate in time; forcing kill.")
+                            proc.kill()
+                            proc.wait(timeout=1.0)
+                except OSError as exc:
+                    logger.warning("Error while stopping mpv process: %s", exc)
 
-        self._remove_stale_socket()
+            self._remove_stale_socket()
 
     def _remove_stale_socket(self) -> None:
         """Delete an existing IPC socket path if present."""
@@ -97,39 +125,40 @@ class AudioEngine:
 
     def send_command(self, command: list[Any], timeout: float = 0.2) -> Optional[dict[str, Any]]:
         """Send a JSON IPC command to mpv and return the parsed response dict."""
-        if not os.path.exists(self.socket_path):
-            return None
+        with self._lock:
+            if not os.path.exists(self.socket_path):
+                return None
 
-        address_family = getattr(socket, "AF_UNIX", socket.AF_INET)
-        payload = json.dumps({"command": command}) + "\n"
-        try:
-            with socket.socket(address_family, socket.SOCK_STREAM) as client:
-                client.settimeout(timeout)
-                client.connect(self.socket_path)
-                client.sendall(payload.encode("utf-8"))
-                raw_response = client.recv(4096)
-        except OSError:
-            return None
-
-        if not raw_response:
-            return None
-
-        decoded = raw_response.decode("utf-8", errors="replace")
-        fallback_obj: Optional[dict[str, Any]] = None
-        for line in decoded.splitlines():
-            stripped = line.strip()
-            if not stripped:
-                continue
+            address_family = getattr(socket, "AF_UNIX", socket.AF_INET)
+            payload = json.dumps({"command": command}) + "\n"
             try:
-                parsed = json.loads(stripped)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(parsed, dict):
-                if "event" not in parsed:
-                    return parsed
-                if fallback_obj is None:
-                    fallback_obj = parsed
-        return fallback_obj
+                with socket.socket(address_family, socket.SOCK_STREAM) as client:
+                    client.settimeout(timeout)
+                    client.connect(self.socket_path)
+                    client.sendall(payload.encode("utf-8"))
+                    raw_response = client.recv(4096)
+            except OSError:
+                return None
+
+            if not raw_response:
+                return None
+
+            decoded = raw_response.decode("utf-8", errors="replace")
+            fallback_obj: Optional[dict[str, Any]] = None
+            for line in decoded.splitlines():
+                stripped = line.strip()
+                if not stripped:
+                    continue
+                try:
+                    parsed = json.loads(stripped)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(parsed, dict):
+                    if "event" not in parsed:
+                        return parsed
+                    if fallback_obj is None:
+                        fallback_obj = parsed
+            return fallback_obj
 
     def get_property(self, prop_name: str, default: Any = None) -> Any:
         """Fetch an mpv property value via IPC, returning default on failure."""
@@ -181,14 +210,31 @@ class AudioEngine:
         clamped = max(0.0, float(target_seconds))
         self.send_command(["seek", clamped, "absolute"])
 
-    def add_volume(self, delta: int) -> None:
-        """Adjust mpv volume relative to the current level."""
-        self.send_command(["add", "volume", int(delta)])
+    def set_virtual_volume(
+        self,
+        virtual_volume: float,
+        max_hardware_limit: Optional[int] = None,
+    ) -> float:
+        """Set virtual volume (0-100%) and apply the hardware-capped level to mpv."""
+        with self._lock:
+            if max_hardware_limit is not None:
+                self.max_hardware_limit = max(1, min(100, int(max_hardware_limit)))
+            self.virtual_volume = max(0.0, min(100.0, float(virtual_volume)))
+            real_volume = self.virtual_to_real_volume(self.virtual_volume, self.max_hardware_limit)
+            self.set_property("volume", real_volume)
+            return real_volume
+
+    def set_max_hardware_limit(self, max_hardware_limit: int) -> float:
+        """Update the hardware ceiling and rescale active mpv playback volume."""
+        return self.set_virtual_volume(self.virtual_volume, max_hardware_limit=max_hardware_limit)
+
+    def add_volume(self, delta: int) -> float:
+        """Adjust virtual volume by delta steps and apply the scaled level to mpv."""
+        return self.set_virtual_volume(self.virtual_volume + float(delta))
 
     def set_volume(self, volume: float) -> None:
-        """Set mpv volume to a specific value."""
-        clamped = max(0.0, min(100.0, float(volume)))
-        self.set_property("volume", clamped)
+        """Set virtual playback volume (0-100%) mapped onto the hardware limit."""
+        self.set_virtual_volume(volume)
 
     def poll_status(self, fallback_time_pos: float = 0.0) -> PlaybackStatus:
         """Query mpv properties to build a consolidated PlaybackStatus snapshot."""

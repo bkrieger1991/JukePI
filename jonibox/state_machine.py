@@ -1,16 +1,21 @@
 """Central deterministic playback and display state machine for JoniBox."""
 
+from datetime import datetime
 from enum import Enum
 import logging
+import re
 import threading
 import time
-from typing import Optional
+from typing import Any, Optional
 
 from jonibox.audio_engine import AudioEngine
-from jonibox.config_manager import ConfigManager
+from jonibox.config_manager import ConfigManager, DisplayConfig, UsageLimitsConfig
+from jonibox.display_manager import DisplayManager
 from jonibox.library_scanner import Album, LibraryScanner
 
 logger = logging.getLogger(__name__)
+
+_TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
 
 class ScreenMode(Enum):
@@ -20,7 +25,50 @@ class ScreenMode(Enum):
     PLAYING = "playing"
     TAG_REMOVED_GRACE = "tag_removed_grace"
     UNKNOWN_TAG = "unknown_tag"
+    BEDTIME = "bedtime"
     ERROR = "error"
+
+
+def _time_str_to_minutes(time_str: str, default_minutes: int) -> int:
+    """Convert an HH:MM 24-hour string into minutes since midnight."""
+    match = _TIME_RE.match(time_str.strip()) if isinstance(time_str, str) else None
+    if not match:
+        return default_minutes
+    return int(match.group(1)) * 60 + int(match.group(2))
+
+
+def _is_in_time_window(start_minutes: int, end_minutes: int, current_minutes: int) -> bool:
+    """Return True when current_minutes lies within the [start, end) clock window."""
+    if start_minutes == end_minutes:
+        return False
+    if start_minutes < end_minutes:
+        return start_minutes <= current_minutes < end_minutes
+    return current_minutes >= start_minutes or current_minutes < end_minutes
+
+
+def is_within_usage_hours(limits: UsageLimitsConfig, dt: Optional[datetime] = None) -> bool:
+    """Return True when the given datetime falls inside permitted listening hours."""
+    if not limits.enabled:
+        return True
+
+    current_dt = datetime.now() if dt is None else dt
+    is_weekend = current_dt.weekday() >= 5
+    start_str = limits.weekend_morning_start if is_weekend else limits.morning_start
+    end_str = limits.weekend_evening_end if is_weekend else limits.evening_end
+
+    start_minutes = _time_str_to_minutes(start_str, 8 * 60 if is_weekend else 7 * 60)
+    end_minutes = _time_str_to_minutes(end_str, 21 * 60 if is_weekend else 20 * 60)
+    current_minutes = current_dt.hour * 60 + current_dt.minute
+    return _is_in_time_window(start_minutes, end_minutes, current_minutes)
+
+
+def is_daytime_mascot_hours(display_cfg: DisplayConfig, dt: Optional[datetime] = None) -> bool:
+    """Return True when the given datetime falls inside the daytime mascot window."""
+    current_dt = datetime.now() if dt is None else dt
+    start_minutes = _time_str_to_minutes(display_cfg.day_mascot_start, 8 * 60)
+    end_minutes = _time_str_to_minutes(display_cfg.day_mascot_end, 17 * 60)
+    current_minutes = current_dt.hour * 60 + current_dt.minute
+    return _is_in_time_window(start_minutes, end_minutes, current_minutes)
 
 
 class StateMachine:
@@ -33,10 +81,12 @@ class StateMachine:
         config_manager: ConfigManager,
         library_scanner: LibraryScanner,
         audio_engine: AudioEngine,
+        display_manager: Optional[DisplayManager] = None,
     ) -> None:
         self.config_manager: ConfigManager = config_manager
         self.library_scanner: LibraryScanner = library_scanner
         self.audio_engine: AudioEngine = audio_engine
+        self.display_manager: DisplayManager = display_manager or DisplayManager(config_manager)
         self._lock = threading.RLock()
 
         config = self.config_manager.get_config()
@@ -51,7 +101,11 @@ class StateMachine:
         self.saved_time_pos: float = 0.0
 
         self.unknown_tag_display: Optional[str] = None
+        self.last_unknown_tag: Optional[str] = None
         self.error_message: Optional[str] = None
+
+        self._grace_expired_committed: bool = False
+        self.committed_resume_state: Optional[tuple[str, int, float]] = None
 
         self.track_title: str = ""
         self.track_artist: str = ""
@@ -59,24 +113,103 @@ class StateMachine:
         self.time_pos: float = 0.0
         self.duration: float = 0.0
         self.volume_val: float = float(config.volume.startup_volume)
+        self._applied_hardware_limit: int = config.volume.max_hardware_limit
         self.last_poll_time: float = 0.0
 
-    def on_tag_placed(self, tag_id: str) -> None:
+        self.audio_engine.max_hardware_limit = self._applied_hardware_limit
+        self.audio_engine.virtual_volume = self.volume_val
+
+    def is_bedtime(self, now: Optional[float] = None) -> bool:
+        """Return True if usage limits are active and current time is outside allowed hours."""
+        limits = self.config_manager.get_config().usage_limits
+        if not limits.enabled:
+            return False
+        current_dt = datetime.now() if now is None else datetime.fromtimestamp(float(now))
+        return not is_within_usage_hours(limits, current_dt)
+
+    def is_day_mascot_active(self, now: Optional[float] = None) -> bool:
+        """Return True when the daytime idle mascot should be shown."""
+        display_cfg = self.config_manager.get_config().display
+        current_dt = datetime.now() if now is None else datetime.fromtimestamp(float(now))
+        return is_daytime_mascot_hours(display_cfg, current_dt)
+
+    def notify_user_activity(self, now: Optional[float] = None) -> bool:
+        """Record touch/interaction activity and return True if it woke the screen."""
+        return self.display_manager.notify_activity(now=now)
+
+    def get_real_volume(self) -> float:
+        """Return the hardware-capped mpv volume corresponding to current virtual volume."""
+        with self._lock:
+            limit = self.config_manager.get_config().volume.max_hardware_limit
+            return AudioEngine.virtual_to_real_volume(self.volume_val, limit)
+
+    def set_virtual_volume(self, virtual_volume: float, persist: bool = False) -> float:
+        """Set virtual volume (0-100%) and apply the mapped limit to the audio engine."""
+        with self._lock:
+            clamped = max(0.0, min(100.0, float(virtual_volume)))
+            self.volume_val = clamped
+            if persist:
+                updated_cfg = self.config_manager.update(
+                    {"volume": {"current_virtual_volume": int(round(clamped))}}
+                )
+                max_limit = updated_cfg.volume.max_hardware_limit
+            else:
+                cfg = self.config_manager.get_config()
+                cfg.volume.current_virtual_volume = int(round(clamped))
+                max_limit = cfg.volume.max_hardware_limit
+
+            self._applied_hardware_limit = max_limit
+            return self.audio_engine.set_virtual_volume(clamped, max_limit)
+
+    def _pause_and_save_position(self) -> None:
+        """Save current track index and timestamp from mpv and pause playback."""
+        if self.current_album is not None:
+            pos_now = self.audio_engine.get_property("time-pos", 0.0)
+            idx_now = self.audio_engine.get_property("playlist-pos", 0)
+            if pos_now is not None:
+                try:
+                    self.saved_time_pos = float(pos_now)
+                except (TypeError, ValueError):
+                    pass
+            if idx_now is not None:
+                try:
+                    self.saved_track_index = int(idx_now)
+                except (TypeError, ValueError):
+                    pass
+            self.audio_engine.pause()
+
+        self.is_playing = False
+
+    def _controls_locked(self, now: Optional[float] = None) -> bool:
+        """Return True when touch playback controls must ignore input."""
+        return not self.tag_present or self.current_album is None or self.is_bedtime(now)
+
+    def on_tag_placed(self, tag_id: str, now: Optional[float] = None) -> None:
         """Handle placement of an NFC tile onto the JoniBox reader."""
         normalized_id = str(tag_id).strip()
         if not normalized_id:
             return
 
+        current_time = time.time() if now is None else float(now)
         with self._lock:
+            self.display_manager.notify_activity(now=current_time)
             self.tag_present = True
             self.tag_removed_time = 0.0
             self.error_message = None
+            self._grace_expired_committed = False
+
+            if self.is_bedtime(current_time):
+                if self.is_playing:
+                    self._pause_and_save_position()
+                logger.info("Tag %s placed during bedtime; playback blocked.", normalized_id)
+                return
 
             if normalized_id != self.current_tag:
                 library = self.library_scanner.scan()
                 if normalized_id in library:
                     album = library[normalized_id]
                     self.unknown_tag_display = None
+                    self.committed_resume_state = None
                     self.current_tag = normalized_id
                     self.current_album = album
                     self.saved_track_index = 0
@@ -87,6 +220,10 @@ class StateMachine:
                     self.track_artist = album.interpret
                     self.track_album = album.titel
                     self.last_poll_time = 0.0
+
+                    max_limit = self.config_manager.get_config().volume.max_hardware_limit
+                    self._applied_hardware_limit = max_limit
+                    self.audio_engine.set_virtual_volume(self.volume_val, max_limit)
 
                     logger.info("Starting new album: %s (tag %s)", album.titel, normalized_id)
                     self.audio_engine.load_album_files(album.files)
@@ -99,6 +236,7 @@ class StateMachine:
                     self.current_album = None
                     self.is_playing = False
                     self.unknown_tag_display = normalized_id
+                    self.last_unknown_tag = normalized_id
             else:
                 if self.current_album is not None and not self.is_playing:
                     logger.info(
@@ -112,25 +250,11 @@ class StateMachine:
         """Handle debounced removal of the active NFC tile."""
         current_time = time.time() if now is None else float(now)
         with self._lock:
+            self.display_manager.notify_activity(now=current_time)
             self.tag_present = False
             self.tag_removed_time = current_time
-
-            if self.current_album is not None:
-                pos_now = self.audio_engine.get_property("time-pos", 0.0)
-                idx_now = self.audio_engine.get_property("playlist-pos", 0)
-                if pos_now is not None:
-                    try:
-                        self.saved_time_pos = float(pos_now)
-                    except (TypeError, ValueError):
-                        pass
-                if idx_now is not None:
-                    try:
-                        self.saved_track_index = int(idx_now)
-                    except (TypeError, ValueError):
-                        pass
-                self.audio_engine.pause()
-
-            self.is_playing = False
+            self._grace_expired_committed = False
+            self._pause_and_save_position()
             logger.info("Tag %s removed -> playback paused at %.1fs.", tag_id, self.saved_time_pos)
 
     def get_time_since_removal(self, now: Optional[float] = None) -> float:
@@ -156,6 +280,8 @@ class StateMachine:
         with self._lock:
             if self.error_message:
                 return ScreenMode.ERROR
+            if self.is_bedtime(current_time):
+                return ScreenMode.BEDTIME
             if self.should_show_player(current_time):
                 return ScreenMode.PLAYING if self.tag_present else ScreenMode.TAG_REMOVED_GRACE
             if self.unknown_tag_display:
@@ -163,9 +289,43 @@ class StateMachine:
             return ScreenMode.IDLE
 
     def update(self, now: Optional[float] = None, is_scrubbing: bool = False) -> None:
-        """Refresh MPV playback status periodically while the player view is visible."""
+        """Refresh MPV status, enforce bedtime/grace transitions, and update display sleep."""
         current_time = time.time() if now is None else float(now)
         with self._lock:
+            config = self.config_manager.get_config()
+            if config.volume.max_hardware_limit != self._applied_hardware_limit:
+                self._applied_hardware_limit = config.volume.max_hardware_limit
+                self.audio_engine.set_virtual_volume(self.volume_val, self._applied_hardware_limit)
+
+            if self.is_bedtime(current_time):
+                if self.is_playing:
+                    logger.info("Bedtime reached -> pausing playback and saving position.")
+                    self._pause_and_save_position()
+                self.display_manager.update(is_active_playback=False, now=current_time)
+                return
+
+            if (
+                not self.tag_present
+                and self.current_album is not None
+                and not self._grace_expired_committed
+            ):
+                grace_period = float(config.playback.grace_period_seconds)
+                if self.get_time_since_removal(current_time) >= grace_period:
+                    self._grace_expired_committed = True
+                    self.committed_resume_state = (
+                        self.current_tag or "",
+                        self.saved_track_index,
+                        self.saved_time_pos,
+                    )
+                    logger.info(
+                        "Grace period expired for tag %s -> committed resume state (track %d, %.1fs).",
+                        self.current_tag,
+                        self.saved_track_index,
+                        self.saved_time_pos,
+                    )
+
+            self.display_manager.update(is_active_playback=self.is_playing, now=current_time)
+
             if not self.should_show_player(current_time):
                 return
             if current_time - self.last_poll_time <= self.STATUS_POLL_INTERVAL_SECONDS:
@@ -177,17 +337,16 @@ class StateMachine:
             if not is_scrubbing:
                 self.time_pos = status.time_pos
             self.duration = status.duration
-            self.volume_val = status.volume
 
             album = self.current_album
             self.track_title = status.media_title if status.media_title else "Titel lädt..."
             self.track_artist = status.artist if status.artist else (album.interpret if album else "")
             self.track_album = status.album if status.album else (album.titel if album else "")
 
-    def toggle_play_pause(self) -> None:
+    def toggle_play_pause(self, now: Optional[float] = None) -> None:
         """Toggle playback pause state when controls are unlocked."""
         with self._lock:
-            if not self.tag_present or self.current_album is None:
+            if self._controls_locked(now):
                 return
             if self.is_playing:
                 self.audio_engine.pause()
@@ -196,53 +355,147 @@ class StateMachine:
                 self.audio_engine.play()
                 self.is_playing = True
 
-    def next_track(self) -> None:
+    def next_track(self, now: Optional[float] = None) -> None:
         """Skip to the next track when controls are unlocked."""
         with self._lock:
-            if not self.tag_present or self.current_album is None:
+            if self._controls_locked(now):
                 return
             self.audio_engine.next_track()
 
-    def prev_track(self) -> None:
+    def prev_track(self, now: Optional[float] = None) -> None:
         """Return to the previous track when controls are unlocked."""
         with self._lock:
-            if not self.tag_present or self.current_album is None:
+            if self._controls_locked(now):
                 return
             self.audio_engine.prev_track()
 
-    def seek(self, target_seconds: float) -> None:
+    def seek(self, target_seconds: float, now: Optional[float] = None) -> None:
         """Seek to an absolute position in seconds when controls are unlocked."""
         with self._lock:
-            if not self.tag_present or self.current_album is None:
+            if self._controls_locked(now):
                 return
             clamped = max(0.0, float(target_seconds))
             self.time_pos = clamped
             self.audio_engine.seek_absolute(clamped)
 
-    def set_scrub_preview(self, target_seconds: float) -> None:
+    def seek_forward(self, now: Optional[float] = None) -> None:
+        """Seek forward by configured seek_step_seconds when controls are unlocked."""
+        with self._lock:
+            if self._controls_locked(now):
+                return
+            step = float(self.config_manager.get_config().playback.seek_step_seconds)
+            target = self.time_pos + step
+            if self.duration > 0:
+                target = min(self.duration, target)
+            self.time_pos = target
+            self.audio_engine.seek_absolute(target)
+
+    def seek_backward(self, now: Optional[float] = None) -> None:
+        """Seek backward by configured seek_step_seconds when controls are unlocked."""
+        with self._lock:
+            if self._controls_locked(now):
+                return
+            step = float(self.config_manager.get_config().playback.seek_step_seconds)
+            target = max(0.0, self.time_pos - step)
+            self.time_pos = target
+            self.audio_engine.seek_absolute(target)
+
+    def set_scrub_preview(self, target_seconds: float, now: Optional[float] = None) -> None:
         """Update displayed playback position while dragging the scrubber."""
         with self._lock:
-            if not self.tag_present or self.current_album is None:
+            if self._controls_locked(now):
                 return
             self.time_pos = max(0.0, float(target_seconds))
 
-    def volume_up(self) -> None:
-        """Increase playback volume by 5 steps when controls are unlocked."""
+    def _adjust_volume(self, delta: int, now: Optional[float] = None) -> None:
+        """Apply a virtual volume step while keeping hardware ceiling synchronized."""
         with self._lock:
-            if not self.tag_present or self.current_album is None:
+            if self._controls_locked(now):
                 return
-            self.audio_engine.add_volume(5)
-            self.volume_val = min(100.0, self.volume_val + 5.0)
+            cfg = self.config_manager.get_config()
+            self._applied_hardware_limit = cfg.volume.max_hardware_limit
+            self.audio_engine.max_hardware_limit = self._applied_hardware_limit
+            self.audio_engine.virtual_volume = self.volume_val
+            self.volume_val = max(0.0, min(100.0, self.volume_val + float(delta)))
+            cfg.volume.current_virtual_volume = int(round(self.volume_val))
+            self.audio_engine.add_volume(delta)
 
-    def volume_down(self) -> None:
-        """Decrease playback volume by 5 steps when controls are unlocked."""
-        with self._lock:
-            if not self.tag_present or self.current_album is None:
-                return
-            self.audio_engine.add_volume(-5)
-            self.volume_val = max(0.0, self.volume_val - 5.0)
+    def volume_up(self, now: Optional[float] = None) -> None:
+        """Increase playback virtual volume by 5 steps when controls are unlocked."""
+        self._adjust_volume(5, now=now)
+
+    def volume_down(self, now: Optional[float] = None) -> None:
+        """Decrease playback virtual volume by 5 steps when controls are unlocked."""
+        self._adjust_volume(-5, now=now)
 
     def set_error(self, message: Optional[str]) -> None:
         """Set or clear a user-visible error message."""
         with self._lock:
             self.error_message = message
+
+    def get_status_snapshot(self, now: Optional[float] = None) -> dict[str, Any]:
+        """Return a thread-safe snapshot of current state without blocking IPC calls."""
+        current_time = time.time() if now is None else float(now)
+        with self._lock:
+            cfg = self.config_manager.get_config()
+            return {
+                "screen_mode": self.get_screen_mode(current_time).value,
+                "is_playing": self.is_playing,
+                "is_bedtime": self.is_bedtime(current_time),
+                "is_sleeping": self.display_manager.is_sleeping,
+                "tag_present": self.tag_present,
+                "current_tag": self.current_tag,
+                "last_unknown_tag": self.last_unknown_tag,
+                "unknown_tag_display": self.unknown_tag_display,
+                "error_message": self.error_message,
+                "current_album": self.current_album.to_dict() if self.current_album else None,
+                "track_title": self.track_title,
+                "track_artist": self.track_artist,
+                "track_album": self.track_album,
+                "time_pos": round(self.time_pos, 2),
+                "duration": round(self.duration, 2),
+                "track_index": self.saved_track_index,
+                "virtual_volume": int(round(self.volume_val)),
+                "real_volume": self.get_real_volume(),
+                "max_hardware_limit": cfg.volume.max_hardware_limit,
+            }
+
+    def apply_config_changes(self, explicit_virtual_volume: Optional[float] = None) -> None:
+        """Synchronize updated configuration values immediately with the audio engine."""
+        with self._lock:
+            cfg = self.config_manager.get_config()
+            if explicit_virtual_volume is not None:
+                self.volume_val = max(0.0, min(100.0, float(explicit_virtual_volume)))
+            max_limit = cfg.volume.max_hardware_limit
+            self._applied_hardware_limit = max_limit
+            self.audio_engine.set_virtual_volume(self.volume_val, max_limit)
+
+    def on_library_rescanned(self, now: Optional[float] = None) -> None:
+        """Update unknown-tag UI state if the unassigned tag is now in the library."""
+        with self._lock:
+            unknown_tag = self.unknown_tag_display
+            if not unknown_tag:
+                return
+            albums = self.library_scanner.get_all_albums()
+            if unknown_tag in albums:
+                if self.tag_present:
+                    self.on_tag_placed(unknown_tag, now=now)
+                else:
+                    self.unknown_tag_display = None
+
+    def stop_if_playing_tag(self, tag_id: str) -> None:
+        """Stop playback and clear active album state if the given tag is currently loaded."""
+        with self._lock:
+            if self.current_tag == tag_id:
+                self.audio_engine.stop()
+                self.current_tag = None
+                self.current_album = None
+                self.is_playing = False
+                self.time_pos = 0.0
+                self.duration = 0.0
+                self.track_title = ""
+                self.track_artist = ""
+                self.track_album = ""
+                self.saved_track_index = 0
+                self.saved_time_pos = 0.0
+                self.committed_resume_state = None

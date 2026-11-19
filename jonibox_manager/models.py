@@ -1,0 +1,350 @@
+"""Strongly typed telemetry and connection models for JoniBox Manager."""
+
+from dataclasses import asdict, dataclass, field
+from typing import Any, Optional
+
+
+def _as_dict(data: Any) -> dict[str, Any]:
+    """Return data when it is a dictionary, otherwise an empty dictionary."""
+    return data if isinstance(data, dict) else {}
+
+
+def _as_int(value: Any, default: int = 0) -> int:
+    """Safely parse an integer value from dynamic API payloads."""
+    if isinstance(value, bool):
+        return default
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _as_optional_int(value: Any) -> Optional[int]:
+    """Safely parse an optional integer value from dynamic API payloads."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _as_float(value: Any, default: float = 0.0) -> float:
+    """Safely parse a floating-point value from dynamic API payloads."""
+    if isinstance(value, bool):
+        return default
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _as_str(value: Any, default: str = "") -> str:
+    """Safely parse a string value from dynamic API payloads."""
+    if value is None:
+        return default
+    return str(value)
+
+
+def _as_optional_str(value: Any) -> Optional[str]:
+    """Safely parse an optional non-empty string from dynamic API payloads."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text if text else None
+
+
+@dataclass
+class ConnectionHealth:
+    """Represents the connection state and latency to a JoniBox instance."""
+
+    connected: bool = False
+    host: str = "musikbox.local"
+    port: int = 8080
+    ip_address: Optional[str] = None
+    device_name: str = "JoniBox"
+    latency_ms: Optional[float] = None
+    auth_required: bool = False
+    error_message: Optional[str] = None
+
+    @property
+    def base_url(self) -> str:
+        """Return the normalized HTTP base URL for the configured host and port."""
+        return f"http://{self.host}:{self.port}"
+
+
+@dataclass
+class PlaybackTelemetry:
+    """Snapshot of the active playback track and timing reported by /api/status."""
+
+    track_title: str = ""
+    track_artist: str = ""
+    track_album: str = ""
+    time_pos: float = 0.0
+    duration: float = 0.0
+    track_index: int = 0
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "PlaybackTelemetry":
+        """Deserialize a playback dictionary into a PlaybackTelemetry instance."""
+        raw = _as_dict(data)
+        return cls(
+            track_title=_as_str(raw.get("track_title"), ""),
+            track_artist=_as_str(raw.get("track_artist"), ""),
+            track_album=_as_str(raw.get("track_album"), ""),
+            time_pos=max(0.0, _as_float(raw.get("time_pos"), 0.0)),
+            duration=max(0.0, _as_float(raw.get("duration"), 0.0)),
+            track_index=max(0, _as_int(raw.get("track_index"), 0)),
+        )
+
+
+@dataclass
+class VolumeTelemetry:
+    """Snapshot of virtual child volume, scaled hardware volume, and limit."""
+
+    virtual_volume: int = 35
+    real_volume: float = 21.0
+    max_hardware_limit: int = 60
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "VolumeTelemetry":
+        """Deserialize a volume dictionary into a VolumeTelemetry instance."""
+        raw = _as_dict(data)
+        return cls(
+            virtual_volume=max(0, min(100, _as_int(raw.get("virtual_volume"), 35))),
+            real_volume=max(0.0, min(100.0, _as_float(raw.get("real_volume"), 21.0))),
+            max_hardware_limit=max(1, min(100, _as_int(raw.get("max_hardware_limit"), 60))),
+        )
+
+
+@dataclass
+class WifiTelemetry:
+    """Snapshot of local network and WiFi signal strength reported by /api/status."""
+
+    connected: bool = False
+    ssid: Optional[str] = None
+    signal_dbm: Optional[int] = None
+    signal_percent: Optional[int] = None
+    ip_address: str = "127.0.0.1"
+    hostname: str = ""
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "WifiTelemetry":
+        """Deserialize a wifi dictionary into a WifiTelemetry instance."""
+        raw = _as_dict(data)
+        signal_pct = _as_optional_int(raw.get("signal_percent"))
+        if signal_pct is not None:
+            signal_pct = max(0, min(100, signal_pct))
+        return cls(
+            connected=bool(raw.get("connected", False)),
+            ssid=_as_optional_str(raw.get("ssid")),
+            signal_dbm=_as_optional_int(raw.get("signal_dbm")),
+            signal_percent=signal_pct,
+            ip_address=_as_str(raw.get("ip_address"), "127.0.0.1"),
+            hostname=_as_str(raw.get("hostname"), ""),
+        )
+
+
+@dataclass
+class SystemTelemetry:
+    """Snapshot of JoniBox uptime, platform identifier, and indexed album count."""
+
+    uptime_seconds: int = 0
+    platform: str = ""
+    library_album_count: int = 0
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "SystemTelemetry":
+        """Deserialize a system dictionary into a SystemTelemetry instance."""
+        raw = _as_dict(data)
+        return cls(
+            uptime_seconds=max(0, _as_int(raw.get("uptime_seconds"), 0)),
+            platform=_as_str(raw.get("platform"), ""),
+            library_album_count=max(0, _as_int(raw.get("library_album_count"), 0)),
+        )
+
+
+@dataclass
+class DeviceStatus:
+    """Complete parsed response from the JoniBox GET /api/status endpoint."""
+
+    status: str = "ok"
+    device_name: str = "JoniBox"
+    screen_mode: str = "idle"
+    is_playing: bool = False
+    is_bedtime: bool = False
+    is_sleeping: bool = False
+    tag_present: bool = False
+    current_tag: Optional[str] = None
+    last_unknown_tag: Optional[str] = None
+    error_message: Optional[str] = None
+    playback: PlaybackTelemetry = field(default_factory=PlaybackTelemetry)
+    volume: VolumeTelemetry = field(default_factory=VolumeTelemetry)
+    wifi: WifiTelemetry = field(default_factory=WifiTelemetry)
+    system: SystemTelemetry = field(default_factory=SystemTelemetry)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "DeviceStatus":
+        """Deserialize a raw GET /api/status JSON object into DeviceStatus."""
+        raw = _as_dict(data)
+        playback_raw = _as_dict(raw.get("playback"))
+        if not playback_raw:
+            playback_raw = {
+                "track_title": raw.get("track_title"),
+                "track_artist": raw.get("track_artist"),
+                "track_album": raw.get("track_album"),
+                "time_pos": raw.get("time_pos"),
+                "duration": raw.get("duration"),
+                "track_index": raw.get("track_index"),
+            }
+
+        volume_raw = _as_dict(raw.get("volume"))
+        if not volume_raw:
+            volume_raw = {
+                "virtual_volume": raw.get("virtual_volume"),
+                "real_volume": raw.get("real_volume"),
+                "max_hardware_limit": raw.get("max_hardware_limit"),
+            }
+
+        return cls(
+            status=_as_str(raw.get("status"), "ok"),
+            device_name=_as_str(raw.get("device_name"), "JoniBox") or "JoniBox",
+            screen_mode=_as_str(raw.get("screen_mode"), "idle"),
+            is_playing=bool(raw.get("is_playing", False)),
+            is_bedtime=bool(raw.get("is_bedtime", False)),
+            is_sleeping=bool(raw.get("is_sleeping", False)),
+            tag_present=bool(raw.get("tag_present", False)),
+            current_tag=_as_optional_str(raw.get("current_tag")),
+            last_unknown_tag=_as_optional_str(raw.get("last_unknown_tag")),
+            error_message=_as_optional_str(raw.get("error_message")),
+            playback=PlaybackTelemetry.from_dict(playback_raw),
+            volume=VolumeTelemetry.from_dict(volume_raw),
+            wifi=WifiTelemetry.from_dict(raw.get("wifi")),
+            system=SystemTelemetry.from_dict(raw.get("system")),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize the DeviceStatus dataclass into a JSON-compatible dictionary."""
+        return asdict(self)
+
+
+@dataclass
+class SpotifyTrackPreview:
+    """Metadata preview for a single track inside a Spotify album or playlist."""
+
+    track_number: int
+    title: str
+    artist: str = ""
+    duration_seconds: int = 0
+    track_url: str = ""
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "SpotifyTrackPreview":
+        """Deserialize a raw track dictionary into a SpotifyTrackPreview instance."""
+        raw = _as_dict(data)
+        duration_val = raw.get("duration_seconds")
+        if duration_val is None:
+            duration_val = raw.get("duration")
+        return cls(
+            track_number=max(0, _as_int(raw.get("track_number"), 0)),
+            title=_as_str(raw.get("title") if raw.get("title") is not None else raw.get("name"), ""),
+            artist=_as_str(raw.get("artist"), ""),
+            duration_seconds=max(0, _as_int(duration_val, 0)),
+            track_url=_as_str(
+                raw.get("track_url") if raw.get("track_url") is not None else raw.get("url"),
+                "",
+            ),
+        )
+
+
+@dataclass
+class SpotifyAlbumMetadata:
+    """Normalized Spotify album, playlist, or track metadata for UI preview and import."""
+
+    source_url: str
+    canonical_url: str
+    spotify_id: str
+    source_type: str = "album"
+    title: str = ""
+    artist: str = ""
+    track_count: int = 0
+    cover_url: Optional[str] = None
+    tracks: list[SpotifyTrackPreview] = field(default_factory=list)
+    cover_image_bytes: Optional[bytes] = field(default=None, repr=False)
+
+    @property
+    def total_duration_seconds(self) -> int:
+        """Return total duration across all previewed tracks in seconds."""
+        return sum(max(0, track.duration_seconds) for track in self.tracks)
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "SpotifyAlbumMetadata":
+        """Deserialize a raw metadata dictionary into SpotifyAlbumMetadata."""
+        raw = _as_dict(data)
+        raw_tracks = raw.get("tracks")
+        tracks = (
+            [SpotifyTrackPreview.from_dict(item) for item in raw_tracks if isinstance(item, dict)]
+            if isinstance(raw_tracks, list)
+            else []
+        )
+        raw_count = _as_optional_int(raw.get("track_count"))
+        track_count = max(0, raw_count) if raw_count is not None else len(tracks)
+        if track_count == 0 and tracks:
+            track_count = len(tracks)
+
+        raw_cover_bytes = raw.get("cover_image_bytes")
+        cover_bytes = (
+            bytes(raw_cover_bytes)
+            if isinstance(raw_cover_bytes, (bytes, bytearray))
+            else None
+        )
+        source_url = _as_str(raw.get("source_url"), "")
+        canonical_url = _as_str(raw.get("canonical_url"), source_url)
+        source_type = _as_str(raw.get("source_type"), "album").lower() or "album"
+        if source_type not in ("album", "playlist", "track"):
+            source_type = "album"
+
+        return cls(
+            source_url=source_url,
+            canonical_url=canonical_url,
+            spotify_id=_as_str(raw.get("spotify_id"), ""),
+            source_type=source_type,
+            title=_as_str(raw.get("title") if raw.get("title") is not None else raw.get("name"), ""),
+            artist=_as_str(raw.get("artist"), ""),
+            track_count=track_count,
+            cover_url=_as_optional_str(raw.get("cover_url")),
+            tracks=tracks,
+            cover_image_bytes=cover_bytes,
+        )
+
+
+@dataclass
+class ImportProgressUpdate:
+    """Real-time progress snapshot emitted during the Spotify import pipeline."""
+
+    stage: str
+    progress: float
+    message: str
+    current_track: int = 0
+    total_tracks: int = 0
+    track_title: str = ""
+
+    def __post_init__(self) -> None:
+        self.progress = max(0.0, min(1.0, float(self.progress)))
+        self.current_track = max(0, int(self.current_track))
+        self.total_tracks = max(0, int(self.total_tracks))
+
+
+@dataclass
+class AlbumImportResult:
+    """Outcome summary produced after downloading, packaging, and deploying an album."""
+
+    success: bool
+    tag_id: str
+    titel: str
+    interpret: str
+    folder_name: str
+    track_count: int = 0
+    deploy_method: str = ""
+    local_package_path: Optional[str] = None
+    error_message: Optional[str] = None

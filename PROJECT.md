@@ -127,7 +127,9 @@ The Raspberry Pi application is implemented in Python 3, structured into loosely
 │           ├── library.py          # Album list, metadata, upload handler
 │           └── status.py           # Health, WiFi, current track, volume
 ├── music/                          # Samba share root (\\musikbox\Musik)
-│   ├── idle_mascot.jpg             # Mascot illustration
+│   ├── idle_mascot_day.jpg         # Daytime idle mascot illustration
+│   ├── idle_mascot_evening.jpg     # Evening/night idle mascot illustration
+│   ├── bedtime_mascot.jpg          # Bedtime mascot illustration
 │   └── <album_folders>/
 │       ├── album.json              # Tag assignment & metadata
 │       ├── cover.jpg               # High-res square cover
@@ -157,7 +159,9 @@ The device configuration is stored in `/home/jonibox/config.json`. The `config_m
   },
   "display": {
     "idle_timeout_seconds": 300,
-    "sleep_mode_enabled": true
+    "sleep_mode_enabled": true,
+    "day_mascot_start": "08:00",
+    "day_mascot_end": "17:00"
   },
   "usage_limits": {
     "enabled": false,
@@ -446,6 +450,7 @@ Group=jonibox
 WorkingDirectory=/home/jonibox
 Environment=DISPLAY=:0
 Environment=XDG_RUNTIME_DIR=/run/user/1000
+Environment=WAYLAND_DISPLAY=wayland-0
 Environment=SDL_AUDIODRIVER=dummy
 ExecStart=/usr/bin/python3 /home/jonibox/jonibox/main.py
 Restart=always
@@ -479,7 +484,7 @@ To ensure maximum code quality, prevent AI context exhaustion, and allow rigorou
 * Document all dependencies and setup steps in `INSTALL.md`.
 * **Exit Criteria:** Core player runs identically to the validated POC with clean modular code.
 
-### Milestone 2: Advanced Playback Logic & Settings Engine
+### Milestone 2: Advanced Playback Logic & Settings Engine [DONE]
 * Implement the state machine and parental control logic:
   - Virtual volume mapping (child sees 0–100%, clamped to `max_hardware_limit`).
   - Grace period state machine: 10-second pause window with locked controls on tag removal.
@@ -488,7 +493,7 @@ To ensure maximum code quality, prevent AI context exhaustion, and allow rigorou
   - Display power management: Inactivity sleep timeout and wake on touch/RFID.
 * **Exit Criteria:** All state transitions, volume caps, bedtime locks, and resume positions function reliably.
 
-### Milestone 3: Pi REST Backend API (FastAPI)
+### Milestone 3: Pi REST Backend API (FastAPI) [DONE]
 * Implement the lightweight asynchronous API server running on port 8080:
   - Endpoints: `GET /api/status`, `GET /POST /api/settings`, `GET /api/library`.
   - Special endpoint: `GET /api/status/last-unknown-tag` (returns the most recently scanned unassigned UID).
@@ -496,28 +501,28 @@ To ensure maximum code quality, prevent AI context exhaustion, and allow rigorou
   - Multipart upload handler: `POST /api/library/upload`.
 * **Exit Criteria:** API runs alongside the player without audio stutter; endpoints verified via curl or automated tests.
 
-### Milestone 4: Windows Companion App - Core Admin Client (`JoniBox Manager`)
+### Milestone 4: Windows Companion App - Core Admin Client (`JoniBox Manager`) [DONE]
 * Build the CustomTkinter desktop application on Windows:
-  - Auto-discovery of JoniBox via mDNS (`musikbox.local:8080`) with connection health indicator.
+  - Auto-discovery of JoniBox via mDNS (`jonibox.local:8080`) with connection health indicator.
   - Settings manager: Visual sliders for volume limits, time-pickers for usage hours, and sleep timeout.
   - Live status dashboard: Displays currently playing track, virtual volume, and WiFi strength.
   - One-click actions: Remote reboot, service restart.
 * Document Windows setup and PyInstaller build steps in `INSTALL.md`.
 * **Exit Criteria:** Windows app connects over LAN, reads and updates `config.json` seamlessly via the REST API.
 
-### Milestone 5: Windows Companion App - "All-in-One" Spotify Importer
+### Milestone 5: Windows Companion App - "All-in-One" Spotify Importer [DONE]
 * Build the automated album provisioning pipeline inside the Windows app:
   - Input: Spotify album/playlist URL.
   - Preview: Fetches album title, artist, track count, and cover art.
   - Tag assignment: Manual UID input or one-click **"⚡ Adopt Last Scanned Tag"** fetching from the Pi API.
   - Downloader: Asynchronous background execution of `spotdl` CLI with real-time progress bar.
   - Package assembly: Automatically writes `album.json` and standardizes `cover.jpg`.
-  - Deployment: Direct copy to SMB share `\\musikbox\Musik\<folder>\` (or REST upload) followed by rescan trigger.
+  - Deployment: Direct copy to SMB share `\\jonibox\Musik\<folder>\` (or REST upload) followed by rescan trigger.
 * **Exit Criteria:** Pasting a Spotify link and clicking deploy produces a fully functional, playable album on the JoniBox.
 
 ### Milestone 6: Final Appliance Polish & Kiosk Deployment (Raspberry Pi)
 * Configure the Raspberry Pi as a dedicated, silent consumer appliance:
-  - Setup `jonibox.service` with auto-restart on boot.
+  - Setup `jonibox.service` with auto-restart on boot. (was already done - but check the service anyway)
   - Configure silent boot in `cmdline.txt` and `config.txt` (disable rainbow screen, kernel logs, blinking cursor).
   - Install and configure custom Plymouth boot splash screen.
   - Disable standard desktop taskbar/desktop environment (direct boot into kiosk).

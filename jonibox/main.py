@@ -17,13 +17,17 @@ _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
+from jonibox.api.server import APIServer
 from jonibox.audio_engine import AudioEngine
 from jonibox.config_manager import (
     ConfigManager,
-    resolve_mascot_paths,
+    resolve_bedtime_mascot_paths,
+    resolve_day_mascot_paths,
+    resolve_evening_mascot_paths,
     resolve_mpv_socket,
     resolve_music_dir,
 )
+from jonibox.display_manager import DisplayManager
 from jonibox.library_scanner import LibraryScanner
 from jonibox.rfid_service import RFIDService
 from jonibox.state_machine import StateMachine
@@ -54,14 +58,18 @@ def main() -> int:
     audio_engine = AudioEngine(
         socket_path=resolve_mpv_socket(),
         startup_volume=config.volume.startup_volume,
+        max_hardware_limit=config.volume.max_hardware_limit,
     )
     if not audio_engine.start():
         logger.warning("mpv audio backend could not be started cleanly.")
+
+    display_manager = DisplayManager(config_manager=config_manager)
 
     state_machine = StateMachine(
         config_manager=config_manager,
         library_scanner=library_scanner,
         audio_engine=audio_engine,
+        display_manager=display_manager,
     )
 
     rfid_service = RFIDService(
@@ -70,10 +78,23 @@ def main() -> int:
     )
     rfid_service.start()
 
+    evening_paths = resolve_evening_mascot_paths()
     renderer = UIRenderer(
         state_machine=state_machine,
-        mascot_paths=resolve_mascot_paths(),
+        mascot_paths=evening_paths,
+        bedtime_mascot_paths=resolve_bedtime_mascot_paths(),
+        day_mascot_paths=resolve_day_mascot_paths(),
+        evening_mascot_paths=evening_paths,
     )
+
+    api_server = APIServer(
+        config_manager=config_manager,
+        state_machine=state_machine,
+        library_scanner=library_scanner,
+        on_restart_player=renderer.stop,
+    )
+    if not api_server.start():
+        logger.warning("REST API server could not be started cleanly.")
 
     def _handle_shutdown_signal(signum: int, _frame: Optional[FrameType]) -> None:
         logger.info("Received signal %d; shutting down JoniBox.", signum)
@@ -86,7 +107,9 @@ def main() -> int:
     try:
         renderer.run()
     finally:
-        logger.info("Cleaning up RFID service and MPV audio engine.")
+        logger.info("Cleaning up API server, display, RFID service, and MPV audio engine.")
+        api_server.stop()
+        display_manager.wake()
         rfid_service.stop()
         audio_engine.stop_process()
 

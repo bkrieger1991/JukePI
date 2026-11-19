@@ -66,7 +66,7 @@ $configLocalPath = Join-Path $RepoRoot "config.json"
 try {
     Write-Host "==> Step 2/4: Packaging runtime files into $archivePath..." -ForegroundColor Cyan
     $includeItems = New-Object System.Collections.Generic.List[string]
-    foreach ($candidate in @("jonibox", "assets", "INSTALL.md", "music/idle_mascot.jpg", "music/bedtime_mascot.jpg")) {
+    foreach ($candidate in @("jonibox", "assets", "INSTALL.md", "jonibox-install.sh", "music/idle_mascot_day.jpg", "music/idle_mascot_evening.jpg", "music/bedtime_mascot.jpg")) {
         $fullCandidate = Join-Path $RepoRoot $candidate
         if (Test-Path $fullCandidate) {
             $includeItems.Add($candidate)
@@ -134,6 +134,7 @@ mkdir -p "$REMOTE_DIR" "$REMOTE_DIR/music" "$REMOTE_DIR/assets"
 rm -rf "$REMOTE_DIR/jonibox"
 tar -xzf "$ARCHIVE" -C "$REMOTE_DIR"
 chmod +x "$REMOTE_DIR/jonibox/main.py"
+chmod +x "$REMOTE_DIR/jonibox-install.sh" 2>/dev/null || true
 
 if [ -f "$TMP_CFG" ]; then
   if [ "$OVERWRITE_CFG" = "1" ] || [ ! -f "$REMOTE_DIR/config.json" ]; then
@@ -162,7 +163,7 @@ else
     sleep 0.5
   fi
   UID_NUM="$(id -u)"
-  nohup env DISPLAY=:0 XDG_RUNTIME_DIR="/run/user/$UID_NUM" SDL_AUDIODRIVER=dummy \
+  nohup env DISPLAY=:0 XDG_RUNTIME_DIR="/run/user/$UID_NUM" WAYLAND_DISPLAY=wayland-0 SDL_AUDIODRIVER=dummy \
     python3 "$REMOTE_DIR/jonibox/main.py" \
     > "$REMOTE_DIR/jonibox.log" 2>&1 < /dev/null &
   NEW_PID=$!

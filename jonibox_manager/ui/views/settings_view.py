@@ -1,0 +1,437 @@
+"""Parental settings editor view synchronized with JoniBox config.json."""
+
+from typing import Any, Callable, Optional
+
+import customtkinter as ctk
+
+from jonibox.config_manager import JoniBoxConfig
+from jonibox_manager.ui.theme import (
+    ACCENT_PRIMARY,
+    ACCENT_HOVER,
+    ACCENT_SECONDARY,
+    ACCENT_SECONDARY_HOVER,
+    BG_CARD_INNER,
+    STATUS_DANGER,
+    STATUS_SUCCESS,
+    TEXT_MUTED,
+    TEXT_PRIMARY,
+    calculate_real_volume_preview,
+    create_section_card,
+    format_idle_timeout_de,
+)
+from jonibox_manager.ui.widgets.scrollable_panel import ScrollablePanel
+from jonibox_manager.ui.widgets.time_picker import TimePicker
+
+
+class SettingsView(ScrollablePanel):
+    """Scrollable parent control panel for volume limits, bedtime, display, and playback."""
+
+    def __init__(
+        self,
+        master: Any,
+        on_save_settings: Optional[Callable[[], None]] = None,
+        on_reload_settings: Optional[Callable[[], None]] = None,
+        **kwargs: Any,
+    ) -> None:
+        kwargs.setdefault("fg_color", "transparent")
+        super().__init__(master, **kwargs)
+
+        self._on_save_settings = on_save_settings
+        self._on_reload_settings = on_reload_settings
+        self._loaded_config = JoniBoxConfig()
+
+        self.grid_columnconfigure(0, weight=1)
+
+        self._build_volume_card()
+        self._build_usage_limits_card()
+        self._build_display_and_playback_card()
+        self._build_action_bar()
+
+        self.load_from_config(self._loaded_config)
+
+    def _create_slider_row(
+        self,
+        parent: ctk.CTkFrame,
+        row_index: int,
+        title: str,
+        from_: int,
+        to: int,
+        steps: Optional[int],
+        on_slide: Callable[[float], None],
+    ) -> tuple[ctk.CTkSlider, ctk.CTkLabel]:
+        """Create a labeled slider row returning (slider, value_label)."""
+        container = ctk.CTkFrame(parent, fg_color="transparent")
+        container.grid(row=row_index, column=0, sticky="ew", padx=16, pady=(0, 10))
+        container.grid_columnconfigure(0, weight=1)
+
+        header = ctk.CTkFrame(container, fg_color="transparent")
+        header.grid(row=0, column=0, sticky="ew", pady=(0, 4))
+        header.grid_columnconfigure(0, weight=1)
+
+        title_lbl = ctk.CTkLabel(
+            header,
+            text=title,
+            font=ctk.CTkFont(size=12),
+            text_color=TEXT_PRIMARY,
+        )
+        title_lbl.grid(row=0, column=0, sticky="w")
+
+        value_lbl = ctk.CTkLabel(
+            header,
+            text="",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color=ACCENT_PRIMARY,
+        )
+        value_lbl.grid(row=0, column=1, sticky="e")
+
+        slider_kwargs: dict[str, Any] = {
+            "from_": from_,
+            "to": to,
+            "command": on_slide,
+            "button_color": ACCENT_PRIMARY,
+            "button_hover_color": ACCENT_HOVER,
+            "progress_color": ACCENT_PRIMARY,
+        }
+        if steps is not None:
+            slider_kwargs["number_of_steps"] = steps
+
+        slider = ctk.CTkSlider(container, **slider_kwargs)
+        slider.grid(row=1, column=0, sticky="ew")
+        return (slider, value_lbl)
+
+    def _build_volume_card(self) -> None:
+        card = create_section_card(self, "Lautstärke-Begrenzung (Gehörschutz)")
+        card.grid(row=0, column=0, sticky="ew", pady=(0, 12))
+
+        self.max_limit_slider, self.max_limit_value_label = self._create_slider_row(
+            card,
+            1,
+            "Maximales Hardware-Limit:",
+            1,
+            100,
+            99,
+            self._on_volume_slider_changed,
+        )
+        self.startup_vol_slider, self.startup_vol_value_label = self._create_slider_row(
+            card,
+            2,
+            "Start-Lautstärke beim Einschalten:",
+            0,
+            100,
+            100,
+            self._on_volume_slider_changed,
+        )
+        self.virtual_vol_slider, self.virtual_vol_value_label = self._create_slider_row(
+            card,
+            3,
+            "Aktuelle Lautstärke (Kind-Ansicht):",
+            0,
+            100,
+            100,
+            self._on_volume_slider_changed,
+        )
+
+        preview_box = ctk.CTkFrame(card, fg_color=BG_CARD_INNER, corner_radius=8)
+        preview_box.grid(row=4, column=0, sticky="ew", padx=16, pady=(0, 14))
+        preview_box.grid_columnconfigure(0, weight=1)
+
+        self.volume_preview_label = ctk.CTkLabel(
+            preview_box,
+            text="",
+            font=ctk.CTkFont(size=12),
+            text_color=TEXT_MUTED,
+            justify="left",
+        )
+        self.volume_preview_label.grid(row=0, column=0, sticky="w", padx=12, pady=8)
+
+    def _build_usage_limits_card(self) -> None:
+        card = create_section_card(self, "Nutzungszeiten & Schlafenszeit")
+        card.grid(row=1, column=0, sticky="ew", pady=(0, 12))
+
+        self.usage_enabled_var = ctk.BooleanVar(value=False)
+        self.usage_enabled_switch = ctk.CTkSwitch(
+            card,
+            text="Schlafenszeit-Sperre aktivieren",
+            variable=self.usage_enabled_var,
+            progress_color=ACCENT_PRIMARY,
+            command=self._sync_usage_picker_states,
+        )
+        self.usage_enabled_switch.grid(row=1, column=0, sticky="w", padx=16, pady=(0, 12))
+
+        times_box = ctk.CTkFrame(card, fg_color=BG_CARD_INNER, corner_radius=8)
+        times_box.grid(row=2, column=0, sticky="ew", padx=16, pady=(0, 14))
+        times_box.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(
+            times_box,
+            text="Werktags (Montag – Freitag):",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color=TEXT_PRIMARY,
+        ).grid(row=0, column=0, sticky="w", padx=12, pady=(10, 4))
+
+        weekday_row = ctk.CTkFrame(times_box, fg_color="transparent")
+        weekday_row.grid(row=1, column=0, sticky="w", padx=12, pady=(0, 10))
+
+        ctk.CTkLabel(weekday_row, text="Erlaubt von", text_color=TEXT_MUTED).grid(
+            row=0, column=0, padx=(0, 8)
+        )
+        self.weekday_start_picker = TimePicker(weekday_row, initial_time="07:00")
+        self.weekday_start_picker.grid(row=0, column=1, padx=(0, 12))
+
+        ctk.CTkLabel(weekday_row, text="bis", text_color=TEXT_MUTED).grid(
+            row=0, column=2, padx=(0, 8)
+        )
+        self.weekday_end_picker = TimePicker(weekday_row, initial_time="20:00")
+        self.weekday_end_picker.grid(row=0, column=3)
+
+        ctk.CTkLabel(
+            times_box,
+            text="Wochenende (Samstag – Sonntag):",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color=TEXT_PRIMARY,
+        ).grid(row=2, column=0, sticky="w", padx=12, pady=(2, 4))
+
+        weekend_row = ctk.CTkFrame(times_box, fg_color="transparent")
+        weekend_row.grid(row=3, column=0, sticky="w", padx=12, pady=(0, 12))
+
+        ctk.CTkLabel(weekend_row, text="Erlaubt von", text_color=TEXT_MUTED).grid(
+            row=0, column=0, padx=(0, 8)
+        )
+        self.weekend_start_picker = TimePicker(weekend_row, initial_time="08:00")
+        self.weekend_start_picker.grid(row=0, column=1, padx=(0, 12))
+
+        ctk.CTkLabel(weekend_row, text="bis", text_color=TEXT_MUTED).grid(
+            row=0, column=2, padx=(0, 8)
+        )
+        self.weekend_end_picker = TimePicker(weekend_row, initial_time="21:00")
+        self.weekend_end_picker.grid(row=0, column=3)
+
+    def _build_display_and_playback_card(self) -> None:
+        card = create_section_card(self, "Bildschirm & Wiedergabe-Verhalten")
+        card.grid(row=2, column=0, sticky="ew", pady=(0, 12))
+
+        self.sleep_enabled_var = ctk.BooleanVar(value=True)
+        self.sleep_enabled_switch = ctk.CTkSwitch(
+            card,
+            text="Bildschirm-Ruhemodus bei Inaktivität aktivieren",
+            variable=self.sleep_enabled_var,
+            progress_color=ACCENT_PRIMARY,
+            command=self._sync_sleep_slider_state,
+        )
+        self.sleep_enabled_switch.grid(row=1, column=0, sticky="w", padx=16, pady=(0, 10))
+
+        self.idle_timeout_slider, self.idle_timeout_value_label = self._create_slider_row(
+            card,
+            2,
+            "Bildschirm-Timeout bei Inaktivität:",
+            10,
+            1800,
+            179,
+            self._on_display_playback_slider_changed,
+        )
+
+        mascot_box = ctk.CTkFrame(card, fg_color=BG_CARD_INNER, corner_radius=8)
+        mascot_box.grid(row=3, column=0, sticky="ew", padx=16, pady=(0, 12))
+
+        ctk.CTkLabel(
+            mascot_box,
+            text="Tages-Maskottchen Zeitraum:",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color=TEXT_PRIMARY,
+        ).grid(row=0, column=0, sticky="w", padx=12, pady=(10, 4))
+
+        mascot_row = ctk.CTkFrame(mascot_box, fg_color="transparent")
+        mascot_row.grid(row=1, column=0, sticky="w", padx=12, pady=(0, 10))
+
+        ctk.CTkLabel(mascot_row, text="Tag-Bild von", text_color=TEXT_MUTED).grid(
+            row=0, column=0, padx=(0, 8)
+        )
+        self.day_mascot_start_picker = TimePicker(mascot_row, initial_time="08:00")
+        self.day_mascot_start_picker.grid(row=0, column=1, padx=(0, 12))
+
+        ctk.CTkLabel(mascot_row, text="bis", text_color=TEXT_MUTED).grid(
+            row=0, column=2, padx=(0, 8)
+        )
+        self.day_mascot_end_picker = TimePicker(mascot_row, initial_time="17:00")
+        self.day_mascot_end_picker.grid(row=0, column=3)
+
+        self.grace_slider, self.grace_value_label = self._create_slider_row(
+            card,
+            4,
+            "Kachel-Entfernungs-Pause (Sekunden):",
+            1,
+            60,
+            59,
+            self._on_display_playback_slider_changed,
+        )
+        self.seek_step_slider, self.seek_step_value_label = self._create_slider_row(
+            card,
+            5,
+            "Spul-Schrittweite (Sekunden):",
+            5,
+            60,
+            55,
+            self._on_display_playback_slider_changed,
+        )
+
+    def _build_action_bar(self) -> None:
+        action_card = ctk.CTkFrame(self, fg_color="transparent")
+        action_card.grid(row=3, column=0, sticky="ew", pady=(0, 6))
+        action_card.grid_columnconfigure(0, weight=1)
+
+        button_row = ctk.CTkFrame(action_card, fg_color="transparent")
+        button_row.grid(row=0, column=0, sticky="ew")
+        button_row.grid_columnconfigure((0, 1), weight=1)
+
+        self.reload_button = ctk.CTkButton(
+            button_row,
+            text="🔄 Vom Gerät laden",
+            fg_color=ACCENT_SECONDARY,
+            hover_color=ACCENT_SECONDARY_HOVER,
+            command=self._handle_reload,
+        )
+        self.reload_button.grid(row=0, column=0, sticky="ew", padx=(0, 6))
+
+        self.save_button = ctk.CTkButton(
+            button_row,
+            text="💾 Einstellungen speichern",
+            fg_color=ACCENT_PRIMARY,
+            hover_color=ACCENT_HOVER,
+            command=self._handle_save,
+        )
+        self.save_button.grid(row=0, column=1, sticky="ew", padx=(6, 0))
+
+        self.feedback_label = ctk.CTkLabel(
+            action_card,
+            text="",
+            font=ctk.CTkFont(size=12),
+            text_color=TEXT_MUTED,
+        )
+        self.feedback_label.grid(row=1, column=0, sticky="w", pady=(8, 0))
+
+    def _handle_reload(self) -> None:
+        if self._on_reload_settings is not None:
+            self._on_reload_settings()
+
+    def _handle_save(self) -> None:
+        if self._on_save_settings is not None:
+            self._on_save_settings()
+
+    def _sync_usage_picker_states(self) -> None:
+        enabled = bool(self.usage_enabled_var.get())
+        self.weekday_start_picker.set_enabled(enabled)
+        self.weekday_end_picker.set_enabled(enabled)
+        self.weekend_start_picker.set_enabled(enabled)
+        self.weekend_end_picker.set_enabled(enabled)
+
+    def _sync_sleep_slider_state(self) -> None:
+        enabled = bool(self.sleep_enabled_var.get())
+        self.idle_timeout_slider.configure(state="normal" if enabled else "disabled")
+
+    def _on_volume_slider_changed(self, _value: float = 0.0) -> None:
+        max_limit = max(1, min(100, int(round(self.max_limit_slider.get()))))
+        startup_vol = max(0, min(100, int(round(self.startup_vol_slider.get()))))
+        virtual_vol = max(0, min(100, int(round(self.virtual_vol_slider.get()))))
+
+        self.max_limit_value_label.configure(text=f"{max_limit}%")
+        self.startup_vol_value_label.configure(text=f"{startup_vol}%")
+        self.virtual_vol_value_label.configure(text=f"{virtual_vol}%")
+
+        real_at_100 = calculate_real_volume_preview(100, max_limit)
+        real_now = calculate_real_volume_preview(virtual_vol, max_limit)
+        self.volume_preview_label.configure(
+            text=(
+                f"Effektive Hardware-Lautstärke: aktuell {real_now:.1f}% "
+                f"(Maximal {real_at_100:.0f}% bei 100% Kind-Ansicht)"
+            )
+        )
+
+    def _on_display_playback_slider_changed(self, _value: float = 0.0) -> None:
+        idle_secs = max(10, int(round(self.idle_timeout_slider.get())))
+        grace_secs = max(1, int(round(self.grace_slider.get())))
+        seek_secs = max(5, int(round(self.seek_step_slider.get())))
+
+        self.idle_timeout_value_label.configure(text=format_idle_timeout_de(idle_secs))
+        self.grace_value_label.configure(text=f"{grace_secs} Sek.")
+        self.seek_step_value_label.configure(text=f"{seek_secs} Sek.")
+
+    def load_from_dict(self, data: dict[str, Any]) -> None:
+        """Validate and populate all settings controls from a config JSON dictionary."""
+        self.load_from_config(JoniBoxConfig.from_dict(data))
+
+    def load_from_config(self, config: JoniBoxConfig) -> None:
+        """Populate all settings sliders, switches, and time pickers from JoniBoxConfig."""
+        self._loaded_config = config
+
+        self.max_limit_slider.set(config.volume.max_hardware_limit)
+        self.startup_vol_slider.set(config.volume.startup_volume)
+        self.virtual_vol_slider.set(config.volume.current_virtual_volume)
+        self._on_volume_slider_changed()
+
+        self.usage_enabled_var.set(bool(config.usage_limits.enabled))
+        self.weekday_start_picker.set_time(config.usage_limits.morning_start)
+        self.weekday_end_picker.set_time(config.usage_limits.evening_end)
+        self.weekend_start_picker.set_time(config.usage_limits.weekend_morning_start)
+        self.weekend_end_picker.set_time(config.usage_limits.weekend_evening_end)
+        self._sync_usage_picker_states()
+
+        self.sleep_enabled_var.set(bool(config.display.sleep_mode_enabled))
+        self.idle_timeout_slider.set(
+            max(10, min(1800, int(config.display.idle_timeout_seconds)))
+        )
+        self.day_mascot_start_picker.set_time(config.display.day_mascot_start)
+        self.day_mascot_end_picker.set_time(config.display.day_mascot_end)
+        self._sync_sleep_slider_state()
+
+        self.grace_slider.set(
+            max(1, min(60, int(config.playback.grace_period_seconds)))
+        )
+        self.seek_step_slider.set(
+            max(5, min(60, int(config.playback.seek_step_seconds)))
+        )
+        self._on_display_playback_slider_changed()
+        self._refresh_scroll_region()
+
+    def build_settings_payload(self) -> dict[str, Any]:
+        """Collect all UI inputs into a JSON payload compatible with POST /api/settings."""
+        return {
+            "volume": {
+                "max_hardware_limit": max(
+                    1, min(100, int(round(self.max_limit_slider.get())))
+                ),
+                "startup_volume": max(
+                    0, min(100, int(round(self.startup_vol_slider.get())))
+                ),
+                "current_virtual_volume": max(
+                    0, min(100, int(round(self.virtual_vol_slider.get())))
+                ),
+            },
+            "playback": {
+                "grace_period_seconds": max(
+                    1, min(60, int(round(self.grace_slider.get())))
+                ),
+                "seek_step_seconds": max(
+                    5, min(60, int(round(self.seek_step_slider.get())))
+                ),
+            },
+            "display": {
+                "sleep_mode_enabled": bool(self.sleep_enabled_var.get()),
+                "idle_timeout_seconds": max(
+                    10, min(1800, int(round(self.idle_timeout_slider.get())))
+                ),
+                "day_mascot_start": self.day_mascot_start_picker.get_time(),
+                "day_mascot_end": self.day_mascot_end_picker.get_time(),
+            },
+            "usage_limits": {
+                "enabled": bool(self.usage_enabled_var.get()),
+                "morning_start": self.weekday_start_picker.get_time(),
+                "evening_end": self.weekday_end_picker.get_time(),
+                "weekend_morning_start": self.weekend_start_picker.get_time(),
+                "weekend_evening_end": self.weekend_end_picker.get_time(),
+            },
+        }
+
+    def set_status_message(self, message: str, is_error: bool = False) -> None:
+        """Display a German feedback message below the settings action buttons."""
+        color = STATUS_DANGER if is_error else STATUS_SUCCESS
+        self.feedback_label.configure(text=message, text_color=color)

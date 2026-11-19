@@ -30,6 +30,9 @@ class UIRenderer:
         self,
         state_machine: StateMachine,
         mascot_paths: Optional[list[str]] = None,
+        bedtime_mascot_paths: Optional[list[str]] = None,
+        day_mascot_paths: Optional[list[str]] = None,
+        evening_mascot_paths: Optional[list[str]] = None,
         fullscreen: bool = True,
         fps: int = 30,
     ) -> None:
@@ -38,7 +41,12 @@ class UIRenderer:
         self.fps: int = max(1, int(fps))
 
         self.player_screen: PlayerScreen = PlayerScreen()
-        self.idle_screen: IdleScreen = IdleScreen(mascot_paths=mascot_paths)
+        self.idle_screen: IdleScreen = IdleScreen(
+            mascot_paths=mascot_paths,
+            bedtime_mascot_paths=bedtime_mascot_paths,
+            day_mascot_paths=day_mascot_paths,
+            evening_mascot_paths=evening_mascot_paths,
+        )
         self.unknown_tag_screen: UnknownTagScreen = UnknownTagScreen()
         self.error_screen: ErrorScreen = ErrorScreen()
 
@@ -107,12 +115,26 @@ class UIRenderer:
                 self._running = False
                 return
 
+            if event.type == pygame.MOUSEBUTTONDOWN:
+                # Consume the wake-up tap so tapping a dark screen never hits hidden controls.
+                if self.state_machine.notify_user_activity():
+                    continue
+            elif event.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONUP):
+                if self.state_machine.display_manager.is_sleeping:
+                    continue
+                if event.type == pygame.MOUSEBUTTONUP or self.player_screen.is_scrubbing:
+                    self.state_machine.notify_user_activity()
+
             if mode in (ScreenMode.PLAYING, ScreenMode.TAG_REMOVED_GRACE):
                 self.player_screen.handle_event(event, self.state_machine)
 
     def _render_frame(self, mode: ScreenMode, now: float) -> None:
         """Draw the active screen onto the display surface."""
         if self._screen is None:
+            return
+
+        if self.state_machine.display_manager.is_sleeping:
+            self._screen.fill((0, 0, 0))
             return
 
         self._screen.fill(self.BACKGROUND_COLOR)
@@ -125,6 +147,8 @@ class UIRenderer:
                 self._fonts,
                 self.state_machine.error_message or "",
             )
+        elif mode == ScreenMode.BEDTIME:
+            self.idle_screen.draw_bedtime(self._screen, self._fonts)
         elif mode == ScreenMode.UNKNOWN_TAG:
             self.unknown_tag_screen.draw(
                 self._screen,
@@ -132,4 +156,8 @@ class UIRenderer:
                 self.state_machine.unknown_tag_display or "",
             )
         else:
-            self.idle_screen.draw(self._screen, self._fonts)
+            self.idle_screen.draw(
+                self._screen,
+                self._fonts,
+                is_daytime=self.state_machine.is_day_mascot_active(now=now),
+            )

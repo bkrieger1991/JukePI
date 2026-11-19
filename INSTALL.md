@@ -1,10 +1,21 @@
 # JoniBox Installation & Setup Guide
 
-This document describes the complete setup procedures for both the **JoniBox Raspberry Pi 3B Player** (Milestone 1 Core) and the **Windows Admin PC** development/companion environment.
+This document describes the complete setup procedures for both the **JoniBox Raspberry Pi 3B Player** (Milestones 1–3) and the **Windows Admin PC** development/companion environment (`JoniBox Manager`, Milestones 4–5, including the "All-in-One" Spotify Importer).
 
 ---
 
 ## 1. Raspberry Pi Setup (JoniBox Core)
+
+### Quick Automated Setup (`jonibox-install.sh`)
+
+On a fresh Raspberry Pi OS (Debian 12 Bookworm) system, copy the repository (or `jonibox-install.sh` + `jonibox/` + `assets/`) to the Pi and run the idempotent provisioning script:
+
+```bash
+chmod +x jonibox-install.sh
+./jonibox-install.sh
+```
+
+The script installs all required `apt` and `pip3` packages (`mpv`, `pygame`, `wlopm`, `wlr-randr`, `mfrc522`, `fastapi`, `uvicorn`, `python-multipart`), enables SPI/audio, configures user groups (`spi`, `gpio`, `audio`, `input`, `video`, `render`, `netdev`), sets up the Samba `[Musik]` share, and installs/enables `jonibox.service` (including `WAYLAND_DISPLAY=wayland-0`). Reboot once if SPI or group memberships were newly added.
 
 ### 1.1 Supported Hardware & OS
 - **Board:** Raspberry Pi 3B
@@ -32,7 +43,7 @@ This document describes the complete setup procedures for both the **JoniBox Ras
 
 ### 1.3 System Packages & Audio Dependencies
 
-Update the system and install `mpv`, Pygame, SPI/GPIO libraries, PipeWire audio, and Samba:
+Update the system and install `mpv`, Pygame, SPI/GPIO libraries, PipeWire audio, display power tools (`wlopm`, `x11-xserver-utils`), and Samba:
 
 ```bash
 sudo apt update && sudo apt upgrade -y
@@ -45,6 +56,8 @@ sudo apt install -y \
   python3-lgpio \
   pipewire \
   pipewire-pulse \
+  wlopm \
+  x11-xserver-utils \
   samba
 ```
 
@@ -67,10 +80,10 @@ Expected output includes `/dev/spidev0.0`.
 
 ### 1.5 Python Library Installation
 
-Install the `mfrc522` RC522 driver package into the system Python environment:
+Install the `mfrc522` RC522 driver package and the FastAPI/Uvicorn REST backend dependencies into the system Python environment:
 
 ```bash
-pip3 install mfrc522 --break-system-packages
+pip3 install mfrc522 fastapi uvicorn python-multipart --break-system-packages
 ```
 
 ### 1.6 Audio Subsystem & Display Configuration
@@ -78,6 +91,7 @@ pip3 install mfrc522 --break-system-packages
 - Route audio to the Raspberry Pi onboard 3.5mm headphone jack via `raspi-config` or PipeWire (`wpctl`) rather than `vc4-hdmi`.
 - **Mandatory Pygame rule:** `SDL_AUDIODRIVER=dummy` is enforced inside `jonibox/main.py` and `jonibox/ui/renderer.py` so Pygame never opens a conflicting PipeWire/ALSA audio stream. Audio is played exclusively by `mpv` over `/tmp/mpvsocket`.
 - Ensure the display USB touch cable is plugged into the data-capable Micro-USB port on the 5-inch LCD.
+- **Display Sleep Backlight Control:** `DisplayManager` automatically tries `wlopm` (Wayland), `vcgencmd display_power` (Raspberry Pi firmware), and `xset dpms` (X11) when entering or waking from inactivity sleep.
 
 ### 1.7 Directory Layout & Sample Album Structure
 
@@ -88,7 +102,9 @@ Deploy the repository under `/home/jonibox/` with the following layout:
 ├── jonibox/                  # Python package from this repository
 ├── config.json               # Persistent device configuration
 ├── music/                    # Media root (Samba share)
-│   ├── idle_mascot.jpg       # Optional 250x250+ mascot graphic
+│   ├── idle_mascot_day.jpg   # Optional daytime idle mascot graphic
+│   ├── idle_mascot_evening.jpg # Optional evening idle mascot graphic
+│   ├── bedtime_mascot.jpg    # Optional bedtime mascot graphic
 │   └── Beispiel_Album/
 │       ├── album.json
 │       ├── cover.jpg
@@ -112,7 +128,17 @@ Example `/home/jonibox/music/Beispiel_Album/album.json`:
 }
 ```
 
-### 1.8 Running JoniBox Manually
+### 1.8 Milestone 2 Settings (`config.json`)
+
+The settings engine in `/home/jonibox/config.json` controls parental limits and playback behavior:
+
+- `volume.max_hardware_limit`: Maximum real `mpv` percentage (1–100). The child's UI always shows 0–100% virtual volume scaled linearly onto this ceiling.
+- `playback.grace_period_seconds`: Seconds to keep the locked player view visible after removing a tile before transitioning to `IDLE` while retaining the exact resume position.
+- `display.idle_timeout_seconds` & `display.sleep_mode_enabled`: Inactivity duration without playback or touch before powering off the screen backlight (woken immediately by any tap or NFC tile).
+- `display.day_mascot_start` & `display.day_mascot_end`: 24-hour `HH:MM` window (default `08:00`–`17:00`) during which `idle_mascot_day.jpg` is shown on the idle screen instead of `idle_mascot_evening.jpg`.
+- `usage_limits`: Set `enabled: true` to enforce weekday (`morning_start` / `evening_end`) and weekend (`weekend_morning_start` / `weekend_evening_end`) listening windows, blocking playback and showing the German bedtime screen outside allowed hours.
+
+### 1.9 Running JoniBox Manually
 
 Run directly as the `jonibox` user with the display active:
 
@@ -123,7 +149,7 @@ DISPLAY=:0 SDL_AUDIODRIVER=dummy python3 /home/jonibox/jonibox/main.py
 
 Press `ESC` or send `SIGTERM`/`SIGINT` (`Ctrl+C`) for graceful shutdown of the RFID thread, GPIO, `mpv`, and Pygame.
 
-### 1.9 Systemd Service Setup (`jonibox.service`)
+### 1.10 Systemd Service Setup (`jonibox.service`)
 
 Create `/etc/systemd/system/jonibox.service`:
 
@@ -140,6 +166,7 @@ Group=jonibox
 WorkingDirectory=/home/jonibox
 Environment=DISPLAY=:0
 Environment=XDG_RUNTIME_DIR=/run/user/1000
+Environment=WAYLAND_DISPLAY=wayland-0
 Environment=SDL_AUDIODRIVER=dummy
 ExecStart=/usr/bin/python3 /home/jonibox/jonibox/main.py
 Restart=always
@@ -165,6 +192,31 @@ Check live logs:
 journalctl -u jonibox.service -f
 ```
 
+### 1.11 REST Backend API & Maintenance Permissions (Milestone 3)
+
+JoniBox automatically starts an asynchronous FastAPI/Uvicorn REST server in a background thread alongside the Pygame kiosk and `mpv` player (default port `8080` configured via `network.api_port` in `/home/jonibox/config.json`).
+
+- **Optional API Token Authentication:** By default, `network.api_token` is `""` (open LAN access). If you configure a non-empty token string in `config.json`, clients must send either `Authorization: Bearer <token>` or `X-API-Token: <token>`.
+- **Passwordless System Maintenance (`sudoers`):** To allow `POST /api/system/reboot`, `POST /api/system/shutdown`, and `POST /api/system/restart-player` to run `systemctl` as the `jonibox` user without a password prompt, create `/etc/sudoers.d/jonibox`:
+
+```bash
+sudo tee /etc/sudoers.d/jonibox >/dev/null <<'EOF'
+jonibox ALL=(ALL) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/systemctl restart jonibox.service
+EOF
+sudo chmod 0440 /etc/sudoers.d/jonibox
+sudo visudo -c
+```
+
+- **Verify REST Endpoints via `curl`:**
+
+```bash
+curl -s http://localhost:8080/api/status | python3 -m json.tool
+curl -s http://localhost:8080/api/status/last-unknown-tag
+curl -s http://localhost:8080/api/settings | python3 -m json.tool
+curl -s http://localhost:8080/api/library | python3 -m json.tool
+curl -s -X POST http://localhost:8080/api/library/rescan
+```
+
 ---
 
 ## 2. Windows Admin PC Setup (Development & Companion App Environment)
@@ -178,13 +230,14 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 ```
 
-### 2.2 Running Automated Unit Tests (Milestone 1)
+### 2.2 Running Automated Unit & Integration Tests (Milestones 1–5)
 
-Install `pygame` (optional if running full UI locally on Windows; all core unit tests run with standard library `unittest`):
+Install the REST API and Companion App dependencies inside your virtual environment (plus `pygame` if running the full Pi UI locally on Windows):
 
 ```powershell
+pip install fastapi uvicorn python-multipart httpx customtkinter requests zeroconf pillow mutagen spotdl
 python -m unittest discover -s tests -v
-python -m compileall jonibox tests
+python -m compileall jonibox jonibox_manager tests
 ```
 
 ### 2.3 Semi-Manual Raspberry Pi Deployment (`deploy.ps1`)
@@ -215,17 +268,50 @@ $env:JONIBOX_SSH_USER = "jonibox"
 
 Existing album folders under `/home/jonibox/music/` and existing `/home/jonibox/config.json` settings are preserved by default.
 
-### 2.4 Companion App & SpotDL Dependencies (Preparation for Milestones 4 & 5)
+### 2.4 Windows Companion App (`JoniBox Manager`) & SpotDL Dependencies
 
-Install FFmpeg (required by `spotdl`) and the Windows Companion App Python dependencies:
+Install FFmpeg (required by `spotdl` in Milestone 5) and the Windows Companion App Python dependencies:
 
 ```powershell
 winget install Gyan.FFmpeg
-pip install customtkinter spotdl requests zeroconf pyinstaller
+pip install customtkinter spotdl pillow mutagen requests zeroconf pyinstaller
 ```
 
-When the Windows Companion App is built in Milestones 4–5, standalone `.exe` packaging will use:
+Verify that FFmpeg and `spotdl` are available on the terminal (if FFmpeg is missing after installing via `winget`, reopen PowerShell or let `spotdl` download a local FFmpeg binary):
 
 ```powershell
-pyinstaller --noconsole --onefile --name "JoniBoxManager" ...
+ffmpeg -version
+spotdl --version
+# Optional fallback if FFmpeg is not on PATH:
+spotdl --download-ffmpeg
+```
+
+#### Launching `JoniBox Manager` from Python
+
+Run the desktop admin client from the repository root (uses mDNS auto-discovery for `musikbox.local:8080` by default):
+
+```powershell
+python -m jonibox_manager
+```
+
+Or specify target host, port, and optional API token explicitly:
+
+```powershell
+python jonibox_manager/main.py --host 192.168.178.50 --port 8080 --token "<api-token>"
+```
+
+#### "All-in-One" Spotify Importer Workflow (Milestone 5)
+
+Switch to the **„🎵 Spotify-Album-Importer“** tab in `JoniBox Manager` (or click **„🎵 Spotify-Album importieren“** on the dashboard):
+
+1. **Spotify-Quelle & Vorschau:** Paste a Spotify album or playlist URL (`https://open.spotify.com/album/...` or `playlist/...`) and click **„🔍 Metadaten laden“** to inspect the cover artwork, title, artist, and track list.
+2. **NFC-Kachel zuweisen:** Place a new unassigned resin tile on the JoniBox and click **„⚡ Letzte gescannte Kachel von Box übernehmen“** (`GET /api/status/last-unknown-tag`) or type the UID manually.
+3. **Download & Bereitstellung:** Choose the transfer mode (**Automatisch**, **REST-API Upload (HTTP ZIP)** via `POST /api/library/upload`, or **Direkter SMB-Transfer** to `\\musikbox\Musik`) and click **„🚀 Album herunterladen & auf JoniBox übertragen“**. The app downloads MP3 tracks via `spotdl` with a live progress bar, normalizes `cover.jpg` (>= 500x500 px) and `album.json`, deploys the folder, and triggers `POST /api/library/rescan`.
+
+#### Building the Standalone Windows Executable (`PyInstaller`)
+
+Package `JoniBox Manager` into a single standalone `.exe` under `dist\JoniBoxManager.exe`:
+
+```powershell
+pyinstaller --noconsole --onefile --name "JoniBoxManager" --paths . --collect-all customtkinter --collect-all PIL jonibox_manager/main.py
 ```
