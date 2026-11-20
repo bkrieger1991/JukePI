@@ -171,7 +171,7 @@ class TestModelsAndThemeHelpers(unittest.TestCase):
                     "signal_dbm": -52,
                     "signal_percent": 96,
                     "ip_address": "192.168.178.50",
-                    "hostname": "musikbox",
+                    "hostname": "jonibox",
                 },
                 "system": {
                     "uptime_seconds": 4500,
@@ -226,9 +226,9 @@ class TestJoniBoxDiscovery(unittest.TestCase):
         self.addCleanup(self.backend.stop)
 
     def test_normalize_host_port_and_cli_args(self) -> None:
-        self.assertEqual(normalize_host_port("http://musikbox.local:8080/"), ("musikbox.local", 8080))
+        self.assertEqual(normalize_host_port("http://jonibox.local:8080/"), ("jonibox.local", 8080))
         self.assertEqual(normalize_host_port("192.168.178.50:9000", 8080), ("192.168.178.50", 9000))
-        self.assertEqual(normalize_host_port("", 8080), ("musikbox.local", 8080))
+        self.assertEqual(normalize_host_port("", 8080), ("jonibox.local", 8080))
 
         args = parse_args(["--host", "192.168.178.50", "--port", "8085", "--token", "abc", "--no-auto-connect"])
         self.assertEqual(args.host, "192.168.178.50")
@@ -290,7 +290,7 @@ class TestJoniBoxDiscovery(unittest.TestCase):
             return_value=[(2, 1, 6, "", ("192.168.178.50", 8080))],
         ):
             self.assertEqual(
-                JoniBoxDiscovery.resolve_mdns_hostname("musikbox.local", 8080),
+                JoniBoxDiscovery.resolve_mdns_hostname("jonibox.local", 8080),
                 "192.168.178.50",
             )
 
@@ -491,7 +491,7 @@ class TestCompanionGUI(unittest.TestCase):
                         "signal_percent": 90,
                         "signal_dbm": -55,
                         "ip_address": "192.168.178.50",
-                        "hostname": "musikbox",
+                        "hostname": "jonibox",
                     },
                     "system": {"uptime_seconds": 620, "library_album_count": 3},
                 }
@@ -570,6 +570,7 @@ class TestCompanionGUI(unittest.TestCase):
 
         self.assertIsInstance(app.settings_view, ScrollablePanel)
         self.assertIsInstance(app.status_dashboard, ScrollablePanel)
+        self.assertIsInstance(app.statistics_view, ScrollablePanel)
 
         app.geometry("780x480")
         app.update()
@@ -578,10 +579,7 @@ class TestCompanionGUI(unittest.TestCase):
         app.connection_bar.host_entry.focus_set()
         app.update()
 
-        for panel, hover_widget in (
-            (app.settings_view, app.settings_view.max_limit_slider),
-            (app.status_dashboard, app.status_dashboard.mode_badge_label),
-        ):
+        def _assert_panel_scrolls(panel: ScrollablePanel, hover_widget: ctk.CTkBaseClass) -> None:
             self.assertTrue(panel._check_if_valid_scroll(hover_widget))
             panel.scroll_to_top()
             app.update()
@@ -611,6 +609,16 @@ class TestCompanionGUI(unittest.TestCase):
             panel._mouse_wheel_all(wheel_up)
             app.update()
             self.assertEqual(panel._parent_canvas.yview()[0], 0.0)
+
+        for panel, hover_widget in (
+            (app.status_dashboard, app.status_dashboard.mode_badge_label),
+            (app.statistics_view, app.statistics_view.total_listen_time_label),
+        ):
+            _assert_panel_scrolls(panel, hover_widget)
+
+        app.switch_view("settings")
+        app.update()
+        _assert_panel_scrolls(app.settings_view, app.settings_view.max_limit_slider)
 
 
 if __name__ == "__main__":

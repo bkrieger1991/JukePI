@@ -17,7 +17,10 @@ param(
     [string]$RemoteDir = "/home/jonibox",
     [string]$ServiceName = "jonibox.service",
     [switch]$OverwriteConfig,
-    [switch]$SkipRestart
+    [switch]$SkipRestart,
+    [Alias("RunInstall")]
+    [switch]$Provision,
+    [switch]$KioskOnly
 )
 
 $ErrorActionPreference = "Stop"
@@ -115,6 +118,8 @@ try {
     Write-Host "==> Step 4/4: Installing files on Raspberry Pi and updating runtime..." -ForegroundColor Cyan
     $overwriteFlag = if ($OverwriteConfig) { "1" } else { "0" }
     $skipRestartFlag = if ($SkipRestart) { "1" } else { "0" }
+    $provisionFlag = if ($Provision) { "1" } else { "0" }
+    $kioskOnlyFlag = if ($KioskOnly) { "1" } else { "0" }
 
     $remoteScript = @'
 set -euo pipefail
@@ -122,6 +127,8 @@ REMOTE_DIR="$1"
 SERVICE_NAME="$2"
 OVERWRITE_CFG="$3"
 SKIP_RESTART="$4"
+PROVISION="$5"
+KIOSK_ONLY="$6"
 ARCHIVE="/tmp/jonibox_deploy.tar.gz"
 TMP_CFG="/tmp/jonibox_deploy_config.json"
 
@@ -143,6 +150,19 @@ if [ -f "$TMP_CFG" ]; then
   else
     echo "[Pi] Preserved existing $REMOTE_DIR/config.json (use -OverwriteConfig to replace)"
   fi
+fi
+
+if [ "$PROVISION" = "1" ]; then
+  echo "[Pi] Running idempotent provisioning script jonibox-install.sh..."
+  INSTALL_ARGS=()
+  if [ "$KIOSK_ONLY" = "1" ]; then
+    INSTALL_ARGS+=(--kiosk-only)
+  fi
+  if [ "$SKIP_RESTART" = "1" ]; then
+    INSTALL_ARGS+=(--no-restart)
+  fi
+  sudo JONIBOX_USER="$(id -un)" JONIBOX_DIR="$REMOTE_DIR" bash "$REMOTE_DIR/jonibox-install.sh" ${INSTALL_ARGS[@]+"${INSTALL_ARGS[@]}"}
+  exit 0
 fi
 
 if [ "$SKIP_RESTART" = "1" ]; then
@@ -180,7 +200,7 @@ fi
 
     $lfScript = $remoteScript -replace "`r`n", "`n"
     $encodedScript = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($lfScript))
-    $remoteCmd = "printf '%s' '$encodedScript' | base64 -d | bash -s -- '$RemoteDir' '$ServiceName' '$overwriteFlag' '$skipRestartFlag'"
+    $remoteCmd = "printf '%s' '$encodedScript' | base64 -d | bash -s -- '$RemoteDir' '$ServiceName' '$overwriteFlag' '$skipRestartFlag' '$provisionFlag' '$kioskOnlyFlag'"
 
     Invoke-CheckedCommand -Executable $sshExe -Arguments @(
         "-p", "$Port",

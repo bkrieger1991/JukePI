@@ -1,6 +1,6 @@
 # JoniBox Installation & Setup Guide
 
-This document describes the complete setup procedures for both the **JoniBox Raspberry Pi 3B Player** (Milestones 1–3) and the **Windows Admin PC** development/companion environment (`JoniBox Manager`, Milestones 4–5, including the "All-in-One" Spotify Importer).
+This document describes the complete setup procedures for both the **JoniBox Raspberry Pi 3B Player** (Milestones 1–3 & 6) and the **Windows Admin PC** development/companion environment (`JoniBox Manager`, Milestones 4–5, including the "All-in-One" Spotify Importer).
 
 ---
 
@@ -8,14 +8,38 @@ This document describes the complete setup procedures for both the **JoniBox Ras
 
 ### Quick Automated Setup (`jonibox-install.sh`)
 
-On a fresh Raspberry Pi OS (Debian 12 Bookworm) system, copy the repository (or `jonibox-install.sh` + `jonibox/` + `assets/`) to the Pi and run the idempotent provisioning script:
+#### Fresh SD Card Installation (Step-by-Step)
 
-```bash
-chmod +x jonibox-install.sh
-./jonibox-install.sh
-```
+1. **Flash the SD Card with Raspberry Pi Imager:**
+   - **OS:** Select **Raspberry Pi OS (with desktop)** — Debian 12 Bookworm (32-bit or 64-bit).
+   - **OS Customisation Settings:**
+     - **Hostname:** `jonibox`
+     - **Username & Password:** `jonibox` (Raspberry Pi OS configures passwordless `sudo` via `/etc/sudoers.d/010_pi-nopasswd` by default, allowing automated remote provisioning on first boot; if using an image without `010_pi-nopasswd`, run `./jonibox-install.sh` once via interactive SSH so `sudo` can prompt for the password).
+     - **Wireless LAN:** Enter your Wi-Fi credentials and set country code (e.g., `DE`).
+     - **Services:** Enable **SSH** (preferably **Allow public-key authentication only** with your Windows SSH public key).
+   - Boot the Pi with the flashed SD card and wait ~1–2 minutes for initial expansion and network startup.
 
-The script installs all required `apt` and `pip3` packages (`mpv`, `pygame`, `wlopm`, `wlr-randr`, `mfrc522`, `fastapi`, `uvicorn`, `python-multipart`), enables SPI/audio, configures user groups (`spi`, `gpio`, `audio`, `input`, `video`, `render`, `netdev`), sets up the Samba `[Musik]` share, and installs/enables `jonibox.service` (including `WAYLAND_DISPLAY=wayland-0`). Reboot once if SPI or group memberships were newly added.
+2. **Provision from Windows in One Command (Recommended):**
+   From the repository root on your Windows PC, run **without** `-KioskOnly` so all system packages, Python libraries, hardware interfaces, Samba, silent boot, Plymouth splash, and kiosk services are installed:
+   ```powershell
+   .\deploy.ps1 -Provision
+
+   # If mDNS (jonibox.local) does not resolve yet on first boot, pass the Pi's IP:
+   .\deploy.ps1 -TargetHost 192.168.178.50 -Provision
+   ```
+   *(Alternative directly on the Pi via SSH after copying the repository to `/home/jonibox`):*
+   ```bash
+   chmod +x /home/jonibox/jonibox-install.sh
+   /home/jonibox/jonibox-install.sh
+
+   # Fast re-run on an already provisioned Pi (skips apt/pip checks, applies kiosk/boot polish):
+   /home/jonibox/jonibox-install.sh --kiosk-only
+   ```
+
+3. **Reboot Once After Initial Setup:**
+   When `jonibox-install.sh` finishes a fresh setup, it reports `REBOOT REQUIRED` because SPI, group memberships, `config.txt`/`cmdline.txt`, and the Plymouth initramfs were updated. Reboot once via SSH (`ssh jonibox@jonibox "sudo reboot"`): after rebooting, the device displays the custom JoniBox boot splash and enters the full-screen kiosk automatically.
+
+The script idempotently installs missing `apt` and `pip3` packages (`mpv`, `pygame`, `wlopm`, `wlr-randr`, `plymouth`, `plymouth-themes`, `mfrc522`, `fastapi`, `uvicorn`, `python-multipart`), enables SPI/audio, configures user groups (`spi`, `gpio`, `audio`, `input`, `video`, `render`, `netdev`, `tty`), sets up passwordless maintenance (`/etc/sudoers.d/jonibox`), configures **Silent Boot**, installs the custom **Plymouth boot splash (`jonibox`)**, strips the desktop taskbar/icons while setting the splash image as desktop wallpaper, configures the Samba `[Musik]` share, and installs/enables `jonibox.service` (including `WAYLAND_DISPLAY=wayland-0`).
 
 ### 1.1 Supported Hardware & OS
 - **Board:** Raspberry Pi 3B
@@ -156,7 +180,7 @@ Create `/etc/systemd/system/jonibox.service`:
 ```ini
 [Unit]
 Description=JoniBox Jukebox Kiosk Application
-After=network.target sound.target pipewire.service
+After=network.target sound.target pipewire.service systemd-user-sessions.service graphical.target lightdm.service
 Wants=sound.target
 
 [Service]
@@ -168,6 +192,8 @@ Environment=DISPLAY=:0
 Environment=XDG_RUNTIME_DIR=/run/user/1000
 Environment=WAYLAND_DISPLAY=wayland-0
 Environment=SDL_AUDIODRIVER=dummy
+ExecStartPre=-/usr/bin/pkill -f wf-panel-pi
+ExecStartPre=-/usr/bin/pkill -f lxpanel
 ExecStart=/usr/bin/python3 /home/jonibox/jonibox/main.py
 Restart=always
 RestartSec=2
@@ -217,6 +243,43 @@ curl -s http://localhost:8080/api/library | python3 -m json.tool
 curl -s -X POST http://localhost:8080/api/library/rescan
 ```
 
+### 1.12 Appliance Polish, Silent Boot & Kiosk Mode (Milestone 6)
+
+All Milestone 6 appliance steps are automated idempotently by `./jonibox-install.sh` (or remotely from Windows via `.\deploy.ps1 -Provision -KioskOnly`). Re-running the script checks current system state and only applies missing changes.
+
+1. **Silent Boot (`config.txt` & `cmdline.txt`):**
+   - `/boot/firmware/config.txt` (or `/boot/config.txt`): Sets `disable_splash=1` (removes GPU rainbow square) and `avoid_warnings=1` (suppresses on-screen firmware warnings). A one-time backup `*.bak.jonibox` is created before the first edit.
+   - `/boot/firmware/cmdline.txt` (single-line preserved): Replaces `console=tty1` with `console=tty3` and ensures `quiet splash loglevel=3 logo.nologo vt.global_cursor_default=0 plymouth.ignore-serial-consoles`.
+   - `getty@tty1.service` is disabled so no Linux login prompt flickers before the display session starts.
+
+2. **Custom Plymouth Boot Splash (`jonibox`):**
+   - Installs `plymouth` and `plymouth-themes`.
+   - Normalizes `assets/jonibox_splash.png` to 800×480 (`splash.png`) inside `/usr/share/plymouth/themes/jonibox/` together with `jonibox.plymouth` and `jonibox.script`.
+   - Runs `plymouth-set-default-theme -R jonibox` only when the theme files changed or `jonibox` is not yet the active theme.
+
+3. **Desktop Strip-Down & Seamless Splash Wallpaper:**
+   - Configures `pcmanfm` (`desktop-items-0.conf`, `desktop-items-HDMI-A-1.conf`, `default/desktop-items-0.conf`) to hide all desktop icons (`show_trash=0`, `show_mounts=0`, `show_documents=0`, `show_wm_menu=0`) and display `assets/jonibox_splash_800x480.png` as a stretched full-screen wallpaper.
+   - Suppresses the taskbar/panel across Bookworm compositors/sessions (`~/.config/wayfire.ini`, `~/.config/labwc/autostart`, `~/.config/lxsession/LXDE-pi/autostart`) while keeping `pcmanfm --desktop` and `wlopm`/`wlr-randr` display sleep intact.
+   - `UIRenderer` renders `jonibox_splash.png` immediately upon creating the Pygame fullscreen window so Plymouth -> Desktop -> Pygame transitions share the exact same image without black flicker.
+
+4. **Appliance Verification Checklist:**
+   ```bash
+   # 1. Verify silent boot parameters (must be one single line)
+   cat /boot/firmware/cmdline.txt
+   grep -E '^(disable_splash|avoid_warnings|dtparam=(spi|audio))=' /boot/firmware/config.txt
+
+   # 2. Verify active Plymouth theme
+   plymouth-set-default-theme
+
+   # 3. Verify SPI, groups, sudoers & service health
+   ls -l /dev/spidev0.*
+   id jonibox
+   sudo -n systemctl status jonibox.service --no-pager
+
+   # 4. Reboot and confirm: custom JoniBox splash -> seamless JoniBox Pygame UI, zero Linux text/taskbar
+   sudo reboot
+   ```
+
 ---
 
 ## 2. Windows Admin PC Setup (Development & Companion App Environment)
@@ -230,7 +293,7 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 ```
 
-### 2.2 Running Automated Unit & Integration Tests (Milestones 1–5)
+### 2.2 Running Automated Unit & Integration Tests (Milestones 1–6)
 
 Install the REST API and Companion App dependencies inside your virtual environment (plus `pygame` if running the full Pi UI locally on Windows):
 
@@ -258,6 +321,12 @@ Default target is `jonibox@jonibox.local` (`/home/jonibox`). You can override ho
 $env:JONIBOX_SSH_HOST = "192.168.178.50"
 $env:JONIBOX_SSH_USER = "jonibox"
 .\deploy.ps1
+
+# Deploy AND run the idempotent jonibox-install.sh provisioning script on the Pi
+.\deploy.ps1 -Provision
+
+# Deploy AND quickly apply Milestone 6 kiosk/boot polish (skipping apt/pip checks)
+.\deploy.ps1 -Provision -KioskOnly
 
 # Also overwrite the Pi's config.json with the local template
 .\deploy.ps1 -OverwriteConfig

@@ -47,8 +47,8 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="JoniBox Manager (Windows Companion App)")
     parser.add_argument(
         "--host",
-        default="musikbox.local",
-        help="JoniBox Hostname oder IP-Adresse (Standard: musikbox.local)",
+        default="jonibox.local",
+        help="JoniBox Hostname oder IP-Adresse (Standard: jonibox.local)",
     )
     parser.add_argument(
         "--port",

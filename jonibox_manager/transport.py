@@ -14,7 +14,11 @@ import zipfile
 import requests
 
 from jonibox.config_manager import JoniBoxConfig
-from jonibox_manager.models import ConnectionHealth, DeviceStatus
+from jonibox_manager.models import (
+    ConnectionHealth,
+    DeviceStatus,
+    LibraryStatisticsOverview,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +31,7 @@ def normalize_host_port(host: str, port: int = 8080) -> tuple[str, int]:
     """Normalize a user-supplied hostname, IP, or URL into a clean (host, port) tuple."""
     raw = str(host or "").strip()
     if not raw:
-        return ("musikbox.local", max(1, min(65535, int(port))))
+        return ("jonibox.local", max(1, min(65535, int(port))))
 
     parsed = urlparse(raw if "://" in raw else f"http://{raw}")
     parsed_host = (parsed.hostname or "").strip()
@@ -75,6 +79,14 @@ class IBoxTransport(ABC):
         """List all indexed albums currently available on the JoniBox."""
 
     @abstractmethod
+    def get_statistics(self) -> dict[str, Any]:
+        """Fetch aggregated playback statistics across all albums."""
+
+    @abstractmethod
+    def get_album_statistics(self, album_id: str) -> dict[str, Any]:
+        """Fetch playback statistics for a single album identified by tag_id or folder."""
+
+    @abstractmethod
     def rescan_library(self) -> bool:
         """Trigger a music library rescan on the JoniBox."""
 
@@ -100,7 +112,7 @@ class LocalNetworkTransport(IBoxTransport):
 
     def __init__(
         self,
-        host: str = "musikbox.local",
+        host: str = "jonibox.local",
         port: int = 8080,
         api_token: str = "",
         timeout: float = 3.0,
@@ -344,6 +356,21 @@ class LocalNetworkTransport(IBoxTransport):
         albums = payload.get("albums", [])
         return [album for album in albums if isinstance(album, dict)]
 
+    def get_statistics(self) -> dict[str, Any]:
+        """Return the raw JSON payload from GET /api/library/statistics."""
+        return self._request_json("GET", "/api/library/statistics")
+
+    def get_library_statistics(self) -> LibraryStatisticsOverview:
+        """Fetch and deserialize GET /api/library/statistics."""
+        return LibraryStatisticsOverview.from_dict(self.get_statistics())
+
+    def get_album_statistics(self, album_id: str) -> dict[str, Any]:
+        """Return the raw JSON payload from GET /api/library/{album_id}/statistics."""
+        clean_id = str(album_id or "").strip()
+        if not clean_id:
+            raise TransportError("Ungültige Album-ID.")
+        return self._request_json("GET", f"/api/library/{clean_id}/statistics")
+
     def rescan_library(self) -> bool:
         """Trigger POST /api/library/rescan and return True on success."""
         return self._post_action("/api/library/rescan")
@@ -516,6 +543,12 @@ class CloudRelayTransport(IBoxTransport):
         self._not_implemented()
 
     def get_library(self) -> list[dict[str, Any]]:
+        self._not_implemented()
+
+    def get_statistics(self) -> dict[str, Any]:
+        self._not_implemented()
+
+    def get_album_statistics(self, album_id: str) -> dict[str, Any]:
         self._not_implemented()
 
     def rescan_library(self) -> bool:

@@ -629,6 +629,7 @@ class TestDayAndEveningIdleMascot(unittest.TestCase):
                     fullscreen=False,
                 )
                 renderer.initialize()
+                renderer._screen.reset_mock()
 
                 day_ts = datetime(2026, 11, 19, 12, 0).timestamp()
                 renderer._render_frame(ScreenMode.IDLE, day_ts)

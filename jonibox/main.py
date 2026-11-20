@@ -109,6 +109,7 @@ def main() -> int:
     finally:
         logger.info("Cleaning up API server, display, RFID service, and MPV audio engine.")
         api_server.stop()
+        state_machine.shutdown()
         display_manager.wake()
         rfid_service.stop()
         audio_engine.stop_process()

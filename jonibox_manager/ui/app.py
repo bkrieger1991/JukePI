@@ -15,6 +15,7 @@ from jonibox_manager.models import (
     AlbumImportResult,
     ConnectionHealth,
     DeviceStatus,
+    LibraryStatisticsOverview,
     SpotifyAlbumMetadata,
 )
 from jonibox_manager.spotify_importer import SpotifyImportError, SpotifyImporter
@@ -38,6 +39,7 @@ from jonibox_manager.ui.theme import (
 )
 from jonibox_manager.ui.views.settings_view import SettingsView
 from jonibox_manager.ui.views.spotify_importer_view import SpotifyImporterView
+from jonibox_manager.ui.views.statistics_view import StatisticsDashboardView
 from jonibox_manager.ui.views.status_dashboard import StatusDashboardView
 from jonibox_manager.ui.widgets.connection_bar import ConnectionBar
 
@@ -52,7 +54,7 @@ class JoniBoxManagerApp(ctk.CTk):
         transport: Optional[IBoxTransport] = None,
         discovery: Optional[JoniBoxDiscovery] = None,
         importer: Optional[SpotifyImporter] = None,
-        host: str = "musikbox.local",
+        host: str = "jonibox.local",
         port: int = 8080,
         api_token: str = "",
         auto_connect: bool = True,
@@ -103,6 +105,7 @@ class JoniBoxManagerApp(ctk.CTk):
         self._import_cancel_event = threading.Event()
         self.last_status: Optional[DeviceStatus] = None
         self.last_health: Optional[ConnectionHealth] = None
+        self.last_statistics: Optional[LibraryStatisticsOverview] = None
 
         self._build_layout(initial_host, initial_port, initial_token)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
@@ -136,7 +139,7 @@ class JoniBoxManagerApp(ctk.CTk):
 
         self.dashboard_tab_button = ctk.CTkButton(
             nav_bar,
-            text="📊 Dashboard & Einstellungen",
+            text="📊 Dashboard",
             fg_color=ACCENT_PRIMARY,
             hover_color=ACCENT_HOVER,
             height=34,
@@ -144,15 +147,25 @@ class JoniBoxManagerApp(ctk.CTk):
         )
         self.dashboard_tab_button.grid(row=0, column=0, padx=(10, 6), pady=8)
 
+        self.settings_tab_button = ctk.CTkButton(
+            nav_bar,
+            text="⚙️ Einstellungen",
+            fg_color=ACCENT_SECONDARY,
+            hover_color=ACCENT_SECONDARY_HOVER,
+            height=34,
+            command=lambda: self.switch_view("settings"),
+        )
+        self.settings_tab_button.grid(row=0, column=1, padx=(0, 6), pady=8)
+
         self.importer_tab_button = ctk.CTkButton(
             nav_bar,
-            text="🎵 Album-Importer (Spotify / Lokal)",
+            text="🎵 Alben-Upload",
             fg_color=ACCENT_SECONDARY,
             hover_color=ACCENT_SECONDARY_HOVER,
             height=34,
             command=lambda: self.switch_view("importer"),
         )
-        self.importer_tab_button.grid(row=0, column=1, padx=(0, 10), pady=8)
+        self.importer_tab_button.grid(row=0, column=2, padx=(0, 10), pady=8)
 
         self.content_stack = ctk.CTkFrame(self, fg_color="transparent")
         self.content_stack.grid(row=2, column=0, sticky="nsew", padx=16, pady=(0, 8))
@@ -175,12 +188,19 @@ class JoniBoxManagerApp(ctk.CTk):
         )
         self.status_dashboard.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
 
-        self.settings_view = SettingsView(
+        self.statistics_view = StatisticsDashboardView(
             self.dashboard_container,
+            on_refresh_statistics=self._on_refresh_statistics_clicked,
+        )
+        self.statistics_view.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
+
+        self.settings_view = SettingsView(
+            self.content_stack,
             on_save_settings=self._on_save_settings_clicked,
             on_reload_settings=self._on_reload_settings_clicked,
         )
-        self.settings_view.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
+        self.settings_view.grid(row=0, column=0, sticky="nsew")
+        self.settings_view.grid_remove()
 
         self.spotify_importer_view = SpotifyImporterView(
             self.content_stack,
@@ -223,33 +243,45 @@ class JoniBoxManagerApp(ctk.CTk):
         self.last_sync_label.grid(row=0, column=1, sticky="e", padx=12, pady=6)
 
     def switch_view(self, view_name: str) -> None:
-        """Switch between the main 'dashboard' view and the 'importer' view."""
-        target = "importer" if str(view_name).strip().lower() == "importer" else "dashboard"
-        self._active_view = target
-        if target == "importer":
-            self.dashboard_container.grid_remove()
-            self.spotify_importer_view.grid()
-            self.dashboard_tab_button.configure(
-                fg_color=ACCENT_SECONDARY,
-                hover_color=ACCENT_SECONDARY_HOVER,
-            )
-            self.importer_tab_button.configure(
-                fg_color=ACCENT_PRIMARY,
-                hover_color=ACCENT_HOVER,
-            )
-            if self._is_connected:
-                self._run_async(self.refresh_library_now)
+        """Switch between the 'dashboard', 'settings', and 'importer' top-level views."""
+        raw = str(view_name).strip().lower()
+        if raw in ("importer", "upload", "alben-upload"):
+            target = "importer"
+        elif raw in ("settings", "einstellungen"):
+            target = "settings"
         else:
-            self.spotify_importer_view.grid_remove()
-            self.dashboard_container.grid()
-            self.dashboard_tab_button.configure(
-                fg_color=ACCENT_PRIMARY,
-                hover_color=ACCENT_HOVER,
-            )
-            self.importer_tab_button.configure(
-                fg_color=ACCENT_SECONDARY,
-                hover_color=ACCENT_SECONDARY_HOVER,
-            )
+            target = "dashboard"
+        self._active_view = target
+
+        views: dict[str, Any] = {
+            "dashboard": self.dashboard_container,
+            "settings": self.settings_view,
+            "importer": self.spotify_importer_view,
+        }
+        buttons: dict[str, ctk.CTkButton] = {
+            "dashboard": self.dashboard_tab_button,
+            "settings": self.settings_tab_button,
+            "importer": self.importer_tab_button,
+        }
+
+        for name, panel in views.items():
+            if name != target:
+                panel.grid_remove()
+        views[target].grid()
+
+        for name, button in buttons.items():
+            if name == target:
+                button.configure(fg_color=ACCENT_PRIMARY, hover_color=ACCENT_HOVER)
+            else:
+                button.configure(fg_color=ACCENT_SECONDARY, hover_color=ACCENT_SECONDARY_HOVER)
+
+        if self._is_connected:
+            if target == "importer":
+                self._run_async(self.refresh_library_now)
+            elif target == "dashboard":
+                self._run_async(self.refresh_statistics_now)
+            elif target == "settings" and not self._settings_loaded_once:
+                self._run_async(self.reload_settings_now)
 
     def _run_on_ui_thread(self, callback: Callable[[], None]) -> None:
         """Execute callback immediately on the main thread or marshal via after()."""
@@ -311,6 +343,7 @@ class JoniBoxManagerApp(ctk.CTk):
             )
         else:
             self.status_dashboard.set_disconnected()
+            self.statistics_view.set_disconnected()
             self.spotify_importer_view.set_disconnected()
             self._set_footer_status(
                 health.error_message or "Verbindung zur JoniBox fehlgeschlagen.",
@@ -327,6 +360,7 @@ class JoniBoxManagerApp(ctk.CTk):
             self.refresh_status_now()
             self.reload_settings_now()
             self.refresh_library_now()
+            self.refresh_statistics_now()
         return health
 
     def run_auto_discovery_now(self) -> ConnectionHealth:
@@ -337,7 +371,7 @@ class JoniBoxManagerApp(ctk.CTk):
             else (
                 (self.transport.host, self.transport.port, self.transport.api_token)
                 if isinstance(self.transport, LocalNetworkTransport)
-                else ("musikbox.local", 8080, "")
+                else ("jonibox.local", 8080, "")
             )
         )
         self._run_on_ui_thread(lambda: self.connection_bar.set_searching(True))
@@ -360,6 +394,7 @@ class JoniBoxManagerApp(ctk.CTk):
             self.refresh_status_now()
             self.reload_settings_now()
             self.refresh_library_now()
+            self.refresh_statistics_now()
         return health
 
     def refresh_status_now(self) -> Optional[DeviceStatus]:
@@ -374,7 +409,7 @@ class JoniBoxManagerApp(ctk.CTk):
                 host=(
                     self.transport.host
                     if isinstance(self.transport, LocalNetworkTransport)
-                    else "musikbox.local"
+                    else "jonibox.local"
                 ),
                 port=(
                     self.transport.port
@@ -395,7 +430,7 @@ class JoniBoxManagerApp(ctk.CTk):
             host = (
                 self.transport.host
                 if isinstance(self.transport, LocalNetworkTransport)
-                else "musikbox.local"
+                else "jonibox.local"
             )
             port = (
                 self.transport.port
@@ -490,10 +525,28 @@ class JoniBoxManagerApp(ctk.CTk):
             self._set_footer_status("Musikbibliothek neu eingelesen.", "success")
             self.refresh_status_now()
             self.refresh_library_now()
+            self.refresh_statistics_now()
         else:
             err = self.transport.last_error or "Rescan fehlgeschlagen."
             self._set_footer_status(f"Bibliotheks-Scan fehlgeschlagen: {err}", "danger")
         return success
+
+    def refresh_statistics_now(self) -> Optional[LibraryStatisticsOverview]:
+        """Fetch /api/library/statistics and update the dashboard statistics panel."""
+        if not hasattr(self.transport, "get_statistics"):
+            return None
+        try:
+            raw_stats = self.transport.get_statistics()
+        except TransportError as exc:
+            logger.debug("Failed to load playback statistics: %s", exc)
+            return None
+
+        overview = LibraryStatisticsOverview.from_dict(raw_stats)
+        self.last_statistics = overview
+        self._run_on_ui_thread(
+            lambda: self.statistics_view.update_statistics(overview)
+        )
+        return overview
 
     def refresh_library_now(self) -> list[dict[str, Any]]:
         """Fetch /api/library and update the album list in the Spotify Importer view."""
@@ -521,6 +574,7 @@ class JoniBoxManagerApp(ctk.CTk):
             self._set_footer_status(f"Album „{clean_id}“ gelöscht.", "success")
             self.refresh_library_now()
             self.refresh_status_now()
+            self.refresh_statistics_now()
         else:
             err = self.transport.last_error or "Löschen fehlgeschlagen."
             self._set_footer_status(f"Album konnte nicht gelöscht werden: {err}", "danger")
@@ -741,6 +795,7 @@ class JoniBoxManagerApp(ctk.CTk):
             )
             self.refresh_status_now()
             self.refresh_library_now()
+            self.refresh_statistics_now()
         else:
             tone = "warning" if self._import_cancel_event.is_set() else "danger"
             self._set_footer_status(
@@ -810,6 +865,11 @@ class JoniBoxManagerApp(ctk.CTk):
     def _on_rescan_clicked(self) -> None:
         self._set_footer_status("Lese Musikbibliothek neu ein …", "muted")
         self._run_async(self.trigger_rescan_now)
+
+    def _on_refresh_statistics_clicked(self) -> None:
+        self._sync_transport_params_from_ui()
+        self._set_footer_status("Lade Hörstatistiken von der JoniBox …", "muted")
+        self._run_async(self.refresh_statistics_now)
 
     def _on_load_metadata_clicked(self) -> None:
         source_mode = self.spotify_importer_view.get_source_mode()
@@ -923,6 +983,8 @@ class JoniBoxManagerApp(ctk.CTk):
                     status = self.refresh_status_now()
                     if status is not None and not self._settings_loaded_once:
                         self.reload_settings_now()
+                    if status is not None and self._active_view == "dashboard":
+                        self.refresh_statistics_now()
                 finally:
                     self._poll_in_flight = False
 

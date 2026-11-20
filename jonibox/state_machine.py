@@ -12,6 +12,7 @@ from jonibox.audio_engine import AudioEngine
 from jonibox.config_manager import ConfigManager, DisplayConfig, UsageLimitsConfig
 from jonibox.display_manager import DisplayManager
 from jonibox.library_scanner import Album, LibraryScanner
+from jonibox.statistics_manager import StatisticsManager
 
 logger = logging.getLogger(__name__)
 
@@ -84,11 +85,13 @@ class StateMachine:
         library_scanner: LibraryScanner,
         audio_engine: AudioEngine,
         display_manager: Optional[DisplayManager] = None,
+        statistics_manager: Optional[StatisticsManager] = None,
     ) -> None:
         self.config_manager: ConfigManager = config_manager
         self.library_scanner: LibraryScanner = library_scanner
         self.audio_engine: AudioEngine = audio_engine
         self.display_manager: DisplayManager = display_manager or DisplayManager(config_manager)
+        self.statistics_manager: StatisticsManager = statistics_manager or StatisticsManager()
         self._lock = threading.RLock()
 
         config = self.config_manager.get_config()
@@ -187,6 +190,11 @@ class StateMachine:
                 self.saved_track_index = max(0, int(idx_now))
             self.audio_engine.pause()
             self._persist_audiobook_progress(now=now)
+            self.statistics_manager.on_playback_paused(
+                now=now,
+                time_pos=self.saved_time_pos,
+                duration=self.duration,
+            )
 
         self.is_playing = False
 
@@ -202,6 +210,13 @@ class StateMachine:
 
         current_time = time.time() if now is None else float(now)
         with self._lock:
+            grace_period = float(self.config_manager.get_config().playback.grace_period_seconds)
+            was_removed_past_grace = (
+                not self.tag_present
+                and self.tag_removed_time > 0.0
+                and (current_time - self.tag_removed_time) >= grace_period
+            ) or self._grace_expired_committed
+
             self.display_manager.notify_activity(now=current_time)
             self.tag_present = True
             self.tag_removed_time = 0.0
@@ -211,15 +226,30 @@ class StateMachine:
             if self.is_bedtime(current_time):
                 if self.is_playing:
                     self._pause_and_save_position(now=current_time)
+                self.statistics_manager.end_album_session(
+                    now=current_time,
+                    time_pos=self.saved_time_pos,
+                    duration=self.duration,
+                )
                 logger.info("Tag %s placed during bedtime; playback blocked.", normalized_id)
                 return
 
             if normalized_id != self.current_tag:
-                if self.current_album is not None and self.current_album.audiobook:
-                    if self.is_playing:
-                        self._pause_and_save_position(now=current_time)
-                    else:
-                        self._persist_audiobook_progress(now=current_time)
+                if self.current_album is not None:
+                    if self.current_album.audiobook:
+                        if self.is_playing:
+                            self._pause_and_save_position(now=current_time)
+                        else:
+                            self._persist_audiobook_progress(now=current_time)
+                    elif self.is_playing:
+                        pos_now = self.audio_engine.get_property("time-pos", self.saved_time_pos)
+                        if isinstance(pos_now, (int, float)) and not isinstance(pos_now, bool):
+                            self.saved_time_pos = max(0.0, float(pos_now))
+                    self.statistics_manager.end_album_session(
+                        now=current_time,
+                        time_pos=self.saved_time_pos,
+                        duration=self.duration,
+                    )
 
                 library = self.library_scanner.scan()
                 if normalized_id in library:
@@ -271,6 +301,13 @@ class StateMachine:
                         logger.info("Starting new album: %s (tag %s)", album.titel, normalized_id)
                         self.audio_engine.load_album_files(album.files)
                     self.is_playing = True
+                    self.statistics_manager.start_album_session(
+                        album,
+                        start_track_index=resume_track_index,
+                        start_time_pos=resume_time_pos,
+                        now=current_time,
+                        is_playing=True,
+                    )
                 else:
                     logger.info("Unknown NFC tag detected: %s", normalized_id)
                     if self.current_album is not None:
@@ -281,6 +318,12 @@ class StateMachine:
                     self.unknown_tag_display = normalized_id
                     self.last_unknown_tag = normalized_id
             else:
+                if was_removed_past_grace:
+                    self.statistics_manager.end_album_session(
+                        now=current_time,
+                        time_pos=self.saved_time_pos,
+                        duration=self.duration,
+                    )
                 if self.current_album is not None and not self.is_playing:
                     logger.info(
                         "Same tile returned -> resuming at %ds.",
@@ -290,6 +333,12 @@ class StateMachine:
                     self.is_playing = True
                     if self.current_album.audiobook:
                         self._last_audiobook_save_time = current_time
+                    self.statistics_manager.on_playback_resumed(
+                        self.current_album,
+                        self.saved_track_index,
+                        self.saved_time_pos,
+                        now=current_time,
+                    )
 
     def on_tag_removed(self, tag_id: str = "", now: Optional[float] = None) -> None:
         """Handle debounced removal of the active NFC tile."""
@@ -346,6 +395,11 @@ class StateMachine:
                 if self.is_playing:
                     logger.info("Bedtime reached -> pausing playback and saving position.")
                     self._pause_and_save_position(now=current_time)
+                self.statistics_manager.end_album_session(
+                    now=current_time,
+                    time_pos=self.saved_time_pos,
+                    duration=self.duration,
+                )
                 self.display_manager.update(is_active_playback=False, now=current_time)
                 return
 
@@ -361,6 +415,11 @@ class StateMachine:
                         self.current_tag or "",
                         self.saved_track_index,
                         self.saved_time_pos,
+                    )
+                    self.statistics_manager.end_album_session(
+                        now=current_time,
+                        time_pos=self.saved_time_pos,
+                        duration=self.duration,
                     )
                     logger.info(
                         "Grace period expired for tag %s -> committed resume state (track %d, %.1fs).",
@@ -379,6 +438,23 @@ class StateMachine:
             self.last_poll_time = current_time
             status = self.audio_engine.poll_status(fallback_time_pos=self.saved_time_pos)
 
+            valid_time_pos = (
+                float(status.time_pos)
+                if isinstance(status.time_pos, (int, float)) and not isinstance(status.time_pos, bool)
+                else self.saved_time_pos
+            )
+            valid_duration = (
+                float(status.duration)
+                if isinstance(status.duration, (int, float)) and not isinstance(status.duration, bool)
+                else self.duration
+            )
+            valid_playlist_pos = (
+                int(status.playlist_pos)
+                if isinstance(status.playlist_pos, int) and not isinstance(status.playlist_pos, bool)
+                else self.saved_track_index
+            )
+            valid_paused = status.paused if isinstance(status.paused, bool) else False
+
             if not is_scrubbing:
                 self.time_pos = status.time_pos
                 if self.is_playing:
@@ -393,6 +469,14 @@ class StateMachine:
                             >= self.AUDIOBOOK_AUTOSAVE_INTERVAL_SECONDS
                         ):
                             self._persist_audiobook_progress(now=current_time)
+                self.statistics_manager.on_playback_update(
+                    now=current_time,
+                    time_pos=valid_time_pos,
+                    duration=valid_duration,
+                    playlist_pos=valid_playlist_pos,
+                    is_playing=self.is_playing,
+                    mpv_paused=valid_paused,
+                )
             self.duration = status.duration
 
             album = self.current_album
@@ -402,56 +486,88 @@ class StateMachine:
 
     def toggle_play_pause(self, now: Optional[float] = None) -> None:
         """Toggle playback pause state when controls are unlocked."""
+        current_time = time.time() if now is None else float(now)
         with self._lock:
-            if self._controls_locked(now):
+            if self._controls_locked(current_time):
                 return
             if self.is_playing:
                 if self.current_album is not None and self.current_album.audiobook:
-                    self._pause_and_save_position(now=now)
+                    self._pause_and_save_position(now=current_time)
                 else:
                     self.audio_engine.pause()
                     self.is_playing = False
+                    self.statistics_manager.on_playback_paused(
+                        now=current_time,
+                        time_pos=self.time_pos,
+                        duration=self.duration,
+                    )
             else:
                 self.audio_engine.play()
                 self.is_playing = True
-                if self.current_album is not None and self.current_album.audiobook:
-                    self._last_audiobook_save_time = time.time() if now is None else float(now)
+                if self.current_album is not None:
+                    if self.current_album.audiobook:
+                        self._last_audiobook_save_time = current_time
+                    self.statistics_manager.on_playback_resumed(
+                        self.current_album,
+                        self.saved_track_index,
+                        self.saved_time_pos,
+                        now=current_time,
+                    )
+
+    def _skip_track(self, delta: int, now: Optional[float] = None) -> None:
+        """Advance or rewind the playlist by delta tracks and record skip statistics."""
+        current_time = time.time() if now is None else float(now)
+        with self._lock:
+            if self._controls_locked(current_time):
+                return
+            if delta >= 0:
+                self.audio_engine.next_track()
+            else:
+                self.audio_engine.prev_track()
+            if self.current_album is not None:
+                max_idx = max(0, len(self.current_album.files) - 1)
+                target_idx = max(0, min(max_idx, self.saved_track_index + delta))
+                self.statistics_manager.on_track_skipped(
+                    target_track_index=target_idx,
+                    now=current_time,
+                    time_pos=self.time_pos,
+                    duration=self.duration,
+                    is_playing=self.is_playing,
+                )
+                self.saved_track_index = target_idx
+                self.saved_time_pos = 0.0
+                self.time_pos = 0.0
+                if self.current_album.audiobook:
+                    self._persist_audiobook_progress(now=current_time)
 
     def next_track(self, now: Optional[float] = None) -> None:
         """Skip to the next track when controls are unlocked."""
-        with self._lock:
-            if self._controls_locked(now):
-                return
-            self.audio_engine.next_track()
-            if self.current_album is not None and self.current_album.audiobook:
-                max_idx = max(0, len(self.current_album.files) - 1)
-                self.saved_track_index = min(max_idx, self.saved_track_index + 1)
-                self.saved_time_pos = 0.0
-                self.time_pos = 0.0
-                self._persist_audiobook_progress(now=now)
+        self._skip_track(1, now=now)
 
     def prev_track(self, now: Optional[float] = None) -> None:
         """Return to the previous track when controls are unlocked."""
-        with self._lock:
-            if self._controls_locked(now):
-                return
-            self.audio_engine.prev_track()
-            if self.current_album is not None and self.current_album.audiobook:
-                self.saved_track_index = max(0, self.saved_track_index - 1)
-                self.saved_time_pos = 0.0
-                self.time_pos = 0.0
-                self._persist_audiobook_progress(now=now)
+        self._skip_track(-1, now=now)
+
+    def _apply_seek(self, target_seconds: float, now: Optional[float] = None) -> None:
+        """Apply an absolute seek position, persist progress, and update statistics."""
+        clamped = max(0.0, float(target_seconds))
+        self.time_pos = clamped
+        self.saved_time_pos = clamped
+        self.audio_engine.seek_absolute(clamped)
+        self._persist_audiobook_progress(now=now)
+        self.statistics_manager.on_position_changed(
+            time_pos=self.time_pos,
+            duration=self.duration,
+            now=now,
+            is_playing=self.is_playing,
+        )
 
     def seek(self, target_seconds: float, now: Optional[float] = None) -> None:
         """Seek to an absolute position in seconds when controls are unlocked."""
         with self._lock:
             if self._controls_locked(now):
                 return
-            clamped = max(0.0, float(target_seconds))
-            self.time_pos = clamped
-            self.saved_time_pos = clamped
-            self.audio_engine.seek_absolute(clamped)
-            self._persist_audiobook_progress(now=now)
+            self._apply_seek(target_seconds, now=now)
 
     def seek_forward(self, now: Optional[float] = None) -> None:
         """Seek forward by configured seek_step_seconds when controls are unlocked."""
@@ -462,10 +578,7 @@ class StateMachine:
             target = self.time_pos + step
             if self.duration > 0:
                 target = min(self.duration, target)
-            self.time_pos = target
-            self.saved_time_pos = target
-            self.audio_engine.seek_absolute(target)
-            self._persist_audiobook_progress(now=now)
+            self._apply_seek(target, now=now)
 
     def seek_backward(self, now: Optional[float] = None) -> None:
         """Seek backward by configured seek_step_seconds when controls are unlocked."""
@@ -473,11 +586,7 @@ class StateMachine:
             if self._controls_locked(now):
                 return
             step = float(self.config_manager.get_config().playback.seek_step_seconds)
-            target = max(0.0, self.time_pos - step)
-            self.time_pos = target
-            self.saved_time_pos = target
-            self.audio_engine.seek_absolute(target)
-            self._persist_audiobook_progress(now=now)
+            self._apply_seek(max(0.0, self.time_pos - step), now=now)
 
     def set_scrub_preview(self, target_seconds: float, now: Optional[float] = None) -> None:
         """Update displayed playback position while dragging the scrubber."""
@@ -566,6 +675,10 @@ class StateMachine:
         """Stop playback and clear active album state if the given tag is currently loaded."""
         with self._lock:
             if self.current_tag == tag_id:
+                self.statistics_manager.end_album_session(
+                    time_pos=self.saved_time_pos,
+                    duration=self.duration,
+                )
                 self.audio_engine.stop()
                 self.current_tag = None
                 self.current_album = None
@@ -578,3 +691,18 @@ class StateMachine:
                 self.saved_track_index = 0
                 self.saved_time_pos = 0.0
                 self.committed_resume_state = None
+
+    def shutdown(self, now: Optional[float] = None) -> None:
+        """Persist active audiobook progress and finalize open playback statistics."""
+        current_time = time.time() if now is None else float(now)
+        with self._lock:
+            if self.current_album is not None:
+                if self.is_playing:
+                    self._pause_and_save_position(now=current_time)
+                else:
+                    self._persist_audiobook_progress(now=current_time)
+                self.statistics_manager.end_album_session(
+                    now=current_time,
+                    time_pos=self.saved_time_pos,
+                    duration=self.duration,
+                )

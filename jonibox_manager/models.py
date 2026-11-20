@@ -59,7 +59,7 @@ class ConnectionHealth:
     """Represents the connection state and latency to a JoniBox instance."""
 
     connected: bool = False
-    host: str = "musikbox.local"
+    host: str = "jonibox.local"
     port: int = 8080
     ip_address: Optional[str] = None
     device_name: str = "JoniBox"
@@ -357,3 +357,177 @@ class AlbumImportResult:
     local_package_path: Optional[str] = None
     error_message: Optional[str] = None
     audiobook: bool = False
+
+
+@dataclass
+class TrackStatisticsItem:
+    """Playback statistics for a single track inside an album."""
+
+    track_index: int = 0
+    filename: str = ""
+    play_count: int = 0
+    completed_count: int = 0
+    skipped_count: int = 0
+    aborted_count: int = 0
+    total_listen_seconds: float = 0.0
+    last_played_at: Optional[str] = None
+
+    @classmethod
+    def from_dict(cls, data: Any, fallback_filename: str = "") -> "TrackStatisticsItem":
+        """Deserialize a raw track statistics dictionary."""
+        raw = _as_dict(data)
+        filename = _as_optional_str(raw.get("filename")) or fallback_filename
+        return cls(
+            track_index=max(0, _as_int(raw.get("track_index"), 0)),
+            filename=filename,
+            play_count=max(0, _as_int(raw.get("play_count"), 0)),
+            completed_count=max(0, _as_int(raw.get("completed_count"), 0)),
+            skipped_count=max(0, _as_int(raw.get("skipped_count"), 0)),
+            aborted_count=max(0, _as_int(raw.get("aborted_count"), 0)),
+            total_listen_seconds=max(0.0, _as_float(raw.get("total_listen_seconds"), 0.0)),
+            last_played_at=_as_optional_str(raw.get("last_played_at")),
+        )
+
+
+@dataclass
+class AlbumStatisticsSummary:
+    """Summary counters for a single album."""
+
+    play_count: int = 0
+    completed_count: int = 0
+    total_listen_seconds: float = 0.0
+    first_played_at: Optional[str] = None
+    last_played_at: Optional[str] = None
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "AlbumStatisticsSummary":
+        """Deserialize an album_stats summary dictionary."""
+        raw = _as_dict(data)
+        return cls(
+            play_count=max(0, _as_int(raw.get("play_count"), 0)),
+            completed_count=max(0, _as_int(raw.get("completed_count"), 0)),
+            total_listen_seconds=max(0.0, _as_float(raw.get("total_listen_seconds"), 0.0)),
+            first_played_at=_as_optional_str(raw.get("first_played_at")),
+            last_played_at=_as_optional_str(raw.get("last_played_at")),
+        )
+
+
+@dataclass
+class AlbumStatisticsEntry:
+    """Full statistics and track breakdown for a single library album."""
+
+    id: str = ""
+    folder: str = ""
+    tag_id: str = ""
+    titel: str = ""
+    interpret: str = ""
+    audiobook: bool = False
+    track_count: int = 0
+    album_stats: AlbumStatisticsSummary = field(default_factory=AlbumStatisticsSummary)
+    tracks: list[TrackStatisticsItem] = field(default_factory=list)
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "AlbumStatisticsEntry":
+        """Deserialize an album statistics entry from /api/library/statistics."""
+        raw = _as_dict(data)
+        raw_tracks = raw.get("tracks")
+        tracks: list[TrackStatisticsItem] = []
+        if isinstance(raw_tracks, dict):
+            for key, value in raw_tracks.items():
+                tracks.append(
+                    TrackStatisticsItem.from_dict(value, fallback_filename=str(key))
+                )
+        elif isinstance(raw_tracks, list):
+            for entry in raw_tracks:
+                if isinstance(entry, dict):
+                    tracks.append(TrackStatisticsItem.from_dict(entry))
+
+        tracks.sort(key=lambda item: (item.track_index, item.filename.lower()))
+        raw_audiobook = raw.get("audiobook", False)
+        if isinstance(raw_audiobook, str):
+            audiobook = raw_audiobook.strip().lower() in ("true", "1", "yes", "ja")
+        else:
+            audiobook = bool(raw_audiobook)
+
+        folder = _as_str(raw.get("folder"), "")
+        album_id = _as_str(raw.get("id"), "") or folder or _as_str(raw.get("tag_id"), "")
+        track_count = max(0, _as_int(raw.get("track_count"), len(tracks)))
+        if track_count == 0 and tracks:
+            track_count = len(tracks)
+
+        return cls(
+            id=album_id,
+            folder=folder,
+            tag_id=_as_str(raw.get("tag_id"), ""),
+            titel=_as_str(raw.get("titel"), "") or folder or album_id,
+            interpret=_as_str(raw.get("interpret"), ""),
+            audiobook=audiobook,
+            track_count=track_count,
+            album_stats=AlbumStatisticsSummary.from_dict(raw.get("album_stats")),
+            tracks=tracks,
+        )
+
+
+@dataclass
+class LibraryStatisticsOverview:
+    """Aggregated statistics across all albums returned by GET /api/library/statistics."""
+
+    total_albums: int = 0
+    albums_played: int = 0
+    total_album_plays: int = 0
+    total_album_completions: int = 0
+    total_listen_seconds: float = 0.0
+    total_track_plays: int = 0
+    total_track_completions: int = 0
+    total_track_skips: int = 0
+    total_track_aborts: int = 0
+    albums: list[AlbumStatisticsEntry] = field(default_factory=list)
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "LibraryStatisticsOverview":
+        """Deserialize GET /api/library/statistics response, computing fallback totals if needed."""
+        raw = _as_dict(data)
+        raw_albums = raw.get("albums")
+        albums = (
+            [AlbumStatisticsEntry.from_dict(item) for item in raw_albums if isinstance(item, dict)]
+            if isinstance(raw_albums, list)
+            else []
+        )
+
+        summary = _as_dict(raw.get("summary"))
+        if summary:
+            return cls(
+                total_albums=max(0, _as_int(summary.get("total_albums"), len(albums))),
+                albums_played=max(0, _as_int(summary.get("albums_played"), 0)),
+                total_album_plays=max(0, _as_int(summary.get("total_album_plays"), 0)),
+                total_album_completions=max(0, _as_int(summary.get("total_album_completions"), 0)),
+                total_listen_seconds=max(0.0, _as_float(summary.get("total_listen_seconds"), 0.0)),
+                total_track_plays=max(0, _as_int(summary.get("total_track_plays"), 0)),
+                total_track_completions=max(0, _as_int(summary.get("total_track_completions"), 0)),
+                total_track_skips=max(0, _as_int(summary.get("total_track_skips"), 0)),
+                total_track_aborts=max(0, _as_int(summary.get("total_track_aborts"), 0)),
+                albums=albums,
+            )
+
+        return cls(
+            total_albums=len(albums),
+            albums_played=sum(1 for album in albums if album.album_stats.play_count > 0),
+            total_album_plays=sum(album.album_stats.play_count for album in albums),
+            total_album_completions=sum(album.album_stats.completed_count for album in albums),
+            total_listen_seconds=round(
+                sum(album.album_stats.total_listen_seconds for album in albums), 2
+            ),
+            total_track_plays=sum(
+                track.play_count for album in albums for track in album.tracks
+            ),
+            total_track_completions=sum(
+                track.completed_count for album in albums for track in album.tracks
+            ),
+            total_track_skips=sum(
+                track.skipped_count for album in albums for track in album.tracks
+            ),
+            total_track_aborts=sum(
+                track.aborted_count for album in albums for track in album.tracks
+            ),
+            albums=albums,
+        )

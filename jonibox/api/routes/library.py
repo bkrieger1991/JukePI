@@ -14,6 +14,7 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
 from jonibox.library_scanner import Album, LibraryScanner, _parse_bool_flag
 from jonibox.state_machine import StateMachine
+from jonibox.statistics_manager import STATISTICS_FILENAME
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +39,19 @@ def _serialize_album(album: Album) -> dict[str, Any]:
         "cover": album.cover,
         "has_cover": album.cover is not None,
         "path": album.path,
+    }
+
+
+def _serialize_album_statistics(album: Album, state_machine: StateMachine) -> dict[str, Any]:
+    """Serialize an album's playback statistics enriched with library display metadata."""
+    folder = os.path.basename(os.path.normpath(album.path))
+    stats = state_machine.statistics_manager.get_album_statistics(album).to_dict()
+    return {
+        "id": folder,
+        "folder": folder,
+        "audiobook": album.audiobook,
+        "track_count": len(album.files),
+        **stats,
     }
 
 
@@ -157,6 +171,62 @@ def create_library_router(
             "albums": [_serialize_album(album) for album in albums],
             "count": len(albums),
         }
+
+    @router.get("/statistics")
+    def get_library_statistics() -> dict[str, Any]:
+        albums = sorted(
+            library_scanner.get_all_albums().values(),
+            key=lambda album: album.titel.lower(),
+        )
+        album_entries = [_serialize_album_statistics(album, state_machine) for album in albums]
+
+        total_album_plays = 0
+        total_album_completions = 0
+        total_listen_seconds = 0.0
+        albums_played = 0
+        total_track_plays = 0
+        total_track_completions = 0
+        total_track_skips = 0
+        total_track_aborts = 0
+
+        for entry in album_entries:
+            a_stats = entry.get("album_stats", {})
+            play_cnt = int(a_stats.get("play_count", 0))
+            total_album_plays += play_cnt
+            if play_cnt > 0:
+                albums_played += 1
+            total_album_completions += int(a_stats.get("completed_count", 0))
+            total_listen_seconds += float(a_stats.get("total_listen_seconds", 0.0))
+
+            for t_stats in entry.get("tracks", {}).values():
+                total_track_plays += int(t_stats.get("play_count", 0))
+                total_track_completions += int(t_stats.get("completed_count", 0))
+                total_track_skips += int(t_stats.get("skipped_count", 0))
+                total_track_aborts += int(t_stats.get("aborted_count", 0))
+
+        return {
+            "status": "ok",
+            "summary": {
+                "total_albums": len(album_entries),
+                "albums_played": albums_played,
+                "total_album_plays": total_album_plays,
+                "total_album_completions": total_album_completions,
+                "total_listen_seconds": round(total_listen_seconds, 2),
+                "total_track_plays": total_track_plays,
+                "total_track_completions": total_track_completions,
+                "total_track_skips": total_track_skips,
+                "total_track_aborts": total_track_aborts,
+            },
+            "albums": album_entries,
+        }
+
+    @router.get("/{album_id}/statistics")
+    def get_album_statistics(album_id: str) -> dict[str, Any]:
+        library = library_scanner.get_all_albums()
+        album = _find_album(library, album_id)
+        if album is None:
+            raise HTTPException(status_code=404, detail=f"Album '{album_id}' not found.")
+        return _serialize_album_statistics(album, state_machine)
 
     @router.post("/rescan")
     def rescan_library() -> dict[str, Any]:
@@ -289,6 +359,10 @@ def create_library_router(
                 raise HTTPException(status_code=400, detail="Invalid target album directory.")
 
             state_machine.stop_if_playing_tag(resolved_tag_id)
+            existing_stats_path = os.path.join(dest_dir, STATISTICS_FILENAME)
+            staged_stats_path = os.path.join(stage_dir, STATISTICS_FILENAME)
+            if os.path.isfile(existing_stats_path) and not os.path.exists(staged_stats_path):
+                shutil.copy2(existing_stats_path, staged_stats_path)
             if os.path.exists(dest_dir):
                 shutil.rmtree(dest_dir)
             shutil.move(stage_dir, dest_dir)

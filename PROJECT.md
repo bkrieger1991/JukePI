@@ -520,7 +520,7 @@ To ensure maximum code quality, prevent AI context exhaustion, and allow rigorou
   - Deployment: Direct copy to SMB share `\\jonibox\Musik\<folder>\` (or REST upload) followed by rescan trigger.
 * **Exit Criteria:** Pasting a Spotify link and clicking deploy produces a fully functional, playable album on the JoniBox.
 
-### Milestone 6: Final Appliance Polish & Kiosk Deployment (Raspberry Pi)
+### Milestone 6: Final Appliance Polish & Kiosk Deployment (Raspberry Pi) [DONE]
 * Configure the Raspberry Pi as a dedicated, silent consumer appliance:
   - Setup `jonibox.service` with auto-restart on boot. (was already done - but check the service anyway)
   - Configure silent boot in `cmdline.txt` and `config.txt` (disable rainbow screen, kernel logs, blinking cursor).

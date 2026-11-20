@@ -15,13 +15,13 @@ from jonibox_manager.transport import LocalNetworkTransport, normalize_host_port
 logger = logging.getLogger(__name__)
 
 DEFAULT_DISCOVERY_HOSTS: tuple[str, ...] = (
-    "musikbox.local",
     "jonibox.local",
-    "musikbox",
+    "jonibox.local",
+    "jonibox",
     "jonibox",
 )
 SERVICE_TYPES: tuple[str, ...] = ("_jonibox._tcp.local.", "_http._tcp.local.")
-_MATCH_TOKENS: tuple[str, ...] = ("musikbox", "jonibox")
+_MATCH_TOKENS: tuple[str, ...] = ("jonibox", "jonibox")
 
 
 @dataclass
@@ -33,7 +33,7 @@ class DiscoveryResult:
 
 
 class _JoniBoxServiceListener(ServiceListener):
-    """Collects Zeroconf services matching JoniBox or MusikBox identifiers."""
+    """Collects Zeroconf services matching JoniBox or jonibox identifiers."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -216,7 +216,7 @@ class JoniBoxDiscovery:
             if hit is not None:
                 return DiscoveryResult(health=hit, tried_candidates=tried)
 
-        fallback_host = self.default_hosts[0] if self.default_hosts else "musikbox.local"
+        fallback_host = self.default_hosts[0] if self.default_hosts else "jonibox.local"
         return DiscoveryResult(
             health=ConnectionHealth(
                 connected=False,

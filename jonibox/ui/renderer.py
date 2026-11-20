@@ -17,6 +17,21 @@ from jonibox.ui.screens.player_screen import PlayerScreen
 from jonibox.ui.screens.unknown_tag_screen import UnknownTagScreen
 
 logger = logging.getLogger(__name__)
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def resolve_splash_path() -> Optional[str]:
+    """Return the first existing splash image path for seamless kiosk startup."""
+    candidates = [
+        "/home/jonibox/assets/jonibox_splash_800x480.png",
+        "/home/jonibox/assets/jonibox_splash.png",
+        os.path.join(_REPO_ROOT, "assets", "jonibox_splash_800x480.png"),
+        os.path.join(_REPO_ROOT, "assets", "jonibox_splash.png"),
+    ]
+    for path in candidates:
+        if os.path.isfile(path):
+            return path
+    return None
 
 
 class UIRenderer:
@@ -35,10 +50,12 @@ class UIRenderer:
         evening_mascot_paths: Optional[list[str]] = None,
         fullscreen: bool = True,
         fps: int = 30,
+        splash_path: Optional[str] = None,
     ) -> None:
         self.state_machine: StateMachine = state_machine
         self.fullscreen: bool = fullscreen
         self.fps: int = max(1, int(fps))
+        self.splash_path: Optional[str] = splash_path
 
         self.player_screen: PlayerScreen = PlayerScreen()
         self.idle_screen: IdleScreen = IdleScreen(
@@ -55,6 +72,27 @@ class UIRenderer:
         self._clock: Optional[pygame.time.Clock] = None
         self._running: bool = False
 
+    def _draw_initial_splash(self) -> None:
+        """Render the boot splash image immediately after display creation to avoid flicker."""
+        if self._screen is None:
+            return
+
+        self._screen.fill(self.BACKGROUND_COLOR)
+        splash_path = self.splash_path or resolve_splash_path()
+        if splash_path and os.path.isfile(splash_path):
+            try:
+                raw_splash = pygame.image.load(splash_path)
+                if raw_splash.get_size() != (self.SCREEN_WIDTH, self.SCREEN_HEIGHT):
+                    raw_splash = pygame.transform.smoothscale(
+                        raw_splash,
+                        (self.SCREEN_WIDTH, self.SCREEN_HEIGHT),
+                    )
+                self._screen.blit(raw_splash, (0, 0))
+            except Exception as exc:
+                logger.debug("Could not render initial splash image %s: %s", splash_path, exc)
+
+        pygame.display.flip()
+
     def initialize(self) -> None:
         """Initialize Pygame display surface, mouse visibility, and fonts."""
         if self._screen is not None:
@@ -68,6 +106,7 @@ class UIRenderer:
         self._screen = pygame.display.set_mode((self.SCREEN_WIDTH, self.SCREEN_HEIGHT), flags)
         pygame.display.set_caption("JoniBox")
         pygame.mouse.set_visible(False)
+        self._draw_initial_splash()
 
         self._fonts = {
             "huge": pygame.font.SysFont("dejavusans", 34, bold=True),

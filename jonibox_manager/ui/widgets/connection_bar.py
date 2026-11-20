@@ -27,7 +27,7 @@ class ConnectionBar(ctk.CTkFrame):
     def __init__(
         self,
         master: Any,
-        initial_host: str = "musikbox.local",
+        initial_host: str = "jonibox.local",
         initial_port: int = 8080,
         initial_token: str = "",
         on_connect: Optional[Callable[[], None]] = None,
@@ -107,7 +107,7 @@ class ConnectionBar(ctk.CTkFrame):
 
         self.host_entry = ctk.CTkEntry(
             controls_row,
-            placeholder_text="musikbox.local oder IP",
+            placeholder_text="jonibox.local oder IP",
             width=200,
         )
         self.host_entry.insert(0, str(initial_host))
@@ -175,7 +175,7 @@ class ConnectionBar(ctk.CTkFrame):
 
     def get_connection_params(self) -> tuple[str, int, str]:
         """Read normalized (host, port, api_token) values from the input entries."""
-        host = self.host_entry.get().strip() or "musikbox.local"
+        host = self.host_entry.get().strip() or "jonibox.local"
         raw_port = self.port_entry.get().strip()
         try:
             port = max(1, min(65535, int(raw_port)))
