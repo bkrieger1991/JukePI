@@ -54,6 +54,21 @@ def _as_optional_str(value: Any) -> Optional[str]:
     return text if text else None
 
 
+def _as_bool(value: Any, default: bool = False) -> bool:
+    """Safely parse a boolean value from dynamic API or manifest payloads."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered in ("true", "1", "yes", "ja"):
+            return True
+        if lowered in ("false", "0", "no", "nein", ""):
+            return False
+    return default
+
+
 @dataclass
 class ConnectionHealth:
     """Represents the connection state and latency to a JoniBox instance."""
@@ -272,6 +287,7 @@ class SpotifyAlbumMetadata:
     tracks: list[SpotifyTrackPreview] = field(default_factory=list)
     cover_image_bytes: Optional[bytes] = field(default=None, repr=False)
     audiobook: bool = False
+    tag_id: str = ""
 
     @property
     def total_duration_seconds(self) -> int:
@@ -305,11 +321,7 @@ class SpotifyAlbumMetadata:
         if source_type not in ("album", "playlist", "track", "local"):
             source_type = "album"
 
-        raw_audiobook = raw.get("audiobook", False)
-        if isinstance(raw_audiobook, str):
-            audiobook = raw_audiobook.strip().lower() in ("true", "1", "yes", "ja")
-        else:
-            audiobook = bool(raw_audiobook)
+        audiobook = _as_bool(raw.get("audiobook", False))
 
         return cls(
             source_url=source_url,
@@ -323,6 +335,7 @@ class SpotifyAlbumMetadata:
             tracks=tracks,
             cover_image_bytes=cover_bytes,
             audiobook=audiobook,
+            tag_id=_as_str(raw.get("tag_id"), "").strip(),
         )
 
 
@@ -336,11 +349,20 @@ class ImportProgressUpdate:
     current_track: int = 0
     total_tracks: int = 0
     track_title: str = ""
+    track_number: Optional[int] = None
+    track_status: str = ""
+    track_error: Optional[str] = None
 
     def __post_init__(self) -> None:
         self.progress = max(0.0, min(1.0, float(self.progress)))
         self.current_track = max(0, int(self.current_track))
         self.total_tracks = max(0, int(self.total_tracks))
+        if self.track_number is not None:
+            self.track_number = max(0, int(self.track_number))
+        self.track_status = str(self.track_status or "").strip().lower()
+        if self.track_error is not None:
+            clean_err = str(self.track_error).strip()
+            self.track_error = clean_err if clean_err else None
 
 
 @dataclass
@@ -357,6 +379,47 @@ class AlbumImportResult:
     local_package_path: Optional[str] = None
     error_message: Optional[str] = None
     audiobook: bool = False
+
+
+@dataclass
+class PreparedAlbumEntry:
+    """Metadata summary for a locally staged album ready for future JoniBox upload."""
+
+    folder_name: str
+    folder_path: str
+    titel: str = ""
+    interpret: str = ""
+    tag_id: str = ""
+    track_count: int = 0
+    audiobook: bool = False
+    has_cover: bool = False
+
+    @property
+    def has_tag(self) -> bool:
+        """Return True when an NFC tag UID has already been assigned to this package."""
+        return bool(self.tag_id.strip())
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "PreparedAlbumEntry":
+        """Deserialize a dictionary into a PreparedAlbumEntry instance."""
+        raw = _as_dict(data)
+        folder_name = _as_str(raw.get("folder_name"), "").strip()
+        folder_path = _as_str(raw.get("folder_path"), "").strip()
+        titel = _as_str(raw.get("titel"), "").strip() or folder_name
+        return cls(
+            folder_name=folder_name,
+            folder_path=folder_path,
+            titel=titel,
+            interpret=_as_str(raw.get("interpret"), "").strip() or "Unbekannter Künstler",
+            tag_id=_as_str(raw.get("tag_id"), "").strip(),
+            track_count=max(0, _as_int(raw.get("track_count"), 0)),
+            audiobook=_as_bool(raw.get("audiobook", False)),
+            has_cover=bool(raw.get("has_cover", False)),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize this PreparedAlbumEntry into a JSON-compatible dictionary."""
+        return asdict(self)
 
 
 @dataclass

@@ -23,6 +23,7 @@ from jonibox.state_machine import ScreenMode, StateMachine
 from jonibox_manager.models import (
     AlbumImportResult,
     ImportProgressUpdate,
+    PreparedAlbumEntry,
     SpotifyAlbumMetadata,
     SpotifyTrackPreview,
 )
@@ -35,7 +36,10 @@ from jonibox_manager.spotify_importer import (
     extract_embedded_cover_bytes,
     find_ffmpeg_executable,
     generate_fallback_cover_image,
+    get_default_staging_dir,
+    is_nfc_tools_serial,
     normalize_cover_image,
+    normalize_tag_id,
     normalize_track_filenames,
     parse_spotify_url,
     scan_local_album_metadata,
@@ -761,6 +765,879 @@ class TestSpotifyImporterGUI(unittest.TestCase):
 
         backend.state_machine.on_tag_placed("LOCAL_TAG_42", now=4010.0)
         self.assertEqual(backend.state_machine.get_screen_mode(), ScreenMode.PLAYING)
+
+    def test_offline_prepare_gui_preview_and_later_box_deploy(self) -> None:
+        tmpdir = tempfile.TemporaryDirectory()
+        self.addCleanup(tmpdir.cleanup)
+        staging_dir = os.path.join(tmpdir.name, "prepared_albums")
+
+        offline_transport = LocalNetworkTransport(
+            host="127.0.0.1",
+            port=1,
+            timeout=0.2,
+        )
+        self.addCleanup(offline_transport.close)
+
+        helper_suite = TestSpotifyImporterWithLiveBackend()
+        helper_suite.transport = offline_transport
+        importer = helper_suite._build_importer_with_mock_spotdl(
+            _make_png_bytes(420, 420, "RGB"),
+            track_count=3,
+        )
+        importer.staging_dir = staging_dir
+
+        app = JoniBoxManagerApp(
+            transport=offline_transport,
+            importer=importer,
+            auto_connect=False,
+            confirm_actions=False,
+        )
+        app.withdraw()
+        self.addCleanup(lambda: _destroy_ctk_safely(app))
+
+        app.switch_view("importer")
+        app.spotify_importer_view.set_spotify_url(
+            "https://open.spotify.com/album/4xK1abcDEF9876543210"
+        )
+        loaded = app.load_spotify_metadata_now()
+        self.assertIsNotNone(loaded)
+        app.spotify_importer_view.set_audiobook(True)
+        self.assertEqual(app.spotify_importer_view.get_tag_id(), "")
+
+        # Prepare offline without JoniBox connection and without tag_id
+        prep_result = app.prepare_album_locally_now()
+        self.assertIsNotNone(prep_result)
+        assert prep_result is not None
+        self.assertTrue(prep_result.success, prep_result.error_message)
+        self.assertEqual(prep_result.deploy_method, "staged")
+        self.assertEqual(prep_result.tag_id, "")
+        self.assertTrue(prep_result.audiobook)
+        self.assertIn(
+            "1 vorbereitetes Album lokal verfügbar",
+            app.spotify_importer_view.prepared_count_label.cget("text"),
+        )
+
+        # Disconnecting must keep locally prepared albums visible
+        app.spotify_importer_view.set_disconnected()
+        self.assertIn(
+            "1 vorbereitetes Album lokal verfügbar",
+            app.spotify_importer_view.prepared_count_label.cget("text"),
+        )
+
+        prepared_entries = app.importer.list_prepared_albums()
+        self.assertEqual(len(prepared_entries), 1)
+        entry = prepared_entries[0]
+        self.assertFalse(entry.has_tag)
+
+        # Load prepared album back into preview
+        preview_meta = app.load_prepared_album_into_preview_now(entry.folder_path)
+        self.assertIsNotNone(preview_meta)
+        self.assertEqual(app.spotify_importer_view.get_source_mode(), "local")
+        self.assertEqual(app.spotify_importer_view.get_local_directory(), entry.folder_path)
+        self.assertTrue(app.spotify_importer_view.is_audiobook())
+        self.assertEqual(app.spotify_importer_view.get_tag_id(), "")
+
+        # Connect to live JoniBox later, adopt scanned tag, and deploy without re-downloading
+        backend = _LiveBackendHarness(os.path.join(tmpdir.name, "pi"))
+        self.addCleanup(backend.stop)
+        offline_transport.configure(host="127.0.0.1", port=backend.port)
+        offline_transport.timeout = 3.0
+        app.connection_bar.set_connection_params("127.0.0.1", backend.port, "")
+        health = app.connect_manual_now()
+        self.assertTrue(health.connected, health.error_message)
+
+        backend.state_machine.on_tag_placed("PREP_TAG_88", now=5000.0)
+        adopted = app.adopt_last_unknown_tag_now()
+        self.assertEqual(adopted, "PREP_TAG_88")
+
+        # Ensure spotdl subprocess is not invoked again during prepared album upload
+        importer._subprocess_factory = MagicMock(
+            side_effect=AssertionError("spotdl must not run when uploading prepared album")
+        )
+        app.spotify_importer_view.set_transfer_mode("rest")
+        deploy_result = app.deploy_prepared_album_now(entry.folder_name)
+        self.assertIsNotNone(deploy_result)
+        assert deploy_result is not None
+        self.assertTrue(deploy_result.success, deploy_result.error_message)
+        self.assertEqual(deploy_result.tag_id, "PREP_TAG_88")
+        self.assertEqual(deploy_result.deploy_method, "rest")
+        self.assertIn("1 Album", app.spotify_importer_view.library_count_label.cget("text"))
+
+        # Prepared album remains locally with updated tag until explicitly deleted
+        updated_entries = app.importer.list_prepared_albums()
+        self.assertEqual(len(updated_entries), 1)
+        self.assertEqual(updated_entries[0].tag_id, "PREP_TAG_88")
+
+        indexed = backend.library_scanner.get_album("PREP_TAG_88")
+        self.assertIsNotNone(indexed)
+        assert indexed is not None
+        self.assertTrue(indexed.audiobook)
+
+        self.assertTrue(app.delete_prepared_album_now(entry.folder_name))
+        self.assertIn(
+            "0 vorbereitete Alben lokal verfügbar",
+            app.spotify_importer_view.prepared_count_label.cget("text"),
+        )
+
+
+class TestOfflineAlbumPreparation(unittest.TestCase):
+    """Unit and integration tests for offline album staging and delayed deployment."""
+
+    def test_prepared_album_model_and_default_staging_dir(self) -> None:
+        entry = PreparedAlbumEntry.from_dict(
+            {
+                "folder_name": "Die drei - Das Bergmonster",
+                "folder_path": "/tmp/prepared/Die drei - Das Bergmonster",
+                "titel": "Das Bergmonster",
+                "interpret": "Die drei ???",
+                "tag_id": "",
+                "track_count": 5,
+                "audiobook": "true",
+                "has_cover": True,
+            }
+        )
+        self.assertFalse(entry.has_tag)
+        self.assertTrue(entry.audiobook)
+        self.assertEqual(entry.track_count, 5)
+        self.assertEqual(entry.to_dict()["titel"], "Das Bergmonster")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch.dict(os.environ, {"LOCALAPPDATA": tmpdir}, clear=False):
+                self.assertEqual(
+                    get_default_staging_dir(),
+                    os.path.abspath(
+                        os.path.join(tmpdir, "JoniBoxManager", "prepared_albums")
+                    ),
+                )
+
+    def test_offline_spotify_and_local_staging_listing_inplace_update_and_delete(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staging_dir = os.path.join(tmpdir, "staging")
+            local_source_dir = os.path.join(tmpdir, "raw_local_album")
+            os.makedirs(local_source_dir, exist_ok=True)
+            for idx in (1, 2):
+                mp3_path = os.path.join(local_source_dir, f"{idx} - Kapitel {idx}.mp3")
+                with open(mp3_path, "wb") as handle:
+                    handle.write(_make_minimal_mp3_bytes())
+
+            never_called_transport = MagicMock()
+            never_called_transport.upload_album.side_effect = AssertionError(
+                "Transport must not be called during offline preparation"
+            )
+            never_called_transport.rescan_library.side_effect = AssertionError(
+                "Transport must not be called during offline preparation"
+            )
+
+            helper = TestSpotifyImporterWithLiveBackend()
+            helper.transport = never_called_transport
+            spotify_importer = helper._build_importer_with_mock_spotdl(
+                _make_png_bytes(350, 350, "RGB"),
+                track_count=2,
+            )
+            spotify_importer.staging_dir = staging_dir
+
+            # 1. Stage Spotify album offline without tag_id
+            spot_updates: list[ImportProgressUpdate] = []
+            spot_res = spotify_importer.prepare_album_locally(
+                spotify_url="https://open.spotify.com/album/4xK1abcDEF9876543210",
+                tag_id="",
+                audiobook=True,
+                on_progress=spot_updates.append,
+            )
+            self.assertTrue(spot_res.success, spot_res.error_message)
+            self.assertEqual(spot_res.deploy_method, "staged")
+            self.assertEqual(spot_res.tag_id, "")
+            self.assertEqual(spot_updates[-1].stage, "completed")
+            assert spot_res.local_package_path is not None
+            self.assertTrue(os.path.isfile(os.path.join(spot_res.local_package_path, "cover.jpg")))
+
+            # 2. Stage local folder offline without tag_id
+            local_res = spotify_importer.prepare_local_folder_locally(
+                local_dir=local_source_dir,
+                tag_id="",
+                title_override="Meine Gutenachtgeschichten",
+                artist_override="Erzähler",
+                audiobook=False,
+            )
+            self.assertTrue(local_res.success, local_res.error_message)
+            self.assertEqual(local_res.deploy_method, "staged")
+            self.assertFalse(os.path.exists(os.path.join(local_source_dir, "album.json")))
+
+            # 3. List staged albums sorted by title
+            entries = spotify_importer.list_prepared_albums()
+            self.assertEqual(len(entries), 2)
+            self.assertEqual(
+                [e.titel for e in entries],
+                ["Das Gespensterschloss", "Meine Gutenachtgeschichten"],
+            )
+            self.assertTrue(all(e.has_cover for e in entries))
+            self.assertFalse(any(e.has_tag for e in entries))
+
+            # 4. In-place re-preparation of an already staged folder updates tag_id cleanly
+            staged_local_dir = local_res.local_package_path
+            assert staged_local_dir is not None
+            re_prep = spotify_importer.prepare_local_folder_locally(
+                local_dir=staged_local_dir,
+                tag_id="TAG_INLINE_01",
+                title_override="Meine Gutenachtgeschichten",
+                artist_override="Erzähler",
+                audiobook=True,
+            )
+            self.assertTrue(re_prep.success, re_prep.error_message)
+            meta_reloaded = scan_local_album_metadata(staged_local_dir)
+            self.assertEqual(meta_reloaded.tag_id, "TAG_INLINE_01")
+            self.assertTrue(meta_reloaded.audiobook)
+
+            # 5. Path traversal protection on delete and safe removal
+            outside_dir = os.path.join(tmpdir, "outside_keep")
+            os.makedirs(outside_dir, exist_ok=True)
+            self.assertFalse(spotify_importer.delete_prepared_album("../outside_keep"))
+            self.assertTrue(os.path.isdir(outside_dir))
+
+            self.assertTrue(spotify_importer.delete_prepared_album(local_res.folder_name))
+            self.assertEqual(len(spotify_importer.list_prepared_albums()), 1)
+
+            # 6. Deploying a prepared album without any tag_id fails cleanly with German message
+            missing_tag_res = spotify_importer.deploy_prepared_album(spot_res.folder_name)
+            self.assertFalse(missing_tag_res.success)
+            self.assertIn("Kachel-UID", missing_tag_res.error_message or "")
+
+            # 7. Connect live backend and deploy staged Spotify album with a new tag_id
+            backend = _LiveBackendHarness(os.path.join(tmpdir, "pi"))
+            self.addCleanup(backend.stop)
+            live_transport = LocalNetworkTransport(
+                host="127.0.0.1", port=backend.port, timeout=3.0
+            )
+            self.addCleanup(live_transport.close)
+            spotify_importer.transport = live_transport
+
+            deployed = spotify_importer.deploy_prepared_album(
+                spot_res.folder_name,
+                tag_id="OFFLINE_TO_BOX_99",
+                deploy_mode="rest",
+            )
+            self.assertTrue(deployed.success, deployed.error_message)
+            self.assertEqual(deployed.deploy_method, "rest")
+            self.assertEqual(deployed.tag_id, "OFFLINE_TO_BOX_99")
+
+            album_on_box = backend.library_scanner.get_album("OFFLINE_TO_BOX_99")
+            self.assertIsNotNone(album_on_box)
+            assert album_on_box is not None
+            self.assertEqual(album_on_box.titel, "Das Gespensterschloss")
+            self.assertTrue(album_on_box.audiobook)
+
+            backend.state_machine.on_tag_placed("OFFLINE_TO_BOX_99", now=6000.0)
+            self.assertEqual(backend.state_machine.get_screen_mode(), ScreenMode.PLAYING)
+
+    def test_nfc_tools_serial_normalization_and_ui_pipeline(self) -> None:
+        # 7-byte NTAG215 serials in all common formats -> SimpleMFRC522 decimal ID
+        expected_7byte_id = "584191142244"
+        for serial in (
+            "04:81:69:72:A1:B2:C3",
+            "04-81-69-72-a1-b2-c3",
+            "04 81 69 72 A1 B2 C3",
+            "04816972A1B2C3",
+        ):
+            self.assertTrue(is_nfc_tools_serial(serial))
+            self.assertEqual(normalize_tag_id(serial), expected_7byte_id)
+
+        # 4-byte Mifare serial separated by ':', '-', or spaces
+        self.assertTrue(is_nfc_tools_serial("A1:B2:C3:D4"))
+        self.assertEqual(normalize_tag_id("A1:B2:C3:D4"), "694488912900")
+        self.assertEqual(normalize_tag_id("a1-b2-c3-d4"), "694488912900")
+
+        # Existing JoniBox decimal IDs and custom/legacy identifiers remain unchanged
+        for passthrough in ("584191142244", "04A23B5C", "TAG_001", "DEAD_BEEF_99", ""):
+            self.assertFalse(is_nfc_tools_serial(passthrough))
+            self.assertEqual(normalize_tag_id(passthrough), passthrough)
+
+        # View converts NFC Tools serial on get_tag_id / FocusOut and updates hint label
+        root = ctk.CTk()
+        root.withdraw()
+        self.addCleanup(lambda: _destroy_ctk_safely(root))
+
+        view = SpotifyImporterView(root)
+        view.set_tag_id("04:81:69:72:A1:B2:C3")
+        converted = view.get_tag_id()
+        self.assertEqual(converted, expected_7byte_id)
+        self.assertEqual(view.tag_id_entry.get().strip(), expected_7byte_id)
+        self.assertIn(expected_7byte_id, view.last_unknown_tag_hint_label.cget("text"))
+
+        # End-to-end offline staging + deployment accepts 7-byte serial and stores decimal ID
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staging_dir = os.path.join(tmpdir, "staging")
+            backend = _LiveBackendHarness(os.path.join(tmpdir, "pi"))
+            self.addCleanup(backend.stop)
+            transport = LocalNetworkTransport(
+                host="127.0.0.1", port=backend.port, timeout=3.0
+            )
+            self.addCleanup(transport.close)
+
+            helper = TestSpotifyImporterWithLiveBackend()
+            helper.transport = transport
+            importer = helper._build_importer_with_mock_spotdl(
+                _make_png_bytes(400, 400, "RGB"),
+                track_count=2,
+            )
+            importer.staging_dir = staging_dir
+
+            prep_res = importer.prepare_album_locally(
+                spotify_url="https://open.spotify.com/album/4xK1abcDEF9876543210",
+                tag_id="04:81:69:72:A1:B2:C3",
+            )
+            self.assertTrue(prep_res.success, prep_res.error_message)
+            self.assertEqual(prep_res.tag_id, expected_7byte_id)
+
+            entries = importer.list_prepared_albums()
+            self.assertEqual(len(entries), 1)
+            self.assertEqual(entries[0].tag_id, expected_7byte_id)
+
+            deploy_res = importer.deploy_prepared_album(
+                entries[0].folder_name,
+                deploy_mode="rest",
+            )
+            self.assertTrue(deploy_res.success, deploy_res.error_message)
+            self.assertEqual(deploy_res.tag_id, expected_7byte_id)
+            self.assertIsNotNone(backend.library_scanner.get_album(expected_7byte_id))
+
+    def test_ensure_deno_available_and_zero_file_error_details(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            spotdl_home = os.path.join(tmpdir, ".spotdl")
+            os.makedirs(spotdl_home, exist_ok=True)
+            fake_deno = os.path.join(
+                spotdl_home, "deno.exe" if os.name == "nt" else "deno"
+            )
+
+            def _fake_download_deno():
+                from pathlib import Path
+
+                with open(fake_deno, "wb") as handle:
+                    handle.write(b"DENO")
+                return Path(fake_deno)
+
+            importer = SpotifyImporter(transport=MagicMock())
+            with patch(
+                "jonibox_manager.spotify_importer.shutil.which", return_value=None
+            ), patch(
+                "jonibox_manager.spotify_importer.os.path.expanduser",
+                return_value=tmpdir,
+            ), patch(
+                "spotdl.utils.deno.get_deno_path", return_value=None
+            ), patch(
+                "spotdl.utils.config.get_spotdl_path", return_value=spotdl_home
+            ), patch(
+                "spotdl.utils.deno.download_deno", side_effect=_fake_download_deno
+            ) as dl_mock:
+                resolved = importer.ensure_deno_available()
+                dl_mock.assert_called_once()
+                self.assertEqual(resolved, os.path.realpath(fake_deno))
+
+            # Verify zero-file exit surfaces spotdl error line
+            def _fake_zero_file_popen(cmd, **_kwargs):
+                out_dir = os.path.dirname(cmd[cmd.index("--output") + 1])
+                os.makedirs(out_dir, exist_ok=True)
+                return _FakeSpotDLProcess(
+                    stdout_lines=[
+                        "Found 1 songs in Test (Album)",
+                        "Some YouTube downloads require Deno.",
+                        "AudioProviderError: YT-DLP download error - https://music.youtube.com/watch?v=test",
+                    ],
+                    returncode=0,
+                )
+
+            err_importer = SpotifyImporter(
+                transport=MagicMock(),
+                subprocess_factory=_fake_zero_file_popen,
+                spotdl_executable="spotdl",
+            )
+            with self.assertRaises(SpotifyImportError) as ctx:
+                err_importer.download_with_spotdl(
+                    "https://open.spotify.com/album/4xK1abcDEF9876543210",
+                    os.path.join(tmpdir, "out"),
+                )
+            self.assertIn("AudioProviderError", str(ctx.exception))
+
+    def test_track_checklist_selection_per_track_colors_and_errors(self) -> None:
+        tracks = [
+            SpotifyTrackPreview(
+                1, "Kapitel 1", "Die drei ???", 120, "https://open.spotify.com/track/trk00000001"
+            ),
+            SpotifyTrackPreview(
+                2, "Kapitel 2", "Die drei ???", 150, "https://open.spotify.com/track/trk00000002"
+            ),
+            SpotifyTrackPreview(
+                3, "Kapitel 3", "Die drei ???", 180, "https://open.spotify.com/track/trk00000003"
+            ),
+        ]
+
+        # 1. SpotDLProgressParser emits per-track active, success, and error updates
+        parser = SpotDLProgressParser(expected_tracks=3, tracks=tracks)
+        u_act = parser.parse_line("Die drei ??? - Kapitel 1: Downloading")
+        self.assertIsNotNone(u_act)
+        assert u_act is not None
+        self.assertEqual(u_act.track_number, 1)
+        self.assertEqual(u_act.track_status, "active")
+
+        u_ok = parser.parse_line('Downloaded "Die drei ??? - Kapitel 1": https://audio.test/1')
+        self.assertIsNotNone(u_ok)
+        assert u_ok is not None
+        self.assertEqual(u_ok.track_number, 1)
+        self.assertEqual(u_ok.track_status, "success")
+
+        u_err = parser.parse_line(
+            "https://open.spotify.com/track/trk00000002 - AudioProviderError: YT-DLP download error"
+        )
+        self.assertIsNotNone(u_err)
+        assert u_err is not None
+        self.assertEqual(u_err.track_number, 2)
+        self.assertEqual(u_err.track_status, "error")
+        self.assertIn("AudioProviderError", u_err.track_error or "")
+
+        # 2. GUI checklist supports unchecking, color states (blue/green/red), and error text
+        root = ctk.CTk()
+        root.withdraw()
+        self.addCleanup(lambda: _destroy_ctk_safely(root))
+
+        view = SpotifyImporterView(root)
+        meta = SpotifyAlbumMetadata(
+            source_url="https://open.spotify.com/album/4xK1abcDEF9876543210",
+            canonical_url="https://open.spotify.com/album/4xK1abcDEF9876543210",
+            spotify_id="4xK1abcDEF9876543210",
+            title="Das Gespensterschloss",
+            artist="Die drei ???",
+            track_count=3,
+            tracks=tracks,
+            cover_image_bytes=normalize_cover_image(_make_png_bytes(500, 500, "RGB")),
+        )
+        view.display_metadata(meta)
+        self.assertEqual(view.get_selected_track_numbers(), {1, 2, 3})
+        self.assertEqual(view.get_excluded_track_numbers(), set())
+
+        view.set_track_checked(2, False)
+        self.assertEqual(view.get_selected_track_numbers(), {1, 3})
+        self.assertEqual(view.get_excluded_track_numbers(), {2})
+        self.assertEqual(view._track_rows[2].status, "excluded")
+
+        view.update_progress(
+            ImportProgressUpdate(
+                stage="downloading",
+                progress=0.3,
+                message="30% (Lade Audio – Titel 1 von 2: Kapitel 1)",
+                track_number=1,
+                track_status="active",
+            )
+        )
+        self.assertEqual(view._track_rows[1].frame.cget("fg_color"), "#1E3A5F")
+        self.assertEqual(view._track_rows[1].status, "active")
+
+        view.update_progress(
+            ImportProgressUpdate(
+                stage="downloading",
+                progress=0.6,
+                message="60% (Titel 1 von 2 geladen)",
+                track_number=1,
+                track_status="success",
+            )
+        )
+        self.assertEqual(view._track_rows[1].frame.cget("fg_color"), "#193829")
+        self.assertEqual(view._track_rows[1].status, "success")
+
+        view.update_progress(
+            ImportProgressUpdate(
+                stage="downloading",
+                progress=0.8,
+                message="Fehler bei Titel 3",
+                track_number=3,
+                track_status="error",
+                track_error="AudioProviderError: YT-DLP download error",
+            )
+        )
+        self.assertEqual(view._track_rows[3].frame.cget("fg_color"), "#3D1E24")
+        self.assertIn(
+            "AudioProviderError",
+            view._track_rows[3].status_label.cget("text"),
+        )
+
+        # 3. Selective download omits unchecked track 2 and surfaces per-track error on missing track 3
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staging_dir = os.path.join(tmpdir, "staging")
+            captured_cmds: list[list[str]] = []
+
+            def _selective_popen(cmd, **_kwargs):
+                captured_cmds.append(list(cmd))
+                out_dir = os.path.dirname(cmd[cmd.index("--output") + 1])
+                os.makedirs(out_dir, exist_ok=True)
+                # Only track 1 succeeds when requested; track 3 fails with AudioProviderError
+                if "https://open.spotify.com/track/trk00000001" in cmd:
+                    with open(os.path.join(out_dir, "1 - Kapitel 1.mp3"), "wb") as handle:
+                        handle.write(_make_minimal_mp3_bytes())
+                return _FakeSpotDLProcess(
+                    stdout_lines=[
+                        *(
+                            [
+                                "Die drei ??? - Kapitel 1: Downloading",
+                                'Downloaded "Die drei ??? - Kapitel 1": https://audio.test/1',
+                            ]
+                            if "https://open.spotify.com/track/trk00000001" in cmd
+                            else []
+                        ),
+                        "Die drei ??? - Kapitel 3: Downloading",
+                        "Die drei ??? - Kapitel 3: Error",
+                        "AudioProviderError: Video unavailable",
+                        "https://open.spotify.com/track/trk00000003 - AudioProviderError: Video unavailable",
+                    ],
+                    returncode=0,
+                )
+
+            importer = SpotifyImporter(
+                transport=MagicMock(),
+                metadata_fetcher=lambda _url: meta,
+                subprocess_factory=_selective_popen,
+                spotdl_executable="spotdl",
+                staging_dir=staging_dir,
+            )
+
+            updates: list[ImportProgressUpdate] = []
+            app = JoniBoxManagerApp(
+                transport=MagicMock(),
+                importer=importer,
+                auto_connect=False,
+                confirm_actions=False,
+            )
+            app.withdraw()
+            self.addCleanup(lambda: _destroy_ctk_safely(app))
+
+            app.spotify_importer_view.display_metadata(meta)
+            app.spotify_importer_view.set_track_checked(2, False)
+
+            # Hook progress updates to verify backend emitted green/red per-track updates
+            orig_update = app.spotify_importer_view.update_progress
+
+            def _record_and_apply(upd: ImportProgressUpdate) -> None:
+                updates.append(upd)
+                orig_update(upd)
+
+            app.spotify_importer_view.update_progress = _record_and_apply  # type: ignore[method-assign]
+            prep_res = app.prepare_album_locally_now(
+                spotify_url="https://open.spotify.com/album/4xK1abcDEF9876543210",
+            )
+            self.assertIsNotNone(prep_res)
+            assert prep_res is not None
+            self.assertTrue(prep_res.success, prep_res.error_message)
+            self.assertEqual(prep_res.track_count, 1)
+
+            # spotdl initial call only included track 1 and track 3 URLs (never track 2),
+            # then retries only missing track 3 with single-threaded fallback providers
+            self.assertGreaterEqual(len(captured_cmds), 2)
+            self.assertIn("https://open.spotify.com/track/trk00000001", captured_cmds[0])
+            self.assertNotIn("https://open.spotify.com/track/trk00000002", captured_cmds[0])
+            self.assertIn("https://open.spotify.com/track/trk00000003", captured_cmds[0])
+            for retry_cmd in captured_cmds[1:]:
+                self.assertIn("https://open.spotify.com/track/trk00000003", retry_cmd)
+                self.assertNotIn("https://open.spotify.com/track/trk00000001", retry_cmd)
+                self.assertNotIn("https://open.spotify.com/track/trk00000002", retry_cmd)
+                self.assertIn("--threads", retry_cmd)
+                self.assertEqual(retry_cmd[retry_cmd.index("--threads") + 1], "1")
+                self.assertIn("--audio", retry_cmd)
+                audio_idx = retry_cmd.index("--audio")
+                self.assertEqual(retry_cmd[audio_idx + 1 : audio_idx + 3], ["youtube-music", "youtube"])
+
+            # Track 1 row is green, Track 2 row is excluded, Track 3 row is red with error
+            self.assertEqual(app.spotify_importer_view._track_rows[1].status, "success")
+            self.assertEqual(app.spotify_importer_view._track_rows[2].status, "excluded")
+            self.assertEqual(app.spotify_importer_view._track_rows[3].status, "error")
+            self.assertIn(
+                "Video unavailable",
+                app.spotify_importer_view._track_rows[3].status_label.cget("text"),
+            )
+
+            # Selecting zero tracks fails cleanly
+            app.spotify_importer_view.deselect_all_tracks()
+            empty_res = app.prepare_album_locally_now(
+                spotify_url="https://open.spotify.com/album/4xK1abcDEF9876543210",
+            )
+            self.assertIsNotNone(empty_res)
+            assert empty_res is not None
+            self.assertFalse(empty_res.success)
+            self.assertIn("mindestens einen Titel", empty_res.error_message or "")
+
+            # Local directory selective exclusion skips unchecked track 2
+            local_dir = os.path.join(tmpdir, "local_src")
+            os.makedirs(local_dir, exist_ok=True)
+            for idx in (1, 2, 3):
+                with open(os.path.join(local_dir, f"{idx} - Spur {idx}.mp3"), "wb") as handle:
+                    handle.write(_make_minimal_mp3_bytes())
+            local_res = importer.prepare_local_folder_locally(
+                local_dir=local_dir,
+                title_override="Lokal Selektiv",
+                artist_override="Tester",
+                excluded_track_numbers={2},
+            )
+            self.assertTrue(local_res.success, local_res.error_message)
+            self.assertEqual(local_res.track_count, 2)
+            assert local_res.local_package_path is not None
+            packaged_files = sorted(
+                f for f in os.listdir(local_res.local_package_path) if f.endswith(".mp3")
+            )
+            self.assertEqual(packaged_files, ["01 - Spur 1.mp3", "03 - Spur 3.mp3"])
+
+    def test_multidisc_track_renumbering_and_stale_excluded_cleanup(self) -> None:
+        raw_multidisc_tracks = [
+            SpotifyTrackPreview(
+                1, "Giraffenaffenzeit", "Giraffenaffen", 120, "https://open.spotify.com/track/disc1trk01"
+            ),
+            SpotifyTrackPreview(
+                2, "Lied Zwei", "Giraffenaffen", 130, "https://open.spotify.com/track/disc1trk02"
+            ),
+            SpotifyTrackPreview(
+                1,
+                "Giraffenaffenzeit - Sing mit",
+                "Giraffenaffen",
+                120,
+                "https://open.spotify.com/track/disc2trk01",
+            ),
+            SpotifyTrackPreview(
+                2,
+                "Lied Zwei - Sing mit",
+                "Giraffenaffen",
+                130,
+                "https://open.spotify.com/track/disc2trk02",
+            ),
+        ]
+        meta = SpotifyAlbumMetadata(
+            source_url="https://open.spotify.com/album/5VZGaclaVcOskXydrnfbRd",
+            canonical_url="https://open.spotify.com/album/5VZGaclaVcOskXydrnfbRd",
+            spotify_id="5VZGaclaVcOskXydrnfbRd",
+            title="Giraffenaffen 3",
+            artist="Giraffenaffen",
+            track_count=4,
+            tracks=list(raw_multidisc_tracks),
+            cover_image_bytes=_make_png_bytes(500, 500, "RGB"),
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staging_dir = os.path.join(tmpdir, "staging")
+            slug = build_album_slug("Giraffenaffen 3", "Giraffenaffen")
+            album_dir = os.path.join(staging_dir, slug)
+            os.makedirs(album_dir, exist_ok=True)
+            # Simulate leftover files from an earlier full run where Disc 2 used leading 01/02
+            stale_files = [
+                "01 - Giraffenaffenzeit.mp3",
+                "01 - Giraffenaffenzeit - Sing mit.mp3",
+                "02 - Lied Zwei - Sing mit.mp3",
+            ]
+            for name in stale_files:
+                with open(os.path.join(album_dir, name), "wb") as handle:
+                    handle.write(_make_minimal_mp3_bytes())
+
+            captured_cmds: list[list[str]] = []
+
+            def _selective_multidisc_popen(cmd, **_kwargs):
+                captured_cmds.append(list(cmd))
+                out_dir = os.path.dirname(cmd[cmd.index("--output") + 1])
+                os.makedirs(out_dir, exist_ok=True)
+                with open(os.path.join(out_dir, "02 - Lied Zwei.mp3"), "wb") as handle:
+                    handle.write(_make_minimal_mp3_bytes())
+                return _FakeSpotDLProcess(
+                    stdout_lines=[
+                        'Skipping "Giraffenaffen - Giraffenaffenzeit" (file already exists)',
+                        'Downloaded "Giraffenaffen - Lied Zwei": https://audio.test/2',
+                    ],
+                    returncode=0,
+                )
+
+            importer = SpotifyImporter(
+                transport=MagicMock(),
+                metadata_fetcher=lambda _url: meta,
+                subprocess_factory=_selective_multidisc_popen,
+                spotdl_executable="spotdl",
+                staging_dir=staging_dir,
+            )
+
+            # Uncheck Disc 2 ("Sing mit", normalized tracks 3 and 4)
+            res = importer.prepare_album_locally(
+                spotify_url=meta.canonical_url,
+                metadata=meta,
+                excluded_track_numbers={3, 4},
+            )
+            self.assertTrue(res.success, res.error_message)
+            self.assertEqual([t.track_number for t in meta.tracks], [1, 2, 3, 4])
+            self.assertEqual(len(captured_cmds), 1)
+            self.assertIn("https://open.spotify.com/track/disc1trk01", captured_cmds[0])
+            self.assertIn("https://open.spotify.com/track/disc1trk02", captured_cmds[0])
+            self.assertNotIn("https://open.spotify.com/track/disc2trk01", captured_cmds[0])
+            self.assertNotIn("https://open.spotify.com/track/disc2trk02", captured_cmds[0])
+
+            remaining_mp3s = sorted(
+                f for f in os.listdir(album_dir) if f.lower().endswith(".mp3")
+            )
+            self.assertEqual(
+                remaining_mp3s,
+                ["01 - Giraffenaffenzeit.mp3", "02 - Lied Zwei.mp3"],
+            )
+
+            # When all tracks of a 2-disc album are kept, Disc 2 files (01/02 - ... Sing mit) renumber to 03/04
+            full_dir = os.path.join(tmpdir, "full_multidisc")
+            os.makedirs(full_dir, exist_ok=True)
+            for fname in [
+                "01 - Giraffenaffenzeit.mp3",
+                "02 - Lied Zwei.mp3",
+                "01 - Giraffenaffenzeit - Sing mit.mp3",
+                "02 - Lied Zwei - Sing mit.mp3",
+            ]:
+                with open(os.path.join(full_dir, fname), "wb") as handle:
+                    handle.write(_make_minimal_mp3_bytes())
+
+            _titel, _artist, renumbered, _cover = importer.assemble_package(
+                album_dir=full_dir,
+                tag_id="1234567890",
+                titel="Giraffenaffen 3",
+                interpret="Giraffenaffen",
+                cover_bytes=_make_png_bytes(500, 500, "RGB"),
+                allow_empty_tag=True,
+                tracks=meta.tracks,
+            )
+            self.assertEqual(
+                sorted(os.path.basename(p) for p in renumbered),
+                [
+                    "01 - Giraffenaffenzeit.mp3",
+                    "02 - Lied Zwei.mp3",
+                    "03 - Giraffenaffenzeit - Sing mit.mp3",
+                    "04 - Lied Zwei - Sing mit.mp3",
+                ],
+            )
+
+    def test_rate_limit_automatic_track_retry_recovers_failed_song(self) -> None:
+        tracks = [
+            SpotifyTrackPreview(
+                1, "Track Eins", "Tester", 120, "https://open.spotify.com/track/rtrk0001"
+            ),
+            SpotifyTrackPreview(
+                2, "Track Zwei", "Tester", 120, "https://open.spotify.com/track/rtrk0002"
+            ),
+            SpotifyTrackPreview(
+                3, "Track Drei", "Tester", 120, "https://open.spotify.com/track/rtrk0003"
+            ),
+        ]
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_dir = os.path.join(tmpdir, "album")
+            captured_cmds: list[list[str]] = []
+
+            def _retry_recover_popen(cmd, **_kwargs):
+                captured_cmds.append(list(cmd))
+                call_num = len(captured_cmds)
+                os.makedirs(out_dir, exist_ok=True)
+                if call_num == 1:
+                    # Attempt 1 downloads 1 & 2, fails 3 due to YT-DLP rate limit
+                    for fname in ["01 - Track Eins.mp3", "02 - Track Zwei.mp3"]:
+                        with open(os.path.join(out_dir, fname), "wb") as handle:
+                            handle.write(_make_minimal_mp3_bytes())
+                    return _FakeSpotDLProcess(
+                        stdout_lines=[
+                            'Downloaded "Tester - Track Eins": https://audio.test/1',
+                            'Downloaded "Tester - Track Zwei": https://audio.test/2',
+                            "Tester - Track Drei: Downloading",
+                            "Tester - Track Drei: Error",
+                            "https://open.spotify.com/track/rtrk0003 - AudioProviderError: YT-DLP download error - HTTP Error 429",
+                        ],
+                        returncode=0,
+                    )
+
+                # Retry round succeeds for track 3 with single thread + fallback providers
+                with open(os.path.join(out_dir, "03 - Track Drei.mp3"), "wb") as handle:
+                    handle.write(_make_minimal_mp3_bytes())
+                return _FakeSpotDLProcess(
+                    stdout_lines=[
+                        'Downloaded "Tester - Track Drei": https://audio.test/3',
+                    ],
+                    returncode=0,
+                )
+
+            importer = SpotifyImporter(
+                transport=MagicMock(),
+                subprocess_factory=_retry_recover_popen,
+                spotdl_executable="spotdl",
+            )
+
+            updates: list[ImportProgressUpdate] = []
+            files = importer.download_with_spotdl(
+                spotify_url="https://open.spotify.com/album/4xK1abcDEF9876543210",
+                output_dir=out_dir,
+                source_type="album",
+                expected_tracks=3,
+                on_progress=updates.append,
+                tracks=tracks,
+                retry_delay_seconds=0.0,
+            )
+
+            self.assertEqual(
+                [os.path.basename(f) for f in files],
+                ["01 - Track Eins.mp3", "02 - Track Zwei.mp3", "03 - Track Drei.mp3"],
+            )
+            self.assertEqual(len(captured_cmds), 2)
+            retry_cmd = captured_cmds[1]
+            self.assertIn("https://open.spotify.com/track/rtrk0003", retry_cmd)
+            self.assertNotIn("https://open.spotify.com/track/rtrk0001", retry_cmd)
+            self.assertNotIn("https://open.spotify.com/track/rtrk0002", retry_cmd)
+            self.assertIn("--threads", retry_cmd)
+            self.assertEqual(retry_cmd[retry_cmd.index("--threads") + 1], "1")
+            audio_idx = retry_cmd.index("--audio")
+            self.assertEqual(retry_cmd[audio_idx + 1 : audio_idx + 3], ["youtube-music", "youtube"])
+
+            track3_statuses = [
+                u.track_status for u in updates if u.track_number == 3 and u.track_status
+            ]
+            # Track 3 transitions error -> active (retrying) -> success
+            self.assertIn("error", track3_statuses)
+            self.assertIn("active", track3_statuses)
+            self.assertEqual(track3_statuses[-1], "success")
+
+            # Also verify recovering when attempt 1 produced zero audio files
+            out_dir_zero = os.path.join(tmpdir, "album_zero_first")
+            zero_calls: list[list[str]] = []
+
+            def _zero_then_ok_popen(cmd, **_kwargs):
+                zero_calls.append(list(cmd))
+                os.makedirs(out_dir_zero, exist_ok=True)
+                if len(zero_calls) == 1:
+                    return _FakeSpotDLProcess(
+                        stdout_lines=[
+                            "https://open.spotify.com/track/rtrk0001 - AudioProviderError: YT-DLP download error - HTTP Error 429",
+                        ],
+                        returncode=1,
+                    )
+                for fname in [
+                    "01 - Track Eins.mp3",
+                    "02 - Track Zwei.mp3",
+                    "03 - Track Drei.mp3",
+                ]:
+                    with open(os.path.join(out_dir_zero, fname), "wb") as handle:
+                        handle.write(_make_minimal_mp3_bytes())
+                return _FakeSpotDLProcess(
+                    stdout_lines=[
+                        'Downloaded "Tester - Track Eins": https://audio.test/1',
+                        'Downloaded "Tester - Track Zwei": https://audio.test/2',
+                        'Downloaded "Tester - Track Drei": https://audio.test/3',
+                    ],
+                    returncode=0,
+                )
+
+            zero_importer = SpotifyImporter(
+                transport=MagicMock(),
+                subprocess_factory=_zero_then_ok_popen,
+                spotdl_executable="spotdl",
+            )
+            recovered = zero_importer.download_with_spotdl(
+                spotify_url="https://open.spotify.com/album/4xK1abcDEF9876543210",
+                output_dir=out_dir_zero,
+                source_type="album",
+                expected_tracks=3,
+                tracks=tracks,
+                retry_delay_seconds=0.0,
+            )
+            self.assertEqual(len(zero_calls), 2)
+            self.assertEqual(len(recovered), 3)
 
 
 if __name__ == "__main__":

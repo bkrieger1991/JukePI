@@ -293,12 +293,12 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 ```
 
-### 2.2 Running Automated Unit & Integration Tests (Milestones 1–6)
+### 2.2 Installing Dependencies & Running Automated Tests (Milestones 1–6)
 
-Install the REST API and Companion App dependencies inside your virtual environment (plus `pygame` if running the full Pi UI locally on Windows):
+Install all Companion App, REST API, build, and test dependencies from [`requirements.txt`](requirements.txt) inside your virtual environment:
 
 ```powershell
-pip install fastapi uvicorn python-multipart httpx customtkinter requests zeroconf pillow mutagen spotdl
+pip install -r requirements.txt
 python -m unittest discover -s tests -v
 python -m compileall jonibox jonibox_manager tests
 ```
@@ -339,11 +339,11 @@ Existing album folders under `/home/jonibox/music/` and existing `/home/jonibox/
 
 ### 2.4 Windows Companion App (`JoniBox Manager`) & SpotDL Dependencies
 
-Install FFmpeg (required by `spotdl` in Milestone 5) and the Windows Companion App Python dependencies:
+Install FFmpeg (required by `spotdl` in Milestone 5) and ensure the Python dependencies from [`requirements.txt`](requirements.txt) are installed in your virtual environment:
 
 ```powershell
 winget install Gyan.FFmpeg
-pip install customtkinter spotdl pillow mutagen requests zeroconf pyinstaller
+pip install -r requirements.txt
 ```
 
 Verify that FFmpeg and `spotdl` are available on the terminal (if FFmpeg is missing after installing via `winget`, reopen PowerShell or let `spotdl` download a local FFmpeg binary):

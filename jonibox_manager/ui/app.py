@@ -15,7 +15,9 @@ from jonibox_manager.models import (
     AlbumImportResult,
     ConnectionHealth,
     DeviceStatus,
+    ImportProgressUpdate,
     LibraryStatisticsOverview,
+    PreparedAlbumEntry,
     SpotifyAlbumMetadata,
 )
 from jonibox_manager.spotify_importer import SpotifyImportError, SpotifyImporter
@@ -109,6 +111,7 @@ class JoniBoxManagerApp(ctk.CTk):
 
         self._build_layout(initial_host, initial_port, initial_token)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
+        self.refresh_prepared_albums_now()
 
         if auto_connect:
             self._startup_after_id = self.after(120, self._startup_connect_async)
@@ -207,7 +210,12 @@ class JoniBoxManagerApp(ctk.CTk):
             on_load_metadata=self._on_load_metadata_clicked,
             on_adopt_tag=self._on_adopt_tag_clicked,
             on_deploy_album=self._on_deploy_album_clicked,
+            on_prepare_album=self._on_prepare_album_clicked,
             on_cancel_import=self._on_cancel_import_clicked,
+            on_refresh_prepared=self._on_refresh_prepared_clicked,
+            on_deploy_prepared_album=self._on_deploy_prepared_album_clicked,
+            on_load_prepared_album=self._on_load_prepared_album_clicked,
+            on_delete_prepared_album=self._on_delete_prepared_album_clicked,
             on_refresh_library=self._on_refresh_library_clicked,
             on_delete_album=self._on_delete_album_clicked,
         )
@@ -275,10 +283,12 @@ class JoniBoxManagerApp(ctk.CTk):
             else:
                 button.configure(fg_color=ACCENT_SECONDARY, hover_color=ACCENT_SECONDARY_HOVER)
 
-        if self._is_connected:
-            if target == "importer":
+        if target == "importer":
+            self._run_async(self.refresh_prepared_albums_now)
+            if self._is_connected:
                 self._run_async(self.refresh_library_now)
-            elif target == "dashboard":
+        elif self._is_connected:
+            if target == "dashboard":
                 self._run_async(self.refresh_statistics_now)
             elif target == "settings" and not self._settings_loaded_once:
                 self._run_async(self.reload_settings_now)
@@ -677,6 +687,119 @@ class JoniBoxManagerApp(ctk.CTk):
         self._set_footer_status(f"Kachel-UID „{tag_id}“ übernommen.", "success")
         return tag_id
 
+    def refresh_prepared_albums_now(self) -> list[PreparedAlbumEntry]:
+        """Scan the local staging directory and update the prepared albums panel."""
+        entries = self.importer.list_prepared_albums()
+        self._run_on_ui_thread(
+            lambda: self.spotify_importer_view.update_prepared_albums_list(entries)
+        )
+        return entries
+
+    def _resolve_importer_inputs(
+        self,
+        spotify_url: Optional[str] = None,
+        tag_id: Optional[str] = None,
+        title_override: Optional[str] = None,
+        artist_override: Optional[str] = None,
+        deploy_mode: Optional[str] = None,
+        smb_share_root: Optional[str] = None,
+        source_mode: Optional[str] = None,
+        local_dir: Optional[str] = None,
+        audiobook: Optional[bool] = None,
+        excluded_track_numbers: Optional[set[int]] = None,
+    ) -> dict[str, Any]:
+        """Resolve importer parameters from explicit arguments or active UI widgets."""
+        on_main = threading.current_thread() is threading.main_thread()
+        if title_override is None or artist_override is None:
+            ui_title, ui_artist = (
+                self.spotify_importer_view.get_album_overrides() if on_main else ("", "")
+            )
+            resolved_title = ui_title if title_override is None else title_override
+            resolved_artist = ui_artist if artist_override is None else artist_override
+        else:
+            resolved_title = title_override
+            resolved_artist = artist_override
+
+        return {
+            "source_mode": (
+                source_mode
+                if source_mode is not None
+                else (self.spotify_importer_view.get_source_mode() if on_main else "spotify")
+            ),
+            "spotify_url": (
+                spotify_url
+                if spotify_url is not None
+                else (self.spotify_importer_view.get_spotify_url() if on_main else "")
+            ),
+            "local_dir": (
+                local_dir
+                if local_dir is not None
+                else (self.spotify_importer_view.get_local_directory() if on_main else "")
+            ),
+            "tag_id": (
+                tag_id
+                if tag_id is not None
+                else (self.spotify_importer_view.get_tag_id() if on_main else "")
+            ),
+            "title_override": resolved_title,
+            "artist_override": resolved_artist,
+            "deploy_mode": (
+                deploy_mode
+                if deploy_mode is not None
+                else (self.spotify_importer_view.get_transfer_mode() if on_main else "auto")
+            ),
+            "smb_share_root": (
+                smb_share_root
+                if smb_share_root is not None
+                else (self.spotify_importer_view.get_smb_share_path() if on_main else None)
+            ),
+            "audiobook": (
+                bool(audiobook)
+                if audiobook is not None
+                else (self.spotify_importer_view.is_audiobook() if on_main else False)
+            ),
+            "excluded_track_numbers": (
+                set(excluded_track_numbers)
+                if excluded_track_numbers is not None
+                else (
+                    self.spotify_importer_view.get_excluded_track_numbers()
+                    if on_main
+                    else set()
+                )
+            ),
+            "cached_metadata": self.spotify_importer_view.get_current_metadata(),
+        }
+
+    def _run_import_job(
+        self,
+        job_fn: Callable[
+            [Callable[[ImportProgressUpdate], None], threading.Event],
+            AlbumImportResult,
+        ],
+    ) -> Optional[AlbumImportResult]:
+        """Run an exclusive import/staging/deployment job with UI locking and progress marshaling."""
+        if self._import_in_flight:
+            return None
+
+        self._import_cancel_event.clear()
+        self._import_in_flight = True
+        self._run_on_ui_thread(
+            lambda: self.spotify_importer_view.set_importing_state(True)
+        )
+
+        def _progress_cb(upd: ImportProgressUpdate) -> None:
+            self._run_on_ui_thread(
+                lambda u=upd: self.spotify_importer_view.update_progress(u)
+            )
+
+        try:
+            return job_fn(_progress_cb, self._import_cancel_event)
+        finally:
+            self._import_in_flight = False
+            self._run_on_ui_thread(
+                lambda: self.spotify_importer_view.set_importing_state(False)
+            )
+
     def deploy_spotify_album_now(
         self,
         spotify_url: Optional[str] = None,
@@ -689,104 +812,64 @@ class JoniBoxManagerApp(ctk.CTk):
         source_mode: Optional[str] = None,
         local_dir: Optional[str] = None,
         audiobook: Optional[bool] = None,
+        excluded_track_numbers: Optional[set[int]] = None,
     ) -> Optional[AlbumImportResult]:
         """Run the Spotify or local-folder packaging and JoniBox deployment pipeline."""
         if self._import_in_flight:
             return None
-
-        on_main = threading.current_thread() is threading.main_thread()
-        if on_main:
+        if threading.current_thread() is threading.main_thread():
             self._sync_transport_params_from_ui()
 
-        resolved_source = (
-            source_mode
-            if source_mode is not None
-            else (self.spotify_importer_view.get_source_mode() if on_main else "spotify")
+        params = self._resolve_importer_inputs(
+            spotify_url=spotify_url,
+            tag_id=tag_id,
+            title_override=title_override,
+            artist_override=artist_override,
+            deploy_mode=deploy_mode,
+            smb_share_root=smb_share_root,
+            source_mode=source_mode,
+            local_dir=local_dir,
+            audiobook=audiobook,
+            excluded_track_numbers=excluded_track_numbers,
         )
-        resolved_url = (
-            spotify_url
-            if spotify_url is not None
-            else (self.spotify_importer_view.get_spotify_url() if on_main else "")
-        )
-        resolved_local_dir = (
-            local_dir
-            if local_dir is not None
-            else (self.spotify_importer_view.get_local_directory() if on_main else "")
-        )
-        resolved_tag = (
-            tag_id
-            if tag_id is not None
-            else (self.spotify_importer_view.get_tag_id() if on_main else "")
-        )
-        if title_override is None or artist_override is None:
-            ui_title, ui_artist = (
-                self.spotify_importer_view.get_album_overrides() if on_main else ("", "")
-            )
-            resolved_title = ui_title if title_override is None else title_override
-            resolved_artist = ui_artist if artist_override is None else artist_override
-        else:
-            resolved_title = title_override
-            resolved_artist = artist_override
+        self._run_on_ui_thread(self.spotify_importer_view.reset_track_statuses_for_import)
 
-        resolved_mode = (
-            deploy_mode
-            if deploy_mode is not None
-            else (self.spotify_importer_view.get_transfer_mode() if on_main else "auto")
-        )
-        resolved_smb = (
-            smb_share_root
-            if smb_share_root is not None
-            else (self.spotify_importer_view.get_smb_share_path() if on_main else None)
-        )
-        resolved_audiobook = (
-            bool(audiobook)
-            if audiobook is not None
-            else (self.spotify_importer_view.is_audiobook() if on_main else False)
-        )
-        cached_metadata = self.spotify_importer_view.get_current_metadata()
-
-        self._import_cancel_event.clear()
-        self._import_in_flight = True
-        self._run_on_ui_thread(
-            lambda: self.spotify_importer_view.set_importing_state(True)
-        )
-
-        progress_cb = lambda upd: self._run_on_ui_thread(
-            lambda u=upd: self.spotify_importer_view.update_progress(u)
-        )
-        try:
-            if resolved_source == "local":
-                result = self.importer.run_local_import_pipeline(
-                    local_dir=resolved_local_dir,
-                    tag_id=resolved_tag,
-                    title_override=resolved_title,
-                    artist_override=resolved_artist,
-                    metadata=cached_metadata,
-                    deploy_mode=resolved_mode,
-                    smb_share_root=resolved_smb,
+        def _execute(
+            progress_cb: Callable[[ImportProgressUpdate], None],
+            cancel_event: threading.Event,
+        ) -> AlbumImportResult:
+            if params["source_mode"] == "local":
+                return self.importer.run_local_import_pipeline(
+                    local_dir=params["local_dir"],
+                    tag_id=params["tag_id"],
+                    title_override=params["title_override"],
+                    artist_override=params["artist_override"],
+                    metadata=params["cached_metadata"],
+                    deploy_mode=params["deploy_mode"],
+                    smb_share_root=params["smb_share_root"],
                     on_progress=progress_cb,
                     work_dir=work_dir,
-                    audiobook=resolved_audiobook,
+                    audiobook=params["audiobook"],
+                    excluded_track_numbers=params["excluded_track_numbers"],
                 )
-            else:
-                result = self.importer.run_import_pipeline(
-                    spotify_url=resolved_url,
-                    tag_id=resolved_tag,
-                    title_override=resolved_title,
-                    artist_override=resolved_artist,
-                    metadata=cached_metadata,
-                    deploy_mode=resolved_mode,
-                    smb_share_root=resolved_smb,
-                    on_progress=progress_cb,
-                    cancel_event=self._import_cancel_event,
-                    work_dir=work_dir,
-                    audiobook=resolved_audiobook,
-                )
-        finally:
-            self._import_in_flight = False
-            self._run_on_ui_thread(
-                lambda: self.spotify_importer_view.set_importing_state(False)
+            return self.importer.run_import_pipeline(
+                spotify_url=params["spotify_url"],
+                tag_id=params["tag_id"],
+                title_override=params["title_override"],
+                artist_override=params["artist_override"],
+                metadata=params["cached_metadata"],
+                deploy_mode=params["deploy_mode"],
+                smb_share_root=params["smb_share_root"],
+                on_progress=progress_cb,
+                cancel_event=cancel_event,
+                work_dir=work_dir,
+                audiobook=params["audiobook"],
+                excluded_track_numbers=params["excluded_track_numbers"],
             )
+
+        result = self._run_import_job(_execute)
+        if result is None:
+            return None
 
         if result.success:
             self._set_footer_status(
@@ -803,6 +886,212 @@ class JoniBoxManagerApp(ctk.CTk):
                 tone,
             )
         return result
+
+    def prepare_album_locally_now(
+        self,
+        spotify_url: Optional[str] = None,
+        tag_id: Optional[str] = None,
+        title_override: Optional[str] = None,
+        artist_override: Optional[str] = None,
+        work_dir: Optional[str] = None,
+        source_mode: Optional[str] = None,
+        local_dir: Optional[str] = None,
+        audiobook: Optional[bool] = None,
+        excluded_track_numbers: Optional[set[int]] = None,
+    ) -> Optional[AlbumImportResult]:
+        """Download or stage an album locally into prepared_albums without needing a JoniBox."""
+        if self._import_in_flight:
+            return None
+
+        params = self._resolve_importer_inputs(
+            spotify_url=spotify_url,
+            tag_id=tag_id,
+            title_override=title_override,
+            artist_override=artist_override,
+            source_mode=source_mode,
+            local_dir=local_dir,
+            audiobook=audiobook,
+            excluded_track_numbers=excluded_track_numbers,
+        )
+        self._run_on_ui_thread(self.spotify_importer_view.reset_track_statuses_for_import)
+
+        def _execute(
+            progress_cb: Callable[[ImportProgressUpdate], None],
+            cancel_event: threading.Event,
+        ) -> AlbumImportResult:
+            if params["source_mode"] == "local":
+                return self.importer.prepare_local_folder_locally(
+                    local_dir=params["local_dir"],
+                    tag_id=params["tag_id"],
+                    title_override=params["title_override"],
+                    artist_override=params["artist_override"],
+                    metadata=params["cached_metadata"],
+                    on_progress=progress_cb,
+                    work_dir=work_dir,
+                    audiobook=params["audiobook"],
+                    excluded_track_numbers=params["excluded_track_numbers"],
+                )
+            return self.importer.prepare_album_locally(
+                spotify_url=params["spotify_url"],
+                tag_id=params["tag_id"],
+                title_override=params["title_override"],
+                artist_override=params["artist_override"],
+                metadata=params["cached_metadata"],
+                on_progress=progress_cb,
+                cancel_event=cancel_event,
+                work_dir=work_dir,
+                audiobook=params["audiobook"],
+                excluded_track_numbers=params["excluded_track_numbers"],
+            )
+
+        result = self._run_import_job(_execute)
+        if result is None:
+            return None
+
+        if result.success:
+            self.refresh_prepared_albums_now()
+            self._set_footer_status(
+                f"Album „{result.titel}“ ({result.track_count} Titel) lokal vorbereitet.",
+                "success",
+            )
+        else:
+            tone = "warning" if self._import_cancel_event.is_set() else "danger"
+            self._set_footer_status(
+                result.error_message or "Lokale Vorbereitung fehlgeschlagen.",
+                tone,
+            )
+        return result
+
+    def deploy_prepared_album_now(
+        self,
+        folder_name: str,
+        tag_id: Optional[str] = None,
+        deploy_mode: Optional[str] = None,
+        smb_share_root: Optional[str] = None,
+        remove_after_deploy: bool = False,
+    ) -> Optional[AlbumImportResult]:
+        """Deploy an already staged local album package to the connected JoniBox."""
+        if self._import_in_flight:
+            return None
+        on_main = threading.current_thread() is threading.main_thread()
+        if on_main:
+            self._sync_transport_params_from_ui()
+
+        resolved_tag = (
+            tag_id.strip()
+            if tag_id is not None
+            else (self.spotify_importer_view.get_tag_id() if on_main else "")
+        )
+        resolved_mode = (
+            deploy_mode
+            if deploy_mode is not None
+            else (self.spotify_importer_view.get_transfer_mode() if on_main else "auto")
+        )
+        resolved_smb = (
+            smb_share_root
+            if smb_share_root is not None
+            else (self.spotify_importer_view.get_smb_share_path() if on_main else None)
+        )
+
+        result = self._run_import_job(
+            lambda progress_cb, _cancel: self.importer.deploy_prepared_album(
+                folder_name_or_path=folder_name,
+                tag_id=resolved_tag or None,
+                deploy_mode=resolved_mode,
+                smb_share_root=resolved_smb,
+                on_progress=progress_cb,
+                remove_after_deploy=remove_after_deploy,
+            )
+        )
+        if result is None:
+            return None
+
+        if result.success:
+            self.refresh_prepared_albums_now()
+            self._set_footer_status(
+                f"Vorbereitetes Album „{result.titel}“ ({result.track_count} Titel) auf JoniBox übertragen.",
+                "success",
+            )
+            self.refresh_status_now()
+            self.refresh_library_now()
+            self.refresh_statistics_now()
+        else:
+            self._set_footer_status(
+                result.error_message or "Übertragung des vorbereiteten Albums fehlgeschlagen.",
+                "danger",
+            )
+        return result
+
+    def load_prepared_album_into_preview_now(
+        self, folder_path: str
+    ) -> Optional[SpotifyAlbumMetadata]:
+        """Load a staged album folder into the preview and tag assignment inputs."""
+        self._run_on_ui_thread(
+            lambda: self.spotify_importer_view.set_loading_metadata(True)
+        )
+        self._run_on_ui_thread(
+            lambda: self.spotify_importer_view.set_status_message(
+                "Lade vorbereitetes Album in die Vorschau …",
+                tone="info",
+            )
+        )
+        try:
+            metadata = self.importer.fetch_local_metadata(
+                folder_path, include_cover_bytes=True
+            )
+        except (SpotifyImportError, Exception) as exc:
+            err_msg = str(exc)
+            self._run_on_ui_thread(
+                lambda: self.spotify_importer_view.set_status_message(
+                    err_msg, tone="danger"
+                )
+            )
+            self._set_footer_status(
+                f"Vorbereitetes Album konnte nicht geladen werden: {err_msg}",
+                "danger",
+            )
+            return None
+        finally:
+            self._run_on_ui_thread(
+                lambda: self.spotify_importer_view.set_loading_metadata(False)
+            )
+
+        def _apply_preview() -> None:
+            self.spotify_importer_view.set_source_mode("local")
+            self.spotify_importer_view.set_local_directory(folder_path)
+            self.spotify_importer_view.set_tag_id(metadata.tag_id)
+            self.spotify_importer_view.set_audiobook(metadata.audiobook)
+            self.spotify_importer_view.display_metadata(metadata)
+            self.spotify_importer_view.set_status_message(
+                f"✓ Vorbereitetes Album „{metadata.title or metadata.spotify_id}“ geladen.",
+                tone="success",
+            )
+
+        self._run_on_ui_thread(_apply_preview)
+        self._set_footer_status(
+            f"Vorbereitetes Album geladen: {metadata.title or metadata.spotify_id}.",
+            "success",
+        )
+        return metadata
+
+    def delete_prepared_album_now(self, folder_name: str) -> bool:
+        """Delete a locally prepared album from staging and refresh the list."""
+        clean_name = str(folder_name or "").strip()
+        if not clean_name:
+            return False
+        deleted = self.importer.delete_prepared_album(clean_name)
+        if deleted:
+            self.refresh_prepared_albums_now()
+            self._set_footer_status(
+                f"Vorbereitetes Album „{clean_name}“ lokal gelöscht.",
+                "success",
+            )
+        else:
+            self._set_footer_status(
+                f"Vorbereitetes Album „{clean_name}“ konnte nicht gelöscht werden.",
+                "danger",
+            )
+        return deleted
 
     def cancel_spotify_import_now(self) -> None:
         """Signal cancellation to an active spotdl download."""
@@ -892,40 +1181,99 @@ class JoniBoxManagerApp(ctk.CTk):
         self._set_footer_status("Frage zuletzt erkannte Kachel von JoniBox ab …", "muted")
         self._run_async(self.adopt_last_unknown_tag_now)
 
+    def _collect_importer_ui_params(self) -> dict[str, Any]:
+        """Collect current source, metadata override, tag, and transfer fields from UI."""
+        title_override, artist_override = self.spotify_importer_view.get_album_overrides()
+        return {
+            "source_mode": self.spotify_importer_view.get_source_mode(),
+            "spotify_url": self.spotify_importer_view.get_spotify_url(),
+            "local_dir": self.spotify_importer_view.get_local_directory(),
+            "tag_id": self.spotify_importer_view.get_tag_id(),
+            "title_override": title_override,
+            "artist_override": artist_override,
+            "deploy_mode": self.spotify_importer_view.get_transfer_mode(),
+            "smb_share_root": self.spotify_importer_view.get_smb_share_path(),
+            "audiobook": self.spotify_importer_view.is_audiobook(),
+            "excluded_track_numbers": self.spotify_importer_view.get_excluded_track_numbers(),
+        }
+
     def _on_deploy_album_clicked(self) -> None:
         if self._import_in_flight:
             return
         self._sync_transport_params_from_ui()
-        source_mode = self.spotify_importer_view.get_source_mode()
-        url = self.spotify_importer_view.get_spotify_url()
-        local_dir = self.spotify_importer_view.get_local_directory()
-        tag_id = self.spotify_importer_view.get_tag_id()
-        title_override, artist_override = self.spotify_importer_view.get_album_overrides()
-        deploy_mode = self.spotify_importer_view.get_transfer_mode()
-        smb_path = self.spotify_importer_view.get_smb_share_path()
-        audiobook = self.spotify_importer_view.is_audiobook()
+        params = self._collect_importer_ui_params()
         self._set_footer_status(
             "Bereite lokales Album vor und übertrage …"
-            if source_mode == "local"
+            if params["source_mode"] == "local"
             else "Starte Spotify-Download und Übertragung …",
             "muted",
         )
+        self._run_async(lambda: self.deploy_spotify_album_now(**params))
+
+    def _on_prepare_album_clicked(self) -> None:
+        if self._import_in_flight:
+            return
+        params = self._collect_importer_ui_params()
+        self._set_footer_status(
+            "Bereite lokales Album auf diesem PC vor …"
+            if params["source_mode"] == "local"
+            else "Lade Album herunter und bereite es lokal vor …",
+            "muted",
+        )
         self._run_async(
-            lambda: self.deploy_spotify_album_now(
-                spotify_url=url,
-                tag_id=tag_id,
-                title_override=title_override,
-                artist_override=artist_override,
-                deploy_mode=deploy_mode,
-                smb_share_root=smb_path,
-                source_mode=source_mode,
-                local_dir=local_dir,
-                audiobook=audiobook,
+            lambda: self.prepare_album_locally_now(
+                spotify_url=params["spotify_url"],
+                tag_id=params["tag_id"],
+                title_override=params["title_override"],
+                artist_override=params["artist_override"],
+                source_mode=params["source_mode"],
+                local_dir=params["local_dir"],
+                audiobook=params["audiobook"],
+                excluded_track_numbers=params["excluded_track_numbers"],
             )
         )
 
     def _on_cancel_import_clicked(self) -> None:
         self.cancel_spotify_import_now()
+
+    def _on_refresh_prepared_clicked(self) -> None:
+        self._set_footer_status("Aktualisiere lokal vorbereitete Alben …", "muted")
+        self._run_async(self.refresh_prepared_albums_now)
+
+    def _on_deploy_prepared_album_clicked(self, folder_name: str) -> None:
+        if self._import_in_flight:
+            return
+        self._sync_transport_params_from_ui()
+        tag_id = self.spotify_importer_view.get_tag_id()
+        deploy_mode = self.spotify_importer_view.get_transfer_mode()
+        smb_path = self.spotify_importer_view.get_smb_share_path()
+        self._set_footer_status(
+            f"Übertrage vorbereitetes Album „{folder_name}“ auf JoniBox …",
+            "muted",
+        )
+        self._run_async(
+            lambda: self.deploy_prepared_album_now(
+                folder_name=folder_name,
+                tag_id=tag_id,
+                deploy_mode=deploy_mode,
+                smb_share_root=smb_path,
+            )
+        )
+
+    def _on_load_prepared_album_clicked(self, folder_path: str) -> None:
+        self._set_footer_status("Lade vorbereitetes Album in die Vorschau …", "muted")
+        self._run_async(lambda: self.load_prepared_album_into_preview_now(folder_path))
+
+    def _on_delete_prepared_album_clicked(self, folder_name: str) -> None:
+        if self.confirm_actions:
+            confirmed = messagebox.askyesno(
+                "Vorbereitetes Album löschen",
+                f"Möchtest du das lokal vorbereitete Album „{folder_name}“ wirklich löschen?",
+                parent=self,
+            )
+            if not confirmed:
+                return
+        self._run_async(lambda: self.delete_prepared_album_now(folder_name))
 
     def _on_refresh_library_clicked(self) -> None:
         self._sync_transport_params_from_ui()
