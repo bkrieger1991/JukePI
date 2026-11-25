@@ -69,7 +69,7 @@ $configLocalPath = Join-Path $RepoRoot "config.json"
 try {
     Write-Host "==> Step 2/4: Packaging runtime files into $archivePath..." -ForegroundColor Cyan
     $includeItems = New-Object System.Collections.Generic.List[string]
-    foreach ($candidate in @("jonibox", "assets", "INSTALL.md", "jonibox-install.sh", "music/idle_mascot_day.jpg", "music/idle_mascot_evening.jpg", "music/bedtime_mascot.jpg")) {
+    foreach ($candidate in @("jonibox", "assets", "Alarms", "scripts", "INSTALL.md", "jonibox-install.sh", "music/idle_mascot_day.jpg", "music/idle_mascot_evening.jpg", "music/bedtime_mascot.jpg")) {
         $fullCandidate = Join-Path $RepoRoot $candidate
         if (Test-Path $fullCandidate) {
             $includeItems.Add($candidate)
@@ -137,11 +137,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
-mkdir -p "$REMOTE_DIR" "$REMOTE_DIR/music" "$REMOTE_DIR/assets"
+mkdir -p "$REMOTE_DIR" "$REMOTE_DIR/music" "$REMOTE_DIR/assets" "$REMOTE_DIR/Alarms" "$REMOTE_DIR/scripts"
 rm -rf "$REMOTE_DIR/jonibox"
 tar -xzf "$ARCHIVE" -C "$REMOTE_DIR"
 chmod +x "$REMOTE_DIR/jonibox/main.py"
 chmod +x "$REMOTE_DIR/jonibox-install.sh" 2>/dev/null || true
+chmod +x "$REMOTE_DIR/scripts/setup_https.sh" 2>/dev/null || true
 
 if [ -f "$TMP_CFG" ]; then
   if [ "$OVERWRITE_CFG" = "1" ] || [ ! -f "$REMOTE_DIR/config.json" ]; then

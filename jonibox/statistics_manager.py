@@ -625,7 +625,7 @@ class StatisticsManager:
                 session is not None
                 and not session.outcome_finalized
                 and self._current_album is not None
-                and self._current_album.tag_id == album.tag_id
+                and os.path.normpath(self._current_album.path) == os.path.normpath(album.path)
                 and self._current_stats is not None
             ):
                 if album.is_radio:
@@ -699,8 +699,37 @@ class StatisticsManager:
         with self._lock:
             if (
                 self._current_album is not None
-                and self._current_album.tag_id == album.tag_id
+                and os.path.normpath(self._current_album.path) == os.path.normpath(album.path)
                 and self._current_stats is not None
             ):
                 return copy.deepcopy(self._current_stats)
             return self.load_album_statistics(album)
+
+    def reset_album_statistics(self, album: Album) -> bool:
+        """Reset statistics.json and active in-memory counters for a single album."""
+        with self._lock:
+            if (
+                self._current_album is not None
+                and os.path.normpath(self._current_album.path) == os.path.normpath(album.path)
+            ):
+                self._current_album = album
+                self._current_stats = AlbumStatistics.from_dict({}, album=album)
+                self._album_session_qualified = False
+                if self._active_track_session is not None:
+                    self._active_track_session.active_listen_seconds = 0.0
+                    self._active_track_session.persisted_listen_seconds = 0.0
+                    self._active_track_session.qualified = False
+                    self._active_track_session.reached_90_percent = False
+                    self._active_track_session.completion_recorded = False
+                    self._active_track_session.outcome_finalized = False
+                    if self._active_track_session.last_play_timestamp is not None:
+                        self._active_track_session.last_play_timestamp = time.time()
+
+            stats_path = os.path.join(album.path, STATISTICS_FILENAME)
+            if os.path.isfile(stats_path):
+                try:
+                    os.remove(stats_path)
+                except OSError as exc:
+                    logger.warning("Failed to remove statistics file %s: %s", stats_path, exc)
+                    return False
+            return True

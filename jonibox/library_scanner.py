@@ -11,6 +11,8 @@ import threading
 from typing import Any, Optional
 from urllib.parse import urlparse
 
+from jonibox.nfc_utils import normalize_tag_id
+
 logger = logging.getLogger(__name__)
 
 _LEADING_TRACK_PREFIX_RE = re.compile(r"^\d+\s*[-._ ]\s*(.+)$")
@@ -247,6 +249,11 @@ class Album:
         """Return True when the tile contains more than one selectable track or station."""
         return self.item_count > 1
 
+    @property
+    def assigned(self) -> bool:
+        """Return True when an NFC tag ID is assigned to this album or radio tile."""
+        return bool(self.tag_id.strip())
+
     def __getitem__(self, key: str) -> Any:
         """Allow dictionary-style field access for backward compatibility."""
         if hasattr(self, key):
@@ -272,27 +279,35 @@ class LibraryScanner:
         self.music_dir: str = music_dir
         self._lock = threading.RLock()
         self._library: dict[str, Album] = {}
+        self._albums_by_folder: dict[str, Album] = {}
 
     def scan(self) -> dict[str, Album]:
-        """Walk the music directory and index all valid albums by NFC tag ID."""
-        discovered: dict[str, Album] = {}
+        """Walk the music directory and index assigned albums by tag ID and all albums by folder."""
+        discovered_by_tag: dict[str, Album] = {}
+        discovered_by_folder: dict[str, Album] = {}
         if not os.path.isdir(self.music_dir):
             logger.warning("Music directory does not exist: %s", self.music_dir)
             with self._lock:
-                self._library = discovered
-            return dict(discovered)
+                self._library = discovered_by_tag
+                self._albums_by_folder = discovered_by_folder
+            return dict(discovered_by_tag)
 
-        for root, _dirs, files in os.walk(self.music_dir):
+        for root, dirs, files in os.walk(self.music_dir):
+            dirs.sort()
             if "album.json" not in files:
                 continue
 
             album = self._load_album_dir(root)
             if album is not None:
-                discovered[album.tag_id] = album
+                rel_key = os.path.relpath(root, self.music_dir).replace("\\", "/")
+                discovered_by_folder[rel_key] = album
+                if album.tag_id:
+                    discovered_by_tag[album.tag_id] = album
 
         with self._lock:
-            self._library = discovered
-        return dict(discovered)
+            self._library = discovered_by_tag
+            self._albums_by_folder = discovered_by_folder
+        return dict(discovered_by_tag)
 
     def _load_album_dir(self, album_dir: str) -> Optional[Album]:
         """Parse album.json and discover audio tracks and cover art in one folder."""
@@ -309,10 +324,7 @@ class LibraryScanner:
             return None
 
         raw_tag = data.get("tag_id")
-        tag_id = str(raw_tag).strip() if raw_tag is not None else ""
-        if not tag_id:
-            logger.warning("Skipping album without tag_id in %s", manifest_path)
-            return None
+        tag_id = normalize_tag_id(str(raw_tag)) if raw_tag is not None else ""
 
         folder_name = os.path.basename(album_dir)
         titel = str(data.get("titel") or folder_name).strip() or folder_name
@@ -420,18 +432,48 @@ class LibraryScanner:
         return None
 
     def get_album(self, tag_id: str) -> Optional[Album]:
-        """Look up a previously indexed album by its NFC tag ID."""
+        """Look up a previously indexed album by its non-empty NFC tag ID."""
+        clean_tag = str(tag_id or "").strip()
+        if not clean_tag:
+            return None
         with self._lock:
-            return self._library.get(tag_id)
+            return self._library.get(clean_tag)
 
     def get_all_albums(self) -> dict[str, Album]:
-        """Return a shallow copy of the indexed album library."""
+        """Return a shallow copy of the tag-indexed album library (assigned tags only)."""
         with self._lock:
             return dict(self._library)
+
+    def get_albums_by_folder(self) -> dict[str, Album]:
+        """Return a shallow copy of all valid albums (assigned and unassigned) keyed by folder."""
+        with self._lock:
+            return dict(self._albums_by_folder)
+
+    def get_library_entries(self) -> list[Album]:
+        """Return all valid indexed albums and radio tiles including unassigned uploads."""
+        with self._lock:
+            return list(self._albums_by_folder.values())
+
+    def find_album(self, album_id: str) -> Optional[Album]:
+        """Find an album (assigned or unassigned) by tag_id, relative folder, or folder basename."""
+        clean_id = str(album_id or "").strip()
+        if not clean_id:
+            return None
+        with self._lock:
+            if clean_id in self._library:
+                return self._library[clean_id]
+            if clean_id in self._albums_by_folder:
+                return self._albums_by_folder[clean_id]
+            for album in self._albums_by_folder.values():
+                if os.path.basename(os.path.normpath(album.path)) == clean_id:
+                    return album
+            return None
 
     def save_audiobook_progress(self, tag_id: str, track_index: int, time_pos: float) -> bool:
         """Persist track index and second offset into an audiobook's album.json."""
         clean_tag = str(tag_id).strip()
+        if not clean_tag:
+            return False
         with self._lock:
             album = self._library.get(clean_tag)
             if album is None or not album.audiobook:
@@ -445,6 +487,10 @@ class LibraryScanner:
 
             album.saved_track_index = clamped_track
             album.saved_time_pos = clamped_pos
+            for folder_album in self._albums_by_folder.values():
+                if os.path.normpath(folder_album.path) == os.path.normpath(album.path):
+                    folder_album.saved_track_index = clamped_track
+                    folder_album.saved_time_pos = clamped_pos
 
             manifest_path = os.path.join(album.path, "album.json")
             manifest: dict[str, Any] = {}

@@ -1,5 +1,6 @@
 """Central deterministic playback and display state machine for JoniBox."""
 
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 import logging
@@ -9,8 +10,15 @@ import threading
 import time
 from typing import Any, Optional
 
+from jonibox.alarm_manager import AlarmEntry, AlarmManager
+from jonibox.announcement_manager import AnnouncementManager
 from jonibox.audio_engine import AudioEngine
-from jonibox.config_manager import ConfigManager, DisplayConfig, UsageLimitsConfig
+from jonibox.config_manager import (
+    ConfigManager,
+    DisplayConfig,
+    UsageLimitsConfig,
+    resolve_alarms_dir,
+)
 from jonibox.display_manager import DisplayManager
 from jonibox.library_scanner import Album, LibraryScanner, RadioStation
 from jonibox.statistics_manager import StatisticsManager
@@ -29,6 +37,43 @@ class ScreenMode(Enum):
     UNKNOWN_TAG = "unknown_tag"
     BEDTIME = "bedtime"
     ERROR = "error"
+
+
+@dataclass
+class _ActiveAnnouncement:
+    """Transient state for an active parent announcement and interrupted playback snapshot."""
+
+    text: str
+    icon: str
+    phase: str
+    resume_playback: bool
+    started_at: float
+    audio_finished_at: float
+    hold_seconds: float
+    cleanup_paths: list[str] = field(default_factory=list)
+    previous_virtual_volume: float = 35.0
+    was_playing: bool = False
+    was_radio: bool = False
+    saved_tag_id: Optional[str] = None
+    saved_track_index: int = 0
+    saved_time_pos: float = 0.0
+    saved_radio_station_index: int = 0
+
+
+@dataclass
+class _ActiveAlarm:
+    """Transient state for a ringing or snoozed JoniBox alarm."""
+
+    alarm: AlarmEntry
+    state: str
+    started_at: float
+    ring_started_at: float
+    snooze_count: int = 0
+    snooze_until: Optional[float] = None
+    previous_virtual_volume: float = 35.0
+    is_test: bool = False
+    using_chime_fallback: bool = False
+    last_fade_volume: float = 5.0
 
 
 def _time_str_to_minutes(time_str: str, default_minutes: int) -> int:
@@ -87,12 +132,23 @@ class StateMachine:
         audio_engine: AudioEngine,
         display_manager: Optional[DisplayManager] = None,
         statistics_manager: Optional[StatisticsManager] = None,
+        alarm_manager: Optional[AlarmManager] = None,
+        announcement_manager: Optional[AnnouncementManager] = None,
     ) -> None:
         self.config_manager: ConfigManager = config_manager
         self.library_scanner: LibraryScanner = library_scanner
         self.audio_engine: AudioEngine = audio_engine
         self.display_manager: DisplayManager = display_manager or DisplayManager(config_manager)
         self.statistics_manager: StatisticsManager = statistics_manager or StatisticsManager()
+        if alarm_manager is not None:
+            self.alarm_manager: AlarmManager = alarm_manager
+        else:
+            cfg_dir = os.path.dirname(os.path.abspath(config_manager.config_path))
+            self.alarm_manager = AlarmManager(
+                alarms_file=os.path.join(cfg_dir, "alarms.json"),
+                alarms_dir=resolve_alarms_dir(),
+            )
+        self.announcement_manager: AnnouncementManager = announcement_manager or AnnouncementManager()
         self._lock = threading.RLock()
 
         config = self.config_manager.get_config()
@@ -131,8 +187,23 @@ class StateMachine:
         self._radio_connect_started_at: float = 0.0
         self._radio_last_live_tick: float = 0.0
 
+        self._announcement: Optional[_ActiveAnnouncement] = None
+        self._announcement_last_poll: float = 0.0
+
+        self._active_alarm: Optional[_ActiveAlarm] = None
+        self._pending_alarm: Optional[AlarmEntry] = None
+        self._last_alarm_check_second: int = -1
+
         self.audio_engine.max_hardware_limit = self._applied_hardware_limit
         self.audio_engine.virtual_volume = self.volume_val
+        if hasattr(self.audio_engine, "normalization_config"):
+            self.audio_engine.normalization_config = config.audio_normalization
+        if hasattr(self.audio_engine, "_applied_replaygain_props") and hasattr(
+            self.audio_engine, "build_mpv_replaygain_properties"
+        ):
+            self.audio_engine._applied_replaygain_props = (
+                self.audio_engine.build_mpv_replaygain_properties(config.audio_normalization)
+            )
 
     def _reset_radio_state(self) -> None:
         """Reset all transient live web radio playback and reconnect state."""
@@ -357,7 +428,439 @@ class StateMachine:
 
     def _controls_locked(self, now: Optional[float] = None) -> bool:
         """Return True when touch playback controls must ignore input."""
+        if self._announcement is not None or self._active_alarm is not None:
+            return True
         return not self.tag_present or self.current_album is None or self.is_bedtime(now)
+
+    def is_announcement_active(self) -> bool:
+        """Return True while a parent announcement overlay or audio is active."""
+        with self._lock:
+            return self._announcement is not None
+
+    def get_announcement_status(self) -> dict[str, Any]:
+        """Return a JSON-serializable summary of the active announcement state."""
+        with self._lock:
+            if self._announcement is None:
+                return {
+                    "active": False,
+                    "text": "",
+                    "icon": "",
+                    "phase": None,
+                }
+            return {
+                "active": True,
+                "text": self._announcement.text,
+                "icon": self._announcement.icon,
+                "phase": self._announcement.phase,
+            }
+
+    @staticmethod
+    def _cleanup_announcement_files(paths: list[str]) -> None:
+        """Remove temporary TTS or uploaded voice files created for an announcement."""
+        for path in paths:
+            if not path:
+                continue
+            try:
+                if os.path.basename(path) == "chime.wav":
+                    continue
+                if os.path.isfile(path):
+                    os.remove(path)
+            except OSError as exc:
+                logger.debug("Could not delete announcement temp file %s: %s", path, exc)
+
+    def _finish_announcement(self, current_time: float, stop_audio: bool = True) -> None:
+        """Tear down active announcement, restore volume, and resume interrupted playback."""
+        ann = self._announcement
+        if ann is None:
+            return
+        self._announcement = None
+        self._announcement_last_poll = 0.0
+
+        if stop_audio:
+            self.audio_engine.stop()
+
+        cfg = self.config_manager.get_config()
+        max_limit = cfg.volume.max_hardware_limit
+        self._applied_hardware_limit = max_limit
+        self.volume_val = ann.previous_virtual_volume
+        self.audio_engine.set_virtual_volume(self.volume_val, max_limit)
+
+        self._cleanup_announcement_files(ann.cleanup_paths)
+
+        if self._pending_alarm is not None:
+            pending = self._pending_alarm
+            self._pending_alarm = None
+            self._start_alarm(
+                pending,
+                current_time,
+                is_test=False,
+                override_previous_volume=ann.previous_virtual_volume,
+            )
+            return
+
+        should_resume = (
+            ann.was_playing
+            and ann.resume_playback
+            and self.tag_present
+            and not self.is_bedtime(current_time)
+            and self.current_album is not None
+            and self.current_tag == ann.saved_tag_id
+        )
+        if not should_resume or self.current_album is None:
+            return
+
+        if ann.was_radio and self.current_album.is_radio:
+            if not cfg.radio.enabled:
+                self.radio_state = "error"
+                self.error_message = "Webradio ist gerade ausgeschaltet."
+                return
+            self._start_radio_station(
+                ann.saved_radio_station_index,
+                current_time,
+                reset_retries=True,
+            )
+            self.statistics_manager.on_playback_resumed(
+                self.current_album,
+                ann.saved_radio_station_index,
+                0.0,
+                now=current_time,
+            )
+            return
+
+        if not self.current_album.is_radio and self.current_album.files:
+            target_idx = max(0, min(len(self.current_album.files) - 1, int(ann.saved_track_index)))
+            target_pos = max(0.0, float(ann.saved_time_pos))
+            self.saved_track_index = target_idx
+            self.saved_time_pos = target_pos
+            self.time_pos = target_pos
+            self.last_poll_time = 0.0
+            self.audio_engine.load_album_files(
+                self.current_album.files,
+                start_index=target_idx,
+                start_time_pos=target_pos,
+            )
+            self.is_playing = True
+            if self.current_album.audiobook:
+                self._last_audiobook_save_time = current_time
+            self.statistics_manager.on_playback_resumed(
+                self.current_album,
+                target_idx,
+                target_pos,
+                now=current_time,
+            )
+
+    def trigger_announcement(
+        self,
+        text: str,
+        icon: str = "📢",
+        audio_files: Optional[list[str]] = None,
+        resume_playback: bool = True,
+        cleanup_paths: Optional[list[str]] = None,
+        now: Optional[float] = None,
+    ) -> dict[str, Any]:
+        """Interrupt active playback, display a fullscreen announcement, and queue audio."""
+        current_time = time.time() if now is None else float(now)
+        with self._lock:
+            cfg = self.config_manager.get_config()
+            if not cfg.announcement.enabled:
+                raise PermissionError("Durchsagen sind in den Einstellungen deaktiviert.")
+
+            clean_text = str(text or "").strip()[:200]
+            if not clean_text:
+                raise ValueError("Durchsage-Text darf nicht leer sein.")
+            clean_icon = str(icon or "").strip() or "📢"
+
+            if self._announcement is not None:
+                prev = self._announcement
+                previous_virtual_volume = prev.previous_virtual_volume
+                was_playing = prev.was_playing
+                was_radio = prev.was_radio
+                saved_tag_id = prev.saved_tag_id
+                saved_track_index = prev.saved_track_index
+                saved_time_pos = prev.saved_time_pos
+                saved_radio_station_index = prev.saved_radio_station_index
+                self.audio_engine.stop()
+                self._cleanup_announcement_files(prev.cleanup_paths)
+            else:
+                previous_virtual_volume = self.volume_val
+                was_playing = self.is_playing
+                was_radio = bool(self.current_album is not None and self.current_album.is_radio)
+                saved_tag_id = self.current_tag
+                saved_radio_station_index = self.radio_station_index
+                if self.current_album is not None and self.is_playing:
+                    self._pause_and_save_position(now=current_time)
+                saved_track_index = self.saved_track_index
+                saved_time_pos = self.saved_time_pos
+
+            self.display_manager.notify_activity(now=current_time)
+
+            boosted_virtual_vol = max(previous_virtual_volume, float(cfg.announcement.min_volume))
+            max_limit = cfg.volume.max_hardware_limit
+            self._applied_hardware_limit = max_limit
+            self.audio_engine.set_virtual_volume(boosted_virtual_vol, max_limit)
+
+            clean_files = [
+                path.strip()
+                for path in (audio_files or [])
+                if isinstance(path, str) and path.strip()
+            ]
+            if clean_files:
+                self.audio_engine.load_album_files(clean_files, start_index=0, start_time_pos=0.0)
+                phase = "playing"
+                audio_finished_at = 0.0
+            else:
+                phase = "holding"
+                audio_finished_at = current_time
+
+            self._announcement_last_poll = 0.0
+            self._announcement = _ActiveAnnouncement(
+                text=clean_text,
+                icon=clean_icon,
+                phase=phase,
+                resume_playback=bool(resume_playback),
+                started_at=current_time,
+                audio_finished_at=audio_finished_at,
+                hold_seconds=float(cfg.announcement.display_hold_seconds),
+                cleanup_paths=list(cleanup_paths or []),
+                previous_virtual_volume=previous_virtual_volume,
+                was_playing=was_playing,
+                was_radio=was_radio,
+                saved_tag_id=saved_tag_id,
+                saved_track_index=saved_track_index,
+                saved_time_pos=saved_time_pos,
+                saved_radio_station_index=saved_radio_station_index,
+            )
+            logger.info("Triggered parent announcement (%s): %s", phase, clean_text)
+            return self.get_announcement_status()
+
+    def dismiss_announcement(self, now: Optional[float] = None) -> bool:
+        """Dismiss the active announcement immediately and restore interrupted playback."""
+        current_time = time.time() if now is None else float(now)
+        with self._lock:
+            if self._announcement is None:
+                return False
+            self.display_manager.notify_activity(now=current_time)
+            self._finish_announcement(current_time, stop_audio=True)
+            logger.info("Dismissed active parent announcement.")
+            return True
+
+    def is_alarm_active(self) -> bool:
+        """Return True while an alarm is actively ringing or snoozed."""
+        with self._lock:
+            return self._active_alarm is not None
+
+    def get_alarm_status(self, now: Optional[float] = None) -> dict[str, Any]:
+        """Return a JSON-serializable summary of active alarm and next schedule telemetry."""
+        current_time = time.time() if now is None else float(now)
+        now_dt = datetime.fromtimestamp(current_time)
+        with self._lock:
+            next_alarm = self.alarm_manager.get_next_alarm_info(now_dt)
+            active = self._active_alarm
+            if active is None:
+                return {
+                    "state": "idle",
+                    "active_alarm_id": None,
+                    "label": "",
+                    "time": "",
+                    "sound": "",
+                    "snooze_count": 0,
+                    "max_snooze_count": 0,
+                    "snooze_minutes": 0,
+                    "snooze_until": None,
+                    "using_chime_fallback": False,
+                    "next_alarm": next_alarm,
+                }
+            snooze_until_iso = (
+                datetime.fromtimestamp(active.snooze_until).strftime("%H:%M")
+                if active.snooze_until is not None
+                else None
+            )
+            return {
+                "state": active.state,
+                "active_alarm_id": active.alarm.id,
+                "label": active.alarm.label,
+                "time": active.alarm.time,
+                "sound": active.alarm.sound,
+                "snooze_count": active.snooze_count,
+                "max_snooze_count": active.alarm.max_snooze_count,
+                "snooze_minutes": active.alarm.snooze_minutes,
+                "snooze_until": snooze_until_iso,
+                "using_chime_fallback": active.using_chime_fallback,
+                "next_alarm": next_alarm,
+            }
+
+    def _resolve_alarm_audio_and_ring(self, active: _ActiveAlarm, now: float) -> None:
+        """Resolve local MP3 or built-in chime fallback and start looped alarm audio."""
+        cfg = self.config_manager.get_config()
+        max_limit = cfg.volume.max_hardware_limit
+        self._applied_hardware_limit = max_limit
+
+        sound_path = self.alarm_manager.resolve_sound_path(active.alarm.sound)
+        if sound_path is not None:
+            active.using_chime_fallback = False
+        else:
+            sound_path = self.announcement_manager.ensure_chime_file()
+            active.using_chime_fallback = True
+            logger.info("No MP3 ringtone found for alarm '%s'; using chime fallback.", active.alarm.id)
+
+        target_vol = float(active.alarm.target_volume)
+        initial_vol = target_vol if active.alarm.fade_in_seconds <= 0 else min(5.0, target_vol)
+        active.last_fade_volume = initial_vol
+        active.ring_started_at = now
+        self.audio_engine.set_virtual_volume(initial_vol, max_limit)
+        self.audio_engine.load_alarm_file(sound_path, loop=True)
+
+    def _start_alarm(
+        self,
+        alarm: AlarmEntry,
+        now: float,
+        is_test: bool = False,
+        override_previous_volume: Optional[float] = None,
+    ) -> None:
+        """Interrupt playback, wake display, and begin ringing an alarm."""
+        if self._active_alarm is not None:
+            prev_vol = self._active_alarm.previous_virtual_volume
+            self.audio_engine.clear_loop()
+            self.audio_engine.stop()
+        else:
+            prev_vol = (
+                float(override_previous_volume)
+                if override_previous_volume is not None
+                else self.volume_val
+            )
+            if self.current_album is not None and self.is_playing:
+                self._pause_and_save_position(now=now)
+                self.statistics_manager.end_album_session(
+                    now=now,
+                    time_pos=self.saved_time_pos,
+                    duration=self.duration,
+                )
+
+        self.display_manager.notify_activity(now=now)
+        active = _ActiveAlarm(
+            alarm=alarm,
+            state="ringing",
+            started_at=now,
+            ring_started_at=now,
+            snooze_count=0,
+            snooze_until=None,
+            previous_virtual_volume=prev_vol,
+            is_test=is_test,
+        )
+        self._active_alarm = active
+        self._resolve_alarm_audio_and_ring(active, now)
+        logger.info("Started alarm '%s' (%s, test=%s).", alarm.id, alarm.label, is_test)
+
+    def trigger_alarm_test(self, alarm_id: str, now: Optional[float] = None) -> dict[str, Any]:
+        """Trigger an immediate test ring for a configured alarm."""
+        current_time = time.time() if now is None else float(now)
+        with self._lock:
+            alarm = self.alarm_manager.get_alarm(alarm_id)
+            if alarm is None:
+                raise KeyError(f"Wecker '{alarm_id}' nicht gefunden.")
+            if self._announcement is not None:
+                self._cleanup_announcement_files(self._announcement.cleanup_paths)
+                prev_vol = self._announcement.previous_virtual_volume
+                self._announcement = None
+                self.audio_engine.stop()
+                self._start_alarm(
+                    alarm,
+                    current_time,
+                    is_test=True,
+                    override_previous_volume=prev_vol,
+                )
+            else:
+                self._start_alarm(alarm, current_time, is_test=True)
+            return self.get_alarm_status(current_time)
+
+    def snooze_alarm(self, now: Optional[float] = None) -> bool:
+        """Silence a ringing alarm temporarily and schedule re-ring after snooze_minutes."""
+        current_time = time.time() if now is None else float(now)
+        with self._lock:
+            active = self._active_alarm
+            if active is None or active.state != "ringing":
+                return False
+            if active.snooze_count >= active.alarm.max_snooze_count:
+                return False
+
+            self.display_manager.notify_activity(now=current_time)
+            self.audio_engine.clear_loop()
+            self.audio_engine.stop()
+            cfg = self.config_manager.get_config()
+            self._applied_hardware_limit = cfg.volume.max_hardware_limit
+            self.audio_engine.set_virtual_volume(
+                active.previous_virtual_volume,
+                self._applied_hardware_limit,
+            )
+            active.state = "snoozed"
+            active.snooze_count += 1
+            active.snooze_until = current_time + float(active.alarm.snooze_minutes) * 60.0
+            logger.info(
+                "Snoozed alarm '%s' (%d/%d) for %d min.",
+                active.alarm.id,
+                active.snooze_count,
+                active.alarm.max_snooze_count,
+                active.alarm.snooze_minutes,
+            )
+            return True
+
+    def dismiss_alarm(self, now: Optional[float] = None) -> bool:
+        """Stop an active or snoozed alarm and restore the child's virtual volume."""
+        current_time = time.time() if now is None else float(now)
+        with self._lock:
+            active = self._active_alarm
+            if active is None:
+                return False
+            self._active_alarm = None
+            self.display_manager.notify_activity(now=current_time)
+            self.audio_engine.clear_loop()
+            self.audio_engine.stop()
+            cfg = self.config_manager.get_config()
+            max_limit = cfg.volume.max_hardware_limit
+            self._applied_hardware_limit = max_limit
+            self.volume_val = active.previous_virtual_volume
+            self.audio_engine.set_virtual_volume(self.volume_val, max_limit)
+            logger.info("Dismissed alarm '%s'.", active.alarm.id)
+            return True
+
+    def _update_active_alarm(self, current_time: float) -> None:
+        """Progress alarm fade-in, snooze countdown, and auto-stop safety timeout."""
+        active = self._active_alarm
+        if active is None:
+            return
+
+        cfg = self.config_manager.get_config()
+        max_limit = cfg.volume.max_hardware_limit
+        self._applied_hardware_limit = max_limit
+
+        if active.state == "ringing":
+            self.display_manager.update(is_active_playback=True, now=current_time)
+            max_ring_seconds = (
+                20.0 if active.is_test else float(active.alarm.auto_stop_minutes) * 60.0
+            )
+            elapsed_ring = max(0.0, current_time - active.ring_started_at)
+            if elapsed_ring >= max_ring_seconds:
+                logger.info("Auto-stopping alarm '%s' after safety timeout.", active.alarm.id)
+                self.dismiss_alarm(now=current_time)
+                return
+
+            if active.alarm.fade_in_seconds > 0:
+                target_vol = float(active.alarm.target_volume)
+                start_vol = min(5.0, target_vol)
+                ratio = min(1.0, elapsed_ring / float(active.alarm.fade_in_seconds))
+                desired = round(start_vol + (target_vol - start_vol) * ratio, 1)
+                if abs(desired - active.last_fade_volume) >= 0.5:
+                    active.last_fade_volume = desired
+                    self.audio_engine.set_virtual_volume(desired, max_limit)
+            return
+
+        self.display_manager.update(is_active_playback=False, now=current_time)
+        if active.state == "snoozed" and active.snooze_until is not None:
+            if current_time >= active.snooze_until:
+                self.display_manager.notify_activity(now=current_time)
+                active.state = "ringing"
+                active.snooze_until = None
+                self._resolve_alarm_audio_and_ring(active, current_time)
 
     def on_tag_placed(self, tag_id: str, now: Optional[float] = None) -> None:
         """Handle placement of an NFC tile onto the JoniBox reader."""
@@ -367,6 +870,20 @@ class StateMachine:
 
         current_time = time.time() if now is None else float(now)
         with self._lock:
+            if self._announcement is not None:
+                self.display_manager.notify_activity(now=current_time)
+                if normalized_id == self._announcement.saved_tag_id:
+                    self.tag_present = True
+                    self.tag_removed_time = 0.0
+                return
+
+            if self._active_alarm is not None:
+                self.display_manager.notify_activity(now=current_time)
+                if normalized_id == self.current_tag:
+                    self.tag_present = True
+                    self.tag_removed_time = 0.0
+                return
+
             grace_period = float(self.config_manager.get_config().playback.grace_period_seconds)
             was_removed_past_grace = (
                 not self.tag_present
@@ -567,6 +1084,12 @@ class StateMachine:
             self._grace_expired_committed = False
             if self.error_message == "Webradio ist gerade ausgeschaltet.":
                 self.error_message = None
+            if self._announcement is not None:
+                logger.info("Tag %s removed during active announcement; keeping announcement audio.", tag_id)
+                return
+            if self._active_alarm is not None:
+                logger.info("Tag %s removed during active alarm; keeping alarm active.", tag_id)
+                return
             self._pause_and_save_position(now=current_time)
             logger.info("Tag %s removed -> playback paused at %.1fs.", tag_id, self.saved_time_pos)
 
@@ -608,7 +1131,56 @@ class StateMachine:
             config = self.config_manager.get_config()
             if config.volume.max_hardware_limit != self._applied_hardware_limit:
                 self._applied_hardware_limit = config.volume.max_hardware_limit
-                self.audio_engine.set_virtual_volume(self.volume_val, self._applied_hardware_limit)
+                if self._announcement is not None:
+                    boosted_vol = max(
+                        self._announcement.previous_virtual_volume,
+                        float(config.announcement.min_volume),
+                    )
+                    self.audio_engine.set_virtual_volume(boosted_vol, self._applied_hardware_limit)
+                elif self._active_alarm is not None and self._active_alarm.state == "ringing":
+                    self.audio_engine.set_virtual_volume(
+                        self._active_alarm.last_fade_volume,
+                        self._applied_hardware_limit,
+                    )
+                else:
+                    self.audio_engine.set_virtual_volume(self.volume_val, self._applied_hardware_limit)
+
+            sec_now = int(current_time)
+            if sec_now != self._last_alarm_check_second:
+                self._last_alarm_check_second = sec_now
+                if self._active_alarm is None and self._pending_alarm is None:
+                    due_alarm = self.alarm_manager.get_due_alarm(
+                        datetime.fromtimestamp(current_time)
+                    )
+                    if due_alarm is not None and (
+                        due_alarm.bypass_bedtime or not self.is_bedtime(current_time)
+                    ):
+                        if self._announcement is not None:
+                            self._pending_alarm = due_alarm
+                        else:
+                            self._start_alarm(due_alarm, current_time, is_test=False)
+
+            if self._announcement is not None:
+                ann = self._announcement
+                self.display_manager.update(is_active_playback=True, now=current_time)
+                if ann.phase == "playing":
+                    if (
+                        self._announcement_last_poll == 0.0
+                        or (current_time - self._announcement_last_poll) >= 0.2
+                    ):
+                        self._announcement_last_poll = current_time
+                        status = self.audio_engine.poll_status(fallback_time_pos=0.0)
+                        if status.eof_reached or status.idle_active or (current_time - ann.started_at) > 120.0:
+                            ann.phase = "holding"
+                            ann.audio_finished_at = current_time
+                if ann.phase == "holding":
+                    if (current_time - ann.audio_finished_at) >= ann.hold_seconds:
+                        self._finish_announcement(current_time, stop_audio=True)
+                return
+
+            if self._active_alarm is not None:
+                self._update_active_alarm(current_time)
+                return
 
             if self.is_bedtime(current_time):
                 if self.is_playing:
@@ -1151,6 +1723,8 @@ class StateMachine:
                 "virtual_volume": int(round(self.volume_val)),
                 "real_volume": self.get_real_volume(),
                 "max_hardware_limit": cfg.volume.max_hardware_limit,
+                "announcement": self.get_announcement_status(),
+                "alarm": self.get_alarm_status(current_time),
             }
 
     def apply_config_changes(self, explicit_virtual_volume: Optional[float] = None) -> None:
@@ -1159,6 +1733,17 @@ class StateMachine:
             cfg = self.config_manager.get_config()
             if explicit_virtual_volume is not None:
                 self.volume_val = max(0.0, min(100.0, float(explicit_virtual_volume)))
+            if hasattr(self.audio_engine, "apply_normalization_config"):
+                radio_playing = (
+                    self.is_radio_active()
+                    and self.is_playing
+                    and not self.is_announcement_active()
+                    and not self.is_alarm_active()
+                )
+                self.audio_engine.apply_normalization_config(
+                    cfg.audio_normalization,
+                    is_radio_active=radio_playing,
+                )
             max_limit = cfg.volume.max_hardware_limit
             self._applied_hardware_limit = max_limit
             self.audio_engine.set_virtual_volume(self.volume_val, max_limit)
@@ -1178,8 +1763,11 @@ class StateMachine:
 
     def stop_if_playing_tag(self, tag_id: str) -> None:
         """Stop playback and clear active album state if the given tag is currently loaded."""
+        clean_tag = str(tag_id or "").strip()
+        if not clean_tag:
+            return
         with self._lock:
-            if self.current_tag == tag_id:
+            if self.current_tag == clean_tag:
                 self.statistics_manager.end_album_session(
                     time_pos=self.saved_time_pos,
                     duration=self.duration,
@@ -1198,10 +1786,117 @@ class StateMachine:
                 self.saved_time_pos = 0.0
                 self.committed_resume_state = None
 
+    def on_album_edited(
+        self,
+        album_path: str,
+        old_tag_id: str,
+        updated_album: Optional[Album],
+        now: Optional[float] = None,
+    ) -> None:
+        """Sync active playback state after album metadata or tag assignment is edited."""
+        current_time = time.time() if now is None else float(now)
+        target_norm = os.path.normpath(album_path)
+        with self._lock:
+            if (
+                self.current_album is not None
+                and os.path.normpath(self.current_album.path) == target_norm
+            ):
+                if (
+                    updated_album is None
+                    or not updated_album.tag_id
+                    or updated_album.tag_id != self.current_tag
+                ):
+                    self.statistics_manager.end_album_session(
+                        now=current_time,
+                        time_pos=self.saved_time_pos,
+                        duration=self.duration,
+                    )
+                    self.audio_engine.stop()
+                    self._reset_radio_state()
+                    self.current_tag = None
+                    self.current_album = None
+                    self.is_playing = False
+                    self.time_pos = 0.0
+                    self.duration = 0.0
+                    self.track_title = ""
+                    self.track_artist = ""
+                    self.track_album = ""
+                    self.saved_track_index = 0
+                    self.saved_time_pos = 0.0
+                    self.committed_resume_state = None
+                else:
+                    self.current_album = updated_album
+                    self.track_album = updated_album.titel
+                    if not updated_album.is_radio:
+                        self.track_artist = updated_album.interpret
+                        if 0 <= self.saved_track_index < len(updated_album.tracks):
+                            self.track_title = updated_album.tracks[self.saved_track_index].title
+                    else:
+                        station = self.get_current_radio_station()
+                        if station is not None:
+                            self.track_artist = station.name
+
+            if (
+                self.committed_resume_state is not None
+                and old_tag_id
+                and self.committed_resume_state[0] == old_tag_id
+                and (updated_album is None or updated_album.tag_id != old_tag_id)
+            ):
+                self.committed_resume_state = None
+
+            self.on_library_rescanned(now=current_time)
+
+    def reset_album_progress(self, album_path: str, now: Optional[float] = None) -> None:
+        """Reset live playback and resume state when an album's saved progress is cleared."""
+        current_time = time.time() if now is None else float(now)
+        target_norm = os.path.normpath(album_path)
+        with self._lock:
+            if self.committed_resume_state is not None:
+                committed_tag = self.committed_resume_state[0]
+                if (
+                    self.current_album is not None
+                    and os.path.normpath(self.current_album.path) == target_norm
+                    and committed_tag == self.current_tag
+                ):
+                    self.committed_resume_state = None
+
+            if (
+                self.current_album is not None
+                and os.path.normpath(self.current_album.path) == target_norm
+                and not self.current_album.is_radio
+            ):
+                self.current_album.saved_track_index = 0
+                self.current_album.saved_time_pos = 0.0
+                self.saved_track_index = 0
+                self.saved_time_pos = 0.0
+                self.time_pos = 0.0
+                if self.is_playing and self.current_album.files:
+                    self.audio_engine.load_album_files(
+                        self.current_album.files,
+                        start_index=0,
+                        start_time_pos=0.0,
+                    )
+                    self.last_poll_time = 0.0
+                    self.statistics_manager.on_playback_resumed(
+                        self.current_album,
+                        0,
+                        0.0,
+                        now=current_time,
+                    )
+
     def shutdown(self, now: Optional[float] = None) -> None:
         """Persist active audiobook progress and finalize open playback statistics."""
         current_time = time.time() if now is None else float(now)
         with self._lock:
+            if self._announcement is not None:
+                self._cleanup_announcement_files(self._announcement.cleanup_paths)
+                self._announcement = None
+                self.audio_engine.stop()
+            if self._active_alarm is not None:
+                self.volume_val = self._active_alarm.previous_virtual_volume
+                self._active_alarm = None
+                self.audio_engine.clear_loop()
+                self.audio_engine.stop()
             if self.current_album is not None:
                 if self.is_playing:
                     self._pause_and_save_position(now=current_time)

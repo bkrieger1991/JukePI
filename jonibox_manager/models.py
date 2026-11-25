@@ -81,11 +81,15 @@ class ConnectionHealth:
     latency_ms: Optional[float] = None
     auth_required: bool = False
     error_message: Optional[str] = None
+    use_https: bool = False
 
     @property
     def base_url(self) -> str:
-        """Return the normalized HTTP base URL for the configured host and port."""
-        return f"http://{self.host}:{self.port}"
+        """Return the normalized HTTP/HTTPS base URL for the configured host and port."""
+        scheme = "https" if self.use_https else "http"
+        if (self.use_https and self.port == 443) or (not self.use_https and self.port == 80):
+            return f"{scheme}://{self.host}"
+        return f"{scheme}://{self.host}:{self.port}"
 
 
 @dataclass
@@ -220,6 +224,84 @@ class SystemTelemetry:
 
 
 @dataclass
+class AnnouncementTelemetry:
+    """Snapshot of an active parent announcement reported by GET /api/status."""
+
+    active: bool = False
+    text: str = ""
+    icon: str = ""
+    phase: Optional[str] = None
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "AnnouncementTelemetry":
+        """Deserialize an announcement dictionary into an AnnouncementTelemetry instance."""
+        raw = _as_dict(data)
+        return cls(
+            active=_as_bool(raw.get("active", False)),
+            text=_as_str(raw.get("text"), ""),
+            icon=_as_str(raw.get("icon"), ""),
+            phase=_as_optional_str(raw.get("phase")),
+        )
+
+
+@dataclass
+class NextAlarmTelemetry:
+    """Summary of the soonest upcoming scheduled alarm."""
+
+    id: str = ""
+    label: str = ""
+    time: str = ""
+    in_seconds: int = 0
+
+    @classmethod
+    def from_dict(cls, data: Any) -> Optional["NextAlarmTelemetry"]:
+        """Deserialize a next_alarm dictionary, returning None when empty."""
+        if not isinstance(data, dict) or not data.get("time"):
+            return None
+        return cls(
+            id=_as_str(data.get("id"), ""),
+            label=_as_str(data.get("label"), "Wecker"),
+            time=_as_str(data.get("time"), ""),
+            in_seconds=max(0, _as_int(data.get("in_seconds"), 0)),
+        )
+
+
+@dataclass
+class AlarmTelemetry:
+    """Snapshot of active alarm clock state and next scheduled alarm."""
+
+    state: str = "idle"
+    active_alarm_id: Optional[str] = None
+    label: str = ""
+    time: str = ""
+    sound: str = ""
+    snooze_count: int = 0
+    max_snooze_count: int = 0
+    snooze_minutes: int = 0
+    snooze_until: Optional[str] = None
+    using_chime_fallback: bool = False
+    next_alarm: Optional[NextAlarmTelemetry] = None
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "AlarmTelemetry":
+        """Deserialize an alarm dictionary into an AlarmTelemetry instance."""
+        raw = _as_dict(data)
+        return cls(
+            state=_as_str(raw.get("state"), "idle") or "idle",
+            active_alarm_id=_as_optional_str(raw.get("active_alarm_id")),
+            label=_as_str(raw.get("label"), ""),
+            time=_as_str(raw.get("time"), ""),
+            sound=_as_str(raw.get("sound"), ""),
+            snooze_count=max(0, _as_int(raw.get("snooze_count"), 0)),
+            max_snooze_count=max(0, _as_int(raw.get("max_snooze_count"), 0)),
+            snooze_minutes=max(0, _as_int(raw.get("snooze_minutes"), 0)),
+            snooze_until=_as_optional_str(raw.get("snooze_until")),
+            using_chime_fallback=_as_bool(raw.get("using_chime_fallback", False)),
+            next_alarm=NextAlarmTelemetry.from_dict(raw.get("next_alarm")),
+        )
+
+
+@dataclass
 class DeviceStatus:
     """Complete parsed response from the JoniBox GET /api/status endpoint."""
 
@@ -237,6 +319,8 @@ class DeviceStatus:
     volume: VolumeTelemetry = field(default_factory=VolumeTelemetry)
     wifi: WifiTelemetry = field(default_factory=WifiTelemetry)
     system: SystemTelemetry = field(default_factory=SystemTelemetry)
+    announcement: AnnouncementTelemetry = field(default_factory=AnnouncementTelemetry)
+    alarm: AlarmTelemetry = field(default_factory=AlarmTelemetry)
     media_type: str = "album"
     is_live: bool = False
     radio_state: Optional[str] = None
@@ -307,6 +391,8 @@ class DeviceStatus:
             volume=VolumeTelemetry.from_dict(volume_raw),
             wifi=WifiTelemetry.from_dict(raw.get("wifi")),
             system=SystemTelemetry.from_dict(raw.get("system")),
+            announcement=AnnouncementTelemetry.from_dict(raw.get("announcement")),
+            alarm=AlarmTelemetry.from_dict(raw.get("alarm")),
             media_type=media_type,
             is_live=is_live,
             radio_state=_as_optional_str(raw.get("radio_state")),

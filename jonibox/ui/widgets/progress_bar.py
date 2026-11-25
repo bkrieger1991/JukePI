@@ -61,6 +61,7 @@ class ProgressBar:
         time_pos: float,
         duration: float,
         tag_present: bool,
+        accent_color: Optional[tuple[int, int, int]] = None,
     ) -> None:
         """Render the progress bar, active fill, handle dot, and time labels."""
         pygame.draw.rect(screen, (35, 45, 60), self.bar_rect, border_radius=8)
@@ -70,7 +71,8 @@ class ProgressBar:
         fill_width = int(self.bar_rect.width * pct)
 
         if fill_width > 0:
-            fill_color = (0, 180, 255) if tag_present else (100, 120, 140)
+            active_fill = accent_color if accent_color is not None else (0, 180, 255)
+            fill_color = active_fill if tag_present else (100, 120, 140)
             fill_rect = pygame.Rect(self.bar_rect.x, self.bar_rect.y, fill_width, self.bar_rect.height)
             pygame.draw.rect(screen, fill_color, fill_rect, border_radius=8)
 

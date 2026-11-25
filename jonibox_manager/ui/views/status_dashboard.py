@@ -4,6 +4,7 @@ from typing import Any, Callable, Optional
 
 import customtkinter as ctk
 
+from jonibox.announcement_manager import DEFAULT_ANNOUNCEMENT_PRESETS
 from jonibox_manager.models import DeviceStatus
 from jonibox_manager.ui.theme import (
     ACCENT_PRIMARY,
@@ -38,6 +39,12 @@ class StatusDashboardView(ScrollablePanel):
         on_rescan_library: Optional[Callable[[], None]] = None,
         on_check_connection: Optional[Callable[[], None]] = None,
         on_open_importer: Optional[Callable[[], None]] = None,
+        on_send_announcement: Optional[Callable[[str, str, Optional[str]], None]] = None,
+        on_dismiss_announcement: Optional[Callable[[], None]] = None,
+        on_open_smartphone_app: Optional[Callable[[], None]] = None,
+        on_open_alarms: Optional[Callable[[], None]] = None,
+        on_snooze_alarm: Optional[Callable[[], None]] = None,
+        on_dismiss_alarm: Optional[Callable[[], None]] = None,
         **kwargs: Any,
     ) -> None:
         kwargs.setdefault("fg_color", "transparent")
@@ -48,11 +55,19 @@ class StatusDashboardView(ScrollablePanel):
         self._on_rescan_library = on_rescan_library
         self._on_check_connection = on_check_connection
         self._on_open_importer = on_open_importer
+        self._on_send_announcement = on_send_announcement
+        self._on_dismiss_announcement = on_dismiss_announcement
+        self._on_open_smartphone_app = on_open_smartphone_app
+        self._on_open_alarms = on_open_alarms
+        self._on_snooze_alarm = on_snooze_alarm
+        self._on_dismiss_alarm = on_dismiss_alarm
         self._info_value_labels: list[ctk.CTkLabel] = []
 
         self.grid_columnconfigure(0, weight=1)
 
         self._build_playback_card()
+        self._build_announcement_card()
+        self._build_alarm_card()
         self._build_telemetry_card()
         self._build_maintenance_card()
 
@@ -114,9 +129,163 @@ class StatusDashboardView(ScrollablePanel):
         )
         self.time_label.grid(row=0, column=1, sticky="e")
 
+    def _build_announcement_card(self) -> None:
+        card = create_section_card(self, "📢 Durchsage senden")
+        card.grid(row=1, column=0, sticky="ew", pady=(0, 12))
+
+        status_row = ctk.CTkFrame(card, fg_color=BG_CARD_INNER, corner_radius=8)
+        status_row.grid(row=1, column=0, sticky="ew", padx=16, pady=(0, 10))
+        status_row.grid_columnconfigure(0, weight=1)
+
+        self.announcement_status_label = ctk.CTkLabel(
+            status_row,
+            text="Keine Durchsage aktiv",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color=TEXT_MUTED,
+            anchor="w",
+        )
+        self.announcement_status_label.grid(row=0, column=0, sticky="ew", padx=12, pady=8)
+
+        self.announcement_dismiss_button = ctk.CTkButton(
+            status_row,
+            text="✕ Beenden",
+            width=96,
+            height=28,
+            fg_color=STATUS_DANGER,
+            hover_color=STATUS_DANGER_HOVER,
+            state="disabled",
+            command=self._handle_dismiss_announcement,
+        )
+        self.announcement_dismiss_button.grid(row=0, column=1, padx=(4, 10), pady=6)
+
+        presets_grid = ctk.CTkFrame(card, fg_color="transparent")
+        presets_grid.grid(row=2, column=0, sticky="ew", padx=16, pady=(0, 10))
+        presets_grid.grid_columnconfigure((0, 1), weight=1)
+
+        self.announcement_preset_buttons: list[ctk.CTkButton] = []
+        for idx, preset in enumerate(DEFAULT_ANNOUNCEMENT_PRESETS):
+            row_idx = idx // 2
+            col_idx = idx % 2
+            colspan = 2 if idx == len(DEFAULT_ANNOUNCEMENT_PRESETS) - 1 and idx % 2 == 0 else 1
+            padx = (0, 0) if colspan == 2 else ((0, 5) if col_idx == 0 else (5, 0))
+            btn = ctk.CTkButton(
+                presets_grid,
+                text=f"{preset.icon} {preset.label}",
+                fg_color=ACCENT_SECONDARY,
+                hover_color=ACCENT_SECONDARY_HOVER,
+                height=32,
+                command=lambda p=preset: self._handle_preset_announcement(p.text, p.icon, p.id),
+            )
+            btn.grid(
+                row=row_idx,
+                column=col_idx,
+                columnspan=colspan,
+                sticky="ew",
+                padx=padx,
+                pady=(0, 6),
+            )
+            self.announcement_preset_buttons.append(btn)
+
+        custom_row = ctk.CTkFrame(card, fg_color="transparent")
+        custom_row.grid(row=3, column=0, sticky="ew", padx=16, pady=(0, 8))
+        custom_row.grid_columnconfigure(0, weight=1)
+
+        self.announcement_text_entry = ctk.CTkEntry(
+            custom_row,
+            placeholder_text="Eigene Nachricht (z. B. Oma und Opa sind da!)",
+        )
+        self.announcement_text_entry.grid(row=0, column=0, sticky="ew", padx=(0, 8))
+        self.announcement_text_entry.bind(
+            "<Return>",
+            lambda _event: self._handle_custom_announcement(),
+        )
+
+        self.announcement_send_button = ctk.CTkButton(
+            custom_row,
+            text="📢 Vorlesen",
+            width=120,
+            fg_color=ACCENT_PRIMARY,
+            hover_color=ACCENT_HOVER,
+            command=self._handle_custom_announcement,
+        )
+        self.announcement_send_button.grid(row=0, column=1)
+
+        footer_row = ctk.CTkFrame(card, fg_color="transparent")
+        footer_row.grid(row=4, column=0, sticky="ew", padx=16, pady=(0, 12))
+        footer_row.grid_columnconfigure(0, weight=1)
+
+        self.announcement_feedback_label = ctk.CTkLabel(
+            footer_row,
+            text="",
+            font=ctk.CTkFont(size=12),
+            text_color=TEXT_MUTED,
+            anchor="w",
+        )
+        self.announcement_feedback_label.grid(row=0, column=0, sticky="ew", padx=(0, 8))
+
+        self.smartphone_app_button = ctk.CTkButton(
+            footer_row,
+            text="📱 Smartphone-App",
+            width=165,
+            fg_color=ACCENT_SECONDARY,
+            hover_color=ACCENT_SECONDARY_HOVER,
+            command=self._handle_open_smartphone_app,
+        )
+        self.smartphone_app_button.grid(row=0, column=1, sticky="e")
+
+    def _build_alarm_card(self) -> None:
+        card = create_section_card(self, "⏰ Wecker")
+        card.grid(row=2, column=0, sticky="ew", pady=(0, 12))
+
+        status_row = ctk.CTkFrame(card, fg_color=BG_CARD_INNER, corner_radius=8)
+        status_row.grid(row=1, column=0, sticky="ew", padx=16, pady=(0, 10))
+        status_row.grid_columnconfigure(0, weight=1)
+
+        self.alarm_status_label = ctk.CTkLabel(
+            status_row,
+            text="Kein aktiver Wecker geplant",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color=TEXT_MUTED,
+            anchor="w",
+        )
+        self.alarm_status_label.grid(row=0, column=0, sticky="ew", padx=12, pady=8)
+
+        btn_row = ctk.CTkFrame(card, fg_color="transparent")
+        btn_row.grid(row=2, column=0, sticky="ew", padx=16, pady=(0, 12))
+        btn_row.grid_columnconfigure((0, 1, 2), weight=1)
+
+        self.alarm_snooze_button = ctk.CTkButton(
+            btn_row,
+            text="💤 Schlummern",
+            fg_color=ACCENT_SECONDARY,
+            hover_color=ACCENT_SECONDARY_HOVER,
+            state="disabled",
+            command=self._handle_snooze_alarm,
+        )
+        self.alarm_snooze_button.grid(row=0, column=0, sticky="ew", padx=(0, 4))
+
+        self.alarm_dismiss_button = ctk.CTkButton(
+            btn_row,
+            text="☀️ Wecker aus",
+            fg_color=STATUS_DANGER,
+            hover_color=STATUS_DANGER_HOVER,
+            state="disabled",
+            command=self._handle_dismiss_alarm,
+        )
+        self.alarm_dismiss_button.grid(row=0, column=1, sticky="ew", padx=4)
+
+        self.open_alarms_button = ctk.CTkButton(
+            btn_row,
+            text="⏰ Wecker verwalten",
+            fg_color=ACCENT_PRIMARY,
+            hover_color=ACCENT_HOVER,
+            command=self._handle_open_alarms,
+        )
+        self.open_alarms_button.grid(row=0, column=2, sticky="ew", padx=(4, 0))
+
     def _build_telemetry_card(self) -> None:
         card = create_section_card(self, "Lautstärke & Netzwerk-Status")
-        card.grid(row=1, column=0, sticky="ew", pady=(0, 12))
+        card.grid(row=3, column=0, sticky="ew", pady=(0, 12))
 
         vol_header = ctk.CTkFrame(card, fg_color="transparent")
         vol_header.grid(row=1, column=0, sticky="ew", padx=16, pady=(0, 4))
@@ -194,7 +363,7 @@ class StatusDashboardView(ScrollablePanel):
 
     def _build_maintenance_card(self) -> None:
         card = create_section_card(self, "Wartung & Schnellaktionen")
-        card.grid(row=2, column=0, sticky="ew")
+        card.grid(row=4, column=0, sticky="ew")
 
         btn_grid = ctk.CTkFrame(card, fg_color="transparent")
         btn_grid.grid(row=1, column=0, sticky="ew", padx=16, pady=(0, 14))
@@ -265,6 +434,43 @@ class StatusDashboardView(ScrollablePanel):
         if self._on_open_importer is not None:
             self._on_open_importer()
 
+    def _handle_preset_announcement(self, text: str, icon: str, preset_id: str) -> None:
+        if self._on_send_announcement is not None:
+            self._on_send_announcement(text, icon, preset_id)
+
+    def _handle_custom_announcement(self) -> None:
+        text = self.announcement_text_entry.get().strip()
+        if not text:
+            self.set_announcement_feedback("Bitte zuerst einen Text eingeben.", is_error=True)
+            return
+        if self._on_send_announcement is not None:
+            self._on_send_announcement(text, "📢", None)
+
+    def _handle_dismiss_announcement(self) -> None:
+        if self._on_dismiss_announcement is not None:
+            self._on_dismiss_announcement()
+
+    def _handle_open_smartphone_app(self) -> None:
+        if self._on_open_smartphone_app is not None:
+            self._on_open_smartphone_app()
+
+    def _handle_open_alarms(self) -> None:
+        if self._on_open_alarms is not None:
+            self._on_open_alarms()
+
+    def _handle_snooze_alarm(self) -> None:
+        if self._on_snooze_alarm is not None:
+            self._on_snooze_alarm()
+
+    def _handle_dismiss_alarm(self) -> None:
+        if self._on_dismiss_alarm is not None:
+            self._on_dismiss_alarm()
+
+    def set_announcement_feedback(self, message: str, is_error: bool = False) -> None:
+        """Show a status message under the announcement composer."""
+        color = STATUS_DANGER if is_error else STATUS_SUCCESS
+        self.announcement_feedback_label.configure(text=message, text_color=color)
+
     def set_disconnected(self) -> None:
         """Reset telemetry widgets when no JoniBox connection is active."""
         self.mode_badge_label.configure(
@@ -278,6 +484,17 @@ class StatusDashboardView(ScrollablePanel):
         self.playback_progress.set(0.0)
         self.active_tag_label.configure(text="Aktive Kachel: –")
         self.time_label.configure(text="00:00 / 00:00")
+        self.announcement_status_label.configure(
+            text="Keine Durchsage aktiv",
+            text_color=TEXT_MUTED,
+        )
+        self.announcement_dismiss_button.configure(state="disabled")
+        self.alarm_status_label.configure(
+            text="Kein aktiver Wecker geplant",
+            text_color=TEXT_MUTED,
+        )
+        self.alarm_snooze_button.configure(state="disabled")
+        self.alarm_dismiss_button.configure(state="disabled")
         self.virtual_vol_label.configure(text="Kind-Ansicht: – %")
         self.real_vol_label.configure(text="Hardware: – % (Limit: – %)")
         self.volume_meter.set(0.0)
@@ -400,4 +617,52 @@ class StatusDashboardView(ScrollablePanel):
         self.unknown_tag_label.configure(
             text=status.last_unknown_tag if status.last_unknown_tag else "Keine"
         )
+        if status.announcement.active:
+            icon = status.announcement.icon or "📢"
+            ann_text = status.announcement.text or "Durchsage aktiv"
+            phase_suffix = " (läuft …)" if status.announcement.phase == "playing" else " (Anzeige)"
+            self.announcement_status_label.configure(
+                text=f"{icon} Aktiv: {ann_text}{phase_suffix}",
+                text_color=STATUS_WARNING,
+            )
+            self.announcement_dismiss_button.configure(state="normal")
+        else:
+            self.announcement_status_label.configure(
+                text="Keine Durchsage aktiv",
+                text_color=TEXT_MUTED,
+            )
+            self.announcement_dismiss_button.configure(state="disabled")
+
+        alarm = status.alarm
+        if alarm.state == "ringing":
+            self.alarm_status_label.configure(
+                text=f"⏰ Wecker „{alarm.label or 'Wecker'}“ klingelt gerade!",
+                text_color=STATUS_DANGER,
+            )
+            self.alarm_snooze_button.configure(
+                state="normal" if alarm.snooze_count < alarm.max_snooze_count else "disabled"
+            )
+            self.alarm_dismiss_button.configure(state="normal")
+        elif alarm.state == "snoozed":
+            self.alarm_status_label.configure(
+                text=f"💤 Schlummert ({alarm.snooze_count}/{alarm.max_snooze_count}) bis {alarm.snooze_until or '--:--'}",
+                text_color=STATUS_WARNING,
+            )
+            self.alarm_snooze_button.configure(state="disabled")
+            self.alarm_dismiss_button.configure(state="normal")
+        elif alarm.next_alarm is not None:
+            na = alarm.next_alarm
+            self.alarm_status_label.configure(
+                text=f"⏰ Nächster Wecker: {na.time} Uhr ({na.label})",
+                text_color=TEXT_PRIMARY,
+            )
+            self.alarm_snooze_button.configure(state="disabled")
+            self.alarm_dismiss_button.configure(state="disabled")
+        else:
+            self.alarm_status_label.configure(
+                text="Kein aktiver Wecker geplant",
+                text_color=TEXT_MUTED,
+            )
+            self.alarm_snooze_button.configure(state="disabled")
+            self.alarm_dismiss_button.configure(state="disabled")
         self._refresh_scroll_region()

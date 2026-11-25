@@ -1,11 +1,19 @@
-"""Active album playback screen with cached cover art and touch controls."""
+"""Active album playback screen with cached cover art, ambient theme, and touch controls."""
 
 import logging
+import os
 from typing import Optional
 
 import pygame
 
 from jonibox.state_machine import StateMachine
+from jonibox.ui.ambient_theme import (
+    AmbientPalette,
+    AmbientThemeCache,
+    AmbientThemeEntry,
+    blend_palettes,
+    lerp_color,
+)
 from jonibox.ui.widgets.progress_bar import ProgressBar
 from jonibox.ui.widgets.touch_button import TransportButtons
 from jonibox.ui.widgets.track_list_overlay import TrackListOverlay
@@ -21,16 +29,134 @@ class PlayerScreen:
     TRACK_LIST_BUTTON_RECT: pygame.Rect = pygame.Rect(30, 396, 340, 56)
     TRACK_LIST_HITBOX_RECT: pygame.Rect = pygame.Rect(30, 392, 340, 64)
     RETRY_BUTTON_RECT: pygame.Rect = pygame.Rect(435, 290, 290, 66)
+    AMBIENT_TRANSITION_SECONDS: float = 0.35
 
     def __init__(self) -> None:
         self.progress_bar: ProgressBar = ProgressBar()
         self.transport_buttons: TransportButtons = TransportButtons()
         self.volume_control: VolumeControl = VolumeControl()
         self.track_list_overlay: TrackListOverlay = TrackListOverlay()
+        self.ambient_cache: AmbientThemeCache = AmbientThemeCache()
 
         self._cached_cover_path: Optional[str] = None
+        self._cached_cover_mtime: float = 0.0
         self._cached_cover_surface: Optional[pygame.Surface] = None
         self._cover_load_failed: bool = False
+
+        self._active_ambient_entry: Optional[AmbientThemeEntry] = None
+        self._previous_ambient_entry: Optional[AmbientThemeEntry] = None
+        self._transition_start_time: Optional[float] = None
+
+    def reset_ambient_transition(self) -> None:
+        """Clear active and previous ambient background crossfade state."""
+        self._active_ambient_entry = None
+        self._previous_ambient_entry = None
+        self._transition_start_time = None
+
+    def _is_ambient_ui_enabled(self, state: StateMachine) -> bool:
+        """Return whether dynamic cover colors are enabled in device config."""
+        config_mgr = getattr(state, "config_manager", None)
+        get_cfg = getattr(config_mgr, "get_config", None)
+        if not callable(get_cfg):
+            return True
+        try:
+            cfg = get_cfg()
+            display_cfg = getattr(cfg, "display", None)
+            enabled = getattr(display_cfg, "ambient_ui_enabled", True)
+            return enabled if isinstance(enabled, bool) else True
+        except Exception:
+            return True
+
+    @staticmethod
+    def _get_screen_size(screen: pygame.Surface) -> tuple[int, int]:
+        """Safely query the target display dimensions, defaulting to 800x480."""
+        get_size = getattr(screen, "get_size", None)
+        if callable(get_size):
+            try:
+                size = get_size()
+                if (
+                    isinstance(size, tuple)
+                    and len(size) == 2
+                    and isinstance(size[0], int)
+                    and isinstance(size[1], int)
+                    and size[0] > 0
+                    and size[1] > 0
+                ):
+                    return (size[0], size[1])
+            except Exception:
+                pass
+        return (800, 480)
+
+    def _resolve_and_draw_ambient_background(
+        self,
+        screen: pygame.Surface,
+        cover_path: Optional[str],
+        cover_surface: Optional[pygame.Surface],
+        now: float,
+    ) -> AmbientPalette:
+        """Render the cached ambient background gradient with ~350 ms album crossfade."""
+        width, height = self._get_screen_size(screen)
+        entry = self.ambient_cache.get_or_create(
+            cover_path=cover_path,
+            cover_surface=cover_surface,
+            width=width,
+            height=height,
+        )
+
+        if self._active_ambient_entry is None:
+            self._active_ambient_entry = entry
+            self._previous_ambient_entry = None
+            self._transition_start_time = None
+        elif entry.cache_key != self._active_ambient_entry.cache_key:
+            self._previous_ambient_entry = self._active_ambient_entry
+            self._active_ambient_entry = entry
+            self._transition_start_time = float(now)
+
+        if self._previous_ambient_entry is not None and self._transition_start_time is not None:
+            elapsed = max(0.0, float(now) - self._transition_start_time)
+            progress = elapsed / self.AMBIENT_TRANSITION_SECONDS
+            if progress < 1.0:
+                prev_entry = self._previous_ambient_entry
+                if prev_entry.gradient_surface is not None:
+                    prev_set_alpha = getattr(prev_entry.gradient_surface, "set_alpha", None)
+                    if callable(prev_set_alpha):
+                        prev_set_alpha(None)
+                    screen.blit(prev_entry.gradient_surface, (0, 0))
+                else:
+                    screen.fill(prev_entry.palette.bg_top)
+
+                if entry.gradient_surface is not None:
+                    alpha = max(0, min(255, int(round(progress * 255.0))))
+                    set_alpha = getattr(entry.gradient_surface, "set_alpha", None)
+                    if callable(set_alpha):
+                        set_alpha(alpha)
+                    screen.blit(entry.gradient_surface, (0, 0))
+                    if callable(set_alpha):
+                        set_alpha(None)
+
+                return blend_palettes(prev_entry.palette, entry.palette, progress)
+
+            self._previous_ambient_entry = None
+            self._transition_start_time = None
+
+        if entry.gradient_surface is not None:
+            set_alpha = getattr(entry.gradient_surface, "set_alpha", None)
+            if callable(set_alpha):
+                set_alpha(None)
+            screen.blit(entry.gradient_surface, (0, 0))
+        else:
+            screen.fill(entry.palette.bg_top)
+
+        return entry.palette
+
+    def _draw_cover_glow(self, screen: pygame.Surface, palette: AmbientPalette) -> None:
+        """Render a soft two-layer ambient halo behind the album cover artwork."""
+        box = self.COVER_BOX
+        outer_rect = pygame.Rect(box.x - 8, box.y - 8, box.width + 16, box.height + 16)
+        inner_rect = pygame.Rect(box.x - 4, box.y - 4, box.width + 8, box.height + 8)
+        outer_color = lerp_color(palette.bg_top, palette.cover_glow, 0.45)
+        pygame.draw.rect(screen, outer_color, outer_rect, border_radius=20)
+        pygame.draw.rect(screen, palette.cover_glow, inner_rect, border_radius=17)
 
     @property
     def is_scrubbing(self) -> bool:
@@ -144,11 +270,19 @@ class PlayerScreen:
                 state.seek(state.time_pos)
 
     def _get_cover_surface(self, cover_path: Optional[str]) -> Optional[pygame.Surface]:
-        """Load and cache the scaled album cover surface by file path."""
-        if cover_path == self._cached_cover_path:
+        """Load and cache the scaled album cover surface by file path and mtime."""
+        mtime = 0.0
+        if cover_path:
+            try:
+                mtime = float(os.path.getmtime(cover_path))
+            except OSError:
+                mtime = 0.0
+
+        if cover_path == self._cached_cover_path and mtime == self._cached_cover_mtime:
             return None if self._cover_load_failed else self._cached_cover_surface
 
         self._cached_cover_path = cover_path
+        self._cached_cover_mtime = mtime
         self._cached_cover_surface = None
         self._cover_load_failed = False
 
@@ -181,19 +315,47 @@ class PlayerScreen:
         show_skip = (not is_radio) or bool(album is not None and album.is_multi_station)
         cover_path = album.cover if album is not None else None
         cover_surface = self._get_cover_surface(cover_path)
+        ambient_enabled = self._is_ambient_ui_enabled(state)
 
         if self.track_list_overlay.is_open:
+            overlay_palette: Optional[AmbientPalette] = None
+            if ambient_enabled:
+                width, height = self._get_screen_size(screen)
+                overlay_palette = self.ambient_cache.get_or_create(
+                    cover_path=cover_path,
+                    cover_surface=cover_surface,
+                    width=width,
+                    height=height,
+                ).palette
             self.track_list_overlay.draw(
                 screen=screen,
                 fonts=fonts,
                 state=state,
                 cover_surface=cover_surface,
+                ambient_palette=overlay_palette,
             )
             return
 
+        active_palette: Optional[AmbientPalette] = None
+        if ambient_enabled:
+            active_palette = self._resolve_and_draw_ambient_background(
+                screen=screen,
+                cover_path=cover_path,
+                cover_surface=cover_surface,
+                now=now,
+            )
+            self._draw_cover_glow(screen, active_palette)
+        else:
+            self.reset_ambient_transition()
+
         if cover_surface is not None:
             screen.blit(cover_surface, self.COVER_BOX.topleft)
-            pygame.draw.rect(screen, (60, 75, 95), self.COVER_BOX, width=2, border_radius=14)
+            border_color = (
+                lerp_color(active_palette.cover_glow, active_palette.accent_color, 0.35)
+                if active_palette is not None
+                else (60, 75, 95)
+            )
+            pygame.draw.rect(screen, border_color, self.COVER_BOX, width=2, border_radius=14)
         else:
             pygame.draw.rect(screen, (30, 38, 50), self.COVER_BOX, border_radius=14)
             if is_radio:
@@ -279,6 +441,7 @@ class PlayerScreen:
                 time_pos=state.time_pos,
                 duration=state.duration,
                 tag_present=state.tag_present,
+                accent_color=active_palette.accent_color if active_palette is not None else None,
             )
             self.transport_buttons.draw(
                 screen=screen,
@@ -297,7 +460,10 @@ class PlayerScreen:
 
         if self._should_show_track_list_button(state):
             btn_bg = (35, 42, 55) if state.tag_present else (25, 30, 38)
-            border_col = (60, 75, 95) if state.tag_present else (38, 45, 56)
+            if state.tag_present and active_palette is not None:
+                border_col = lerp_color(active_palette.card_tint, active_palette.accent_color, 0.45)
+            else:
+                border_col = (60, 75, 95) if state.tag_present else (38, 45, 56)
             text_col = (225, 235, 248) if state.tag_present else (120, 130, 140)
             pygame.draw.rect(screen, btn_bg, self.TRACK_LIST_BUTTON_RECT, border_radius=12)
             pygame.draw.rect(

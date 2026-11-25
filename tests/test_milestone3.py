@@ -406,12 +406,15 @@ class TestLibraryEndpoints(unittest.TestCase):
         )
         self.assertEqual(no_audio.status_code, 400)
 
-        # Missing tag_id -> 400
+        # Omitted tag_id -> succeeds as an unassigned upload (Milestone 12)
         no_tag = self.env.client.post(
             "/api/library/upload",
+            data={"titel": "Ohne Kachel", "interpret": "Tester"},
             files={"audio": ("01.mp3", b"ID3", "audio/mpeg")},
         )
-        self.assertEqual(no_tag.status_code, 400)
+        self.assertEqual(no_tag.status_code, 200)
+        self.assertEqual(no_tag.json()["album"]["tag_id"], "")
+        self.assertFalse(no_tag.json()["album"]["assigned"])
 
     def test_delete_album_stops_active_playback_and_removes_files(self) -> None:
         _create_album_dir(

@@ -1,5 +1,6 @@
 """Playback statistics dashboard view for JoniBox Manager."""
 
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Callable, Optional
 
@@ -48,6 +49,20 @@ def _format_listen_time_de(seconds: float) -> str:
     return format_uptime_de(total)
 
 
+@dataclass
+class _TrackListCache:
+    """Tracks rendered track row widgets and signatures to prevent polling flicker."""
+
+    sig: Any = None
+    row_keys: Optional[tuple[str, ...]] = None
+    rows: list[tuple[ctk.CTkLabel, ctk.CTkLabel]] = field(default_factory=list)
+
+    def reset(self) -> None:
+        self.sig = None
+        self.row_keys = None
+        self.rows.clear()
+
+
 class StatisticsDashboardView(ScrollablePanel):
     """Displays aggregated and per-album/per-track listening statistics."""
 
@@ -55,15 +70,24 @@ class StatisticsDashboardView(ScrollablePanel):
         self,
         master: Any,
         on_refresh_statistics: Optional[Callable[[], None]] = None,
+        on_reset_album_statistics: Optional[Callable[[str], None]] = None,
         **kwargs: Any,
     ) -> None:
         kwargs.setdefault("fg_color", "transparent")
         super().__init__(master, **kwargs)
 
         self._on_refresh_statistics = on_refresh_statistics
+        self._on_reset_album_statistics = on_reset_album_statistics
         self._current_overview: Optional[LibraryStatisticsOverview] = None
         self._album_option_map: dict[str, AlbumStatisticsEntry] = {}
         self._selected_album_key: Optional[str] = None
+
+        self._last_top_albums_sig: Any = None
+        self._top_album_row_keys: Optional[tuple[Any, ...]] = None
+        self._top_album_rows: list[tuple[ctk.CTkLabel, ctk.CTkLabel]] = []
+        self._top_tracks_cache = _TrackListCache()
+        self._detail_tracks_cache = _TrackListCache()
+        self._last_selector_values: list[str] = ["Keine Alben"]
 
         self._font_11 = ctk.CTkFont(size=11)
         self._font_12 = ctk.CTkFont(size=12)
@@ -209,6 +233,19 @@ class StatisticsDashboardView(ScrollablePanel):
         )
         self.album_selector_menu.grid(row=0, column=1, sticky="ew")
 
+        self.reset_album_stats_button = ctk.CTkButton(
+            selector_row,
+            text="↺ Zurücksetzen",
+            width=120,
+            height=28,
+            state="disabled",
+            fg_color=ACCENT_SECONDARY,
+            hover_color=ACCENT_SECONDARY_HOVER,
+            font=self._font_11,
+            command=self._handle_reset_album_statistics,
+        )
+        self.reset_album_stats_button.grid(row=0, column=2, padx=(8, 0), sticky="e")
+
         self.selected_album_summary_label = ctk.CTkLabel(
             card,
             text="Keine Album-Details geladen.",
@@ -232,6 +269,17 @@ class StatisticsDashboardView(ScrollablePanel):
     def _handle_refresh(self) -> None:
         if self._on_refresh_statistics is not None:
             self._on_refresh_statistics()
+
+    def _handle_reset_album_statistics(self) -> None:
+        if self._on_reset_album_statistics is None:
+            return
+        selected = self.album_selector_var.get()
+        album = self._album_option_map.get(selected)
+        if album is None:
+            return
+        target_id = album.id or album.folder or album.tag_id
+        if target_id:
+            self._on_reset_album_statistics(target_id)
 
     @staticmethod
     def _clear_frame(frame: ctk.CTkFrame) -> None:
@@ -284,40 +332,79 @@ class StatisticsDashboardView(ScrollablePanel):
             f"⏱ {format_duration_mmss(track.total_listen_seconds)}"
         )
 
-    def _render_track_row_card(
+    def _update_or_rebuild_track_rows(
         self,
         parent: ctk.CTkFrame,
-        row_idx: int,
-        title_text: str,
-        track: TrackStatisticsItem,
-        is_radio: bool = False,
-    ) -> None:
-        row_card = ctk.CTkFrame(parent, fg_color=BG_CARD_INNER, corner_radius=8)
-        row_card.grid(row=row_idx, column=0, sticky="ew", pady=3)
-        row_card.grid_columnconfigure(0, weight=1)
+        cache: _TrackListCache,
+        row_specs: list[tuple[str, str, str, str]],
+        empty_text: str,
+    ) -> bool:
+        """Reuse existing track row widgets when order is unchanged; rebuild only on structural changes."""
+        if not row_specs:
+            sig: Any = ("empty", empty_text)
+            if cache.sig == sig:
+                return False
+            cache.sig = sig
+            cache.row_keys = None
+            cache.rows.clear()
+            self._render_empty_placeholder(parent, empty_text)
+            return True
 
-        header_lbl = ctk.CTkLabel(
-            row_card,
-            text=title_text,
-            font=self._font_12_bold,
-            text_color=TEXT_PRIMARY,
-            anchor="w",
-        )
-        header_lbl.grid(row=0, column=0, sticky="ew", padx=10, pady=(6, 1))
+        sig = ("rows", tuple(row_specs))
+        if cache.sig == sig:
+            return False
 
-        metrics_lbl = ctk.CTkLabel(
-            row_card,
-            text=self._format_track_metrics_line(track, is_radio=is_radio),
-            font=self._font_11,
-            text_color=STATUS_INFO if is_radio else self._outcome_color(track),
-            anchor="w",
-        )
-        metrics_lbl.grid(row=1, column=0, sticky="ew", padx=10, pady=(0, 6))
+        ordered_keys = tuple(spec[0] for spec in row_specs)
+        if cache.row_keys == ordered_keys and len(cache.rows) == len(row_specs):
+            for (header_lbl, metrics_lbl), (_key, title_text, metrics_text, metrics_color) in zip(
+                cache.rows, row_specs
+            ):
+                header_lbl.configure(text=title_text)
+                metrics_lbl.configure(text=metrics_text, text_color=metrics_color)
+            cache.sig = sig
+            return False
+
+        self._clear_frame(parent)
+        cache.rows.clear()
+        for row_idx, (_key, title_text, metrics_text, metrics_color) in enumerate(row_specs):
+            row_card = ctk.CTkFrame(parent, fg_color=BG_CARD_INNER, corner_radius=8)
+            row_card.grid(row=row_idx, column=0, sticky="ew", pady=3)
+            row_card.grid_columnconfigure(0, weight=1)
+
+            header_lbl = ctk.CTkLabel(
+                row_card,
+                text=title_text,
+                font=self._font_12_bold,
+                text_color=TEXT_PRIMARY,
+                anchor="w",
+            )
+            header_lbl.grid(row=0, column=0, sticky="ew", padx=10, pady=(6, 1))
+
+            metrics_lbl = ctk.CTkLabel(
+                row_card,
+                text=metrics_text,
+                font=self._font_11,
+                text_color=metrics_color,
+                anchor="w",
+            )
+            metrics_lbl.grid(row=1, column=0, sticky="ew", padx=10, pady=(0, 6))
+            cache.rows.append((header_lbl, metrics_lbl))
+
+        cache.row_keys = ordered_keys
+        cache.sig = sig
+        return True
 
     def set_disconnected(self) -> None:
         """Reset statistics widgets when no JoniBox connection is active."""
         self._current_overview = None
         self._album_option_map.clear()
+        self._last_top_albums_sig = None
+        self._top_album_row_keys = None
+        self._top_album_rows.clear()
+        self._top_tracks_cache.reset()
+        self._detail_tracks_cache.reset()
+        self._last_selector_values = ["Keine Alben"]
+
         self.total_listen_time_label.configure(text="–")
         self.album_plays_label.configure(text="–")
         self.track_plays_label.configure(text="–")
@@ -336,6 +423,7 @@ class StatisticsDashboardView(ScrollablePanel):
         )
         self.album_selector_menu.configure(values=["Keine Alben"])
         self.album_selector_var.set("Keine Alben")
+        self.reset_album_stats_button.configure(state="disabled")
         self.selected_album_summary_label.configure(text="Nicht verbunden.")
         self._render_empty_placeholder(
             self.album_tracks_frame,
@@ -381,19 +469,26 @@ class StatisticsDashboardView(ScrollablePanel):
             )
             self.completion_rate_bar.set(0.0)
 
-        self._render_top_albums(overview.albums)
-        self._render_top_tracks(overview.albums)
-        self._refresh_album_selector(overview.albums)
-        self._refresh_scroll_region()
+        layout_changed = False
+        layout_changed |= self._render_top_albums(overview.albums)
+        layout_changed |= self._render_top_tracks(overview.albums)
+        layout_changed |= self._refresh_album_selector(overview.albums)
+        if layout_changed:
+            self._refresh_scroll_region()
 
-    def _render_top_albums(self, albums: list[AlbumStatisticsEntry]) -> None:
-        self._clear_frame(self.top_albums_frame)
+    def _render_top_albums(self, albums: list[AlbumStatisticsEntry]) -> bool:
         if not albums:
+            sig: Any = ("empty",)
+            if self._last_top_albums_sig == sig:
+                return False
+            self._last_top_albums_sig = sig
+            self._top_album_row_keys = None
+            self._top_album_rows.clear()
             self._render_empty_placeholder(
                 self.top_albums_frame,
                 "Noch keine Alben in der Bibliothek vorhanden.",
             )
-            return
+            return True
 
         ranked = sorted(
             albums,
@@ -405,28 +500,8 @@ class StatisticsDashboardView(ScrollablePanel):
         )
         any_played = any(album.album_stats.play_count > 0 for album in ranked)
 
-        row_idx = 0
-        if not any_played:
-            hint_lbl = ctk.CTkLabel(
-                self.top_albums_frame,
-                text="Noch keine Hörstatistiken vorhanden – alle Alben stehen auf 0 Starts.",
-                font=self._font_12,
-                text_color=TEXT_MUTED,
-                anchor="w",
-            )
-            hint_lbl.grid(row=row_idx, column=0, sticky="ew", pady=(0, 6))
-            row_idx += 1
-
+        row_specs: list[tuple[str, str, str, str]] = []
         for rank, album in enumerate(ranked, start=1):
-            row_card = ctk.CTkFrame(
-                self.top_albums_frame,
-                fg_color=BG_CARD_INNER,
-                corner_radius=8,
-            )
-            row_card.grid(row=row_idx, column=0, sticky="ew", pady=3)
-            row_card.grid_columnconfigure(0, weight=1)
-            row_idx += 1
-
             if album.is_radio:
                 badge = "📻 Radio"
                 stats_text = (
@@ -440,9 +515,54 @@ class StatisticsDashboardView(ScrollablePanel):
                     f"✓ {album.album_stats.completed_count}x komplett  •  "
                     f"⏱ {format_duration_mmss(album.album_stats.total_listen_seconds)}"
                 )
+            title_text = f"#{rank}  {album.titel}  •  {album.interpret}  [{badge}]"
+            stats_color = STATUS_INFO if album.album_stats.play_count > 0 else TEXT_MUTED
+            row_specs.append((self._album_identity_key(album), title_text, stats_text, stats_color))
+
+        sig = ("list", any_played, tuple(row_specs))
+        if self._last_top_albums_sig == sig:
+            return False
+
+        ordered_keys = (any_played, tuple(spec[0] for spec in row_specs))
+        if (
+            self._top_album_row_keys == ordered_keys
+            and len(self._top_album_rows) == len(row_specs)
+        ):
+            for (title_lbl, stats_lbl), (_key, title_text, stats_text, stats_color) in zip(
+                self._top_album_rows, row_specs
+            ):
+                title_lbl.configure(text=title_text)
+                stats_lbl.configure(text=stats_text, text_color=stats_color)
+            self._last_top_albums_sig = sig
+            return False
+
+        self._clear_frame(self.top_albums_frame)
+        self._top_album_rows.clear()
+        row_idx = 0
+        if not any_played:
+            hint_lbl = ctk.CTkLabel(
+                self.top_albums_frame,
+                text="Noch keine Hörstatistiken vorhanden – alle Alben stehen auf 0 Starts.",
+                font=self._font_12,
+                text_color=TEXT_MUTED,
+                anchor="w",
+            )
+            hint_lbl.grid(row=row_idx, column=0, sticky="ew", pady=(0, 6))
+            row_idx += 1
+
+        for album_key, title_text, stats_text, stats_color in row_specs:
+            row_card = ctk.CTkFrame(
+                self.top_albums_frame,
+                fg_color=BG_CARD_INNER,
+                corner_radius=8,
+            )
+            row_card.grid(row=row_idx, column=0, sticky="ew", pady=3)
+            row_card.grid_columnconfigure(0, weight=1)
+            row_idx += 1
+
             title_lbl = ctk.CTkLabel(
                 row_card,
-                text=f"#{rank}  {album.titel}  •  {album.interpret}  [{badge}]",
+                text=title_text,
                 font=self._font_12_bold,
                 text_color=TEXT_PRIMARY,
                 anchor="w",
@@ -453,12 +573,11 @@ class StatisticsDashboardView(ScrollablePanel):
                 row_card,
                 text=stats_text,
                 font=self._font_11,
-                text_color=STATUS_INFO if album.album_stats.play_count > 0 else TEXT_MUTED,
+                text_color=stats_color,
                 anchor="w",
             )
             stats_lbl.grid(row=1, column=0, sticky="ew", padx=10, pady=(0, 6))
 
-            album_key = self._album_identity_key(album)
             details_btn = ctk.CTkButton(
                 row_card,
                 text="Details",
@@ -470,9 +589,13 @@ class StatisticsDashboardView(ScrollablePanel):
                 command=lambda target=album_key: self.select_album(target),
             )
             details_btn.grid(row=0, column=1, rowspan=2, padx=(6, 10), pady=6)
+            self._top_album_rows.append((title_lbl, stats_lbl))
 
-    def _render_top_tracks(self, albums: list[AlbumStatisticsEntry]) -> None:
-        self._clear_frame(self.top_tracks_frame)
+        self._top_album_row_keys = ordered_keys
+        self._last_top_albums_sig = sig
+        return True
+
+    def _render_top_tracks(self, albums: list[AlbumStatisticsEntry]) -> bool:
         candidates: list[tuple[AlbumStatisticsEntry, TrackStatisticsItem]] = []
         for album in albums:
             if album.is_radio:
@@ -480,13 +603,6 @@ class StatisticsDashboardView(ScrollablePanel):
             for track in album.tracks:
                 if track.play_count > 0:
                     candidates.append((album, track))
-
-        if not candidates:
-            self._render_empty_placeholder(
-                self.top_tracks_frame,
-                "Noch keine Lieder mindestens 10 Sekunden gehört.",
-            )
-            return
 
         candidates.sort(
             key=lambda pair: (
@@ -497,13 +613,21 @@ class StatisticsDashboardView(ScrollablePanel):
             )
         )
 
-        for idx, (album, track) in enumerate(candidates[:8]):
-            self._render_track_row_card(
-                self.top_tracks_frame,
-                idx,
+        row_specs = [
+            (
+                f"{self._album_identity_key(album)}::{track.filename}",
                 f"#{idx + 1}  {track.filename}  ({album.titel})",
-                track,
+                self._format_track_metrics_line(track, is_radio=False),
+                self._outcome_color(track),
             )
+            for idx, (album, track) in enumerate(candidates[:8])
+        ]
+        return self._update_or_rebuild_track_rows(
+            self.top_tracks_frame,
+            self._top_tracks_cache,
+            row_specs,
+            "Noch keine Lieder mindestens 10 Sekunden gehört.",
+        )
 
     @staticmethod
     def _outcome_color(track: TrackStatisticsItem) -> str:
@@ -515,18 +639,23 @@ class StatisticsDashboardView(ScrollablePanel):
             return STATUS_DANGER
         return STATUS_WARNING
 
-    def _refresh_album_selector(self, albums: list[AlbumStatisticsEntry]) -> None:
+    def _refresh_album_selector(self, albums: list[AlbumStatisticsEntry]) -> bool:
         self._album_option_map.clear()
         if not albums:
             self._selected_album_key = None
-            self.album_selector_menu.configure(values=["Keine Alben"])
-            self.album_selector_var.set("Keine Alben")
+            if self._last_selector_values != ["Keine Alben"]:
+                self.album_selector_menu.configure(values=["Keine Alben"])
+                self._last_selector_values = ["Keine Alben"]
+            if self.album_selector_var.get() != "Keine Alben":
+                self.album_selector_var.set("Keine Alben")
+            self.reset_album_stats_button.configure(state="disabled")
             self.selected_album_summary_label.configure(text="Keine Alben vorhanden.")
-            self._render_empty_placeholder(
+            return self._update_or_rebuild_track_rows(
                 self.album_tracks_frame,
+                self._detail_tracks_cache,
+                [],
                 "Keine Tracks für dieses Album vorhanden.",
             )
-            return
 
         option_labels: list[str] = []
         selected_label: Optional[str] = None
@@ -543,17 +672,21 @@ class StatisticsDashboardView(ScrollablePanel):
             selected_label = option_labels[0]
             self._selected_album_key = self._album_identity_key(self._album_option_map[selected_label])
 
-        self.album_selector_menu.configure(values=option_labels)
-        self.album_selector_var.set(selected_label)
-        self._render_selected_album_details(self._album_option_map[selected_label])
+        if option_labels != self._last_selector_values:
+            self.album_selector_menu.configure(values=option_labels)
+            self._last_selector_values = list(option_labels)
+        if self.album_selector_var.get() != selected_label:
+            self.album_selector_var.set(selected_label)
+        self.reset_album_stats_button.configure(state="normal")
+        return self._render_selected_album_details(self._album_option_map[selected_label])
 
     def _on_album_menu_selected(self, chosen_label: str) -> None:
         album = self._album_option_map.get(chosen_label)
         if album is None:
             return
         self._selected_album_key = self._album_identity_key(album)
-        self._render_selected_album_details(album)
-        self._refresh_scroll_region()
+        if self._render_selected_album_details(album):
+            self._refresh_scroll_region()
 
     def select_album(self, tag_or_title: str) -> None:
         """Select an album in the per-album track breakdown by tag_id, id, folder, or title."""
@@ -569,12 +702,13 @@ class StatisticsDashboardView(ScrollablePanel):
                 album.titel,
             ):
                 self._selected_album_key = self._album_identity_key(album)
-                self.album_selector_var.set(label)
-                self._render_selected_album_details(album)
-                self._refresh_scroll_region()
+                if self.album_selector_var.get() != label:
+                    self.album_selector_var.set(label)
+                if self._render_selected_album_details(album):
+                    self._refresh_scroll_region()
                 return
 
-    def _render_selected_album_details(self, album: AlbumStatisticsEntry) -> None:
+    def _render_selected_album_details(self, album: AlbumStatisticsEntry) -> bool:
         last_played = _format_last_played_de(album.album_stats.last_played_at)
         if album.is_radio:
             summary_text = (
@@ -590,21 +724,23 @@ class StatisticsDashboardView(ScrollablePanel):
                 f"Zuletzt: {last_played}"
             )
         self.selected_album_summary_label.configure(text=summary_text)
-        self._clear_frame(self.album_tracks_frame)
-        if not album.tracks:
-            self._render_empty_placeholder(
-                self.album_tracks_frame,
-                "Keine Sender für diese Radio-Kachel vorhanden."
-                if album.is_radio
-                else "Keine Tracks für dieses Album vorhanden.",
-            )
-            return
-
-        for row_idx, track in enumerate(album.tracks):
-            self._render_track_row_card(
-                self.album_tracks_frame,
-                row_idx,
+        empty_msg = (
+            "Keine Sender für diese Radio-Kachel vorhanden."
+            if album.is_radio
+            else "Keine Tracks für dieses Album vorhanden."
+        )
+        row_specs = [
+            (
+                f"{self._album_identity_key(album)}::{track.filename}",
                 track.filename,
-                track,
-                is_radio=album.is_radio,
+                self._format_track_metrics_line(track, is_radio=album.is_radio),
+                STATUS_INFO if album.is_radio else self._outcome_color(track),
             )
+            for track in album.tracks
+        ]
+        return self._update_or_rebuild_track_rows(
+            self.album_tracks_frame,
+            self._detail_tracks_cache,
+            row_specs,
+            empty_msg,
+        )

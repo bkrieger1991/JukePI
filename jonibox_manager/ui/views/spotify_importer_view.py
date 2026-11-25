@@ -62,8 +62,8 @@ _SOURCE_MODE_LABELS: dict[str, str] = {
 _SOURCE_MODE_REVERSE: dict[str, str] = {v: k for k, v in _SOURCE_MODE_LABELS.items()}
 
 _DEFAULT_TAG_HINT = (
-    "Hinweis: Neue Kachel auf die Box legen („Übernehmen“) oder 7-Byte Seriennummer "
-    "aus NFC Tools (z. B. 04:A2:3B:…) eingeben. Für „Lokal vorbereiten“ optional."
+    "Hinweis: Optional – ohne Kachel hochladen und später per Handy-PWA zuweisen, "
+    "oder „Übernehmen“ / 7-Byte NFC-Tools Seriennummer nutzen."
 )
 
 _TRACK_ROW_STYLES: dict[str, tuple[str, str, str]] = {
@@ -106,6 +106,7 @@ class SpotifyImporterView(ScrollablePanel):
         on_delete_prepared_album: Optional[Callable[[str], None]] = None,
         on_refresh_library: Optional[Callable[[], None]] = None,
         on_delete_album: Optional[Callable[[str], None]] = None,
+        on_edit_album: Optional[Callable[[dict[str, Any]], None]] = None,
         on_search_radio: Optional[Callable[[], None]] = None,
         on_test_radio_stream: Optional[Callable[[], None]] = None,
         default_smb_path: str = DEFAULT_SMB_SHARE_ROOT,
@@ -125,6 +126,7 @@ class SpotifyImporterView(ScrollablePanel):
         self._on_delete_prepared_album = on_delete_prepared_album
         self._on_refresh_library = on_refresh_library
         self._on_delete_album = on_delete_album
+        self._on_edit_album = on_edit_album
         self._on_search_radio = on_search_radio
         self._on_test_radio_stream = on_test_radio_stream
 
@@ -135,6 +137,7 @@ class SpotifyImporterView(ScrollablePanel):
         self._prepared_rows: list[ctk.CTkFrame] = []
         self._prepared_action_buttons: list[ctk.CTkButton] = []
         self._library_rows: list[ctk.CTkFrame] = []
+        self._library_albums: list[dict[str, Any]] = []
         self._radio_preset_map: dict[str, RadioStationPreset] = {
             preset.display_label: preset for preset in CURATED_KIDS_PRESETS
         }
@@ -759,8 +762,32 @@ class SpotifyImporterView(ScrollablePanel):
         )
         self.refresh_library_button.grid(row=0, column=1, sticky="e")
 
+        filter_bar = ctk.CTkFrame(card, fg_color="transparent")
+        filter_bar.grid(row=2, column=0, sticky="ew", padx=16, pady=(0, 8))
+        filter_bar.grid_columnconfigure(0, weight=1)
+
+        self.library_search_entry = ctk.CTkEntry(
+            filter_bar,
+            placeholder_text="Bibliothek durchsuchen (Titel, Interpret, Kachel-ID) …",
+            height=32,
+        )
+        self.library_search_entry.grid(row=0, column=0, sticky="ew", padx=(0, 8))
+        self.library_search_entry.bind("<KeyRelease>", lambda _e: self._render_library_rows())
+
+        self.library_filter_menu = ctk.CTkOptionMenu(
+            filter_bar,
+            values=["Alle", "⚠️ Ohne Kachel", "🎵 Alben", "📖 Hörbücher", "📻 Radio"],
+            width=165,
+            fg_color=ACCENT_SECONDARY,
+            button_color=ACCENT_PRIMARY,
+            button_hover_color=ACCENT_HOVER,
+            command=lambda _val: self._render_library_rows(),
+        )
+        self.library_filter_menu.set("Alle")
+        self.library_filter_menu.grid(row=0, column=1, sticky="e")
+
         self.library_list_frame = ctk.CTkFrame(card, fg_color="transparent")
-        self.library_list_frame.grid(row=2, column=0, sticky="ew", padx=16, pady=(0, 14))
+        self.library_list_frame.grid(row=3, column=0, sticky="ew", padx=16, pady=(0, 14))
         self.library_list_frame.grid_columnconfigure(0, weight=1)
 
         self.update_library_list([])
@@ -1757,12 +1784,20 @@ class SpotifyImporterView(ScrollablePanel):
             self._on_delete_prepared_album(folder_name)
 
     def update_library_list(self, albums: list[dict[str, Any]]) -> None:
-        """Rebuild the list of albums currently indexed on the JoniBox."""
+        """Store and render the list of albums currently indexed on the JoniBox."""
+        self._library_albums = [dict(a) for a in (albums or [])]
+        self._render_library_rows()
+
+    def _render_library_rows(self) -> None:
+        """Filter and render library album rows in library_list_frame."""
         self._clear_rows(self._library_rows)
+        albums = self._library_albums
 
         count = len(albums)
+        unassigned_count = sum(1 for a in albums if not str(a.get("tag_id") or "").strip())
         noun = "Album" if count == 1 else "Alben"
-        self.library_count_label.configure(text=f"{count} {noun} auf der JoniBox")
+        suffix = f" ({unassigned_count} ohne Kachel)" if unassigned_count > 0 else ""
+        self.library_count_label.configure(text=f"{count} {noun} auf der JoniBox{suffix}")
 
         if not albums:
             empty_row = ctk.CTkFrame(self.library_list_frame, fg_color=BG_CARD_INNER, corner_radius=8)
@@ -1777,14 +1812,56 @@ class SpotifyImporterView(ScrollablePanel):
             self._refresh_scroll_region()
             return
 
-        for idx, album in enumerate(albums):
+        query = self.library_search_entry.get().strip().lower()
+        selected_filter = self.library_filter_menu.get()
+        filtered: list[dict[str, Any]] = []
+        for album in albums:
+            tag_val = str(album.get("tag_id") or "").strip()
+            media_type = str(album.get("media_type") or album.get("type") or "album").strip().lower()
+            is_audiobook = bool(album.get("audiobook"))
+            if selected_filter == "⚠️ Ohne Kachel" and tag_val:
+                continue
+            if selected_filter == "📻 Radio" and media_type != "radio":
+                continue
+            if selected_filter == "📖 Hörbücher" and (media_type == "radio" or not is_audiobook):
+                continue
+            if selected_filter == "🎵 Alben" and (media_type == "radio" or is_audiobook):
+                continue
+            if query:
+                haystack = " ".join(
+                    [
+                        str(album.get("titel") or ""),
+                        str(album.get("interpret") or ""),
+                        tag_val,
+                        str(album.get("folder") or ""),
+                    ]
+                ).lower()
+                if query not in haystack:
+                    continue
+            filtered.append(album)
+
+        if not filtered:
+            empty_row = ctk.CTkFrame(self.library_list_frame, fg_color=BG_CARD_INNER, corner_radius=8)
+            empty_row.grid(row=0, column=0, sticky="ew")
+            ctk.CTkLabel(
+                empty_row,
+                text="Keine passenden Kacheln für diesen Filter gefunden.",
+                font=self._font_12,
+                text_color=TEXT_MUTED,
+            ).grid(row=0, column=0, padx=12, pady=10, sticky="w")
+            self._library_rows.append(empty_row)
+            self._refresh_scroll_region()
+            return
+
+        for idx, album in enumerate(filtered):
             titel = str(album.get("titel") or album.get("folder") or "Unbekanntes Album")
             interpret = str(album.get("interpret") or "Unbekannter Künstler")
-            tag_id = str(album.get("tag_id") or "–")
+            raw_tag = str(album.get("tag_id") or "").strip()
+            tag_text = f"Kachel: {raw_tag}" if raw_tag else "⚠️ Noch ohne Kachel"
             track_count = int(album.get("track_count") or 0)
             media_type = str(album.get("media_type") or album.get("type") or "album").strip().lower()
             station_count = int(album.get("station_count") or 0)
-            album_id = str(album.get("id") or album.get("tag_id") or album.get("folder") or "")
+            album_id = str(album.get("id") or album.get("folder") or raw_tag or "")
 
             row = ctk.CTkFrame(self.library_list_frame, fg_color=BG_CARD_INNER, corner_radius=8)
             row.grid(row=idx, column=0, sticky="ew", pady=(0, 6))
@@ -1792,22 +1869,33 @@ class SpotifyImporterView(ScrollablePanel):
 
             if media_type == "radio":
                 radio_detail = f"{station_count} Sender" if station_count > 1 else "LIVE"
-                info_text = f"📻 {titel}  •  {interpret}\nKachel: {tag_id}  •  📻 Radio ({radio_detail})"
+                info_text = f"📻 {titel}  •  {interpret}\n{tag_text}  •  📻 Radio ({radio_detail})"
             else:
                 type_icon = "📖" if album.get("audiobook") else "🎵"
                 audiobook_suffix = "  •  📖 Hörbuch" if album.get("audiobook") else ""
                 info_text = (
                     f"{type_icon} {titel}  •  {interpret}\n"
-                    f"Kachel: {tag_id}  •  {track_count} Titel{audiobook_suffix}"
+                    f"{tag_text}  •  {track_count} Titel{audiobook_suffix}"
                 )
             ctk.CTkLabel(
                 row,
                 text=info_text,
                 font=self._font_12,
-                text_color=TEXT_PRIMARY,
+                text_color=STATUS_WARNING if not raw_tag else TEXT_PRIMARY,
                 justify="left",
                 anchor="w",
             ).grid(row=0, column=0, sticky="w", padx=12, pady=8)
+
+            edit_btn = ctk.CTkButton(
+                row,
+                text="✏️ Bearbeiten",
+                width=110,
+                height=30,
+                fg_color=ACCENT_PRIMARY,
+                hover_color=ACCENT_HOVER,
+                command=lambda alb=dict(album): self._edit_album_clicked(alb),
+            )
+            edit_btn.grid(row=0, column=1, padx=(4, 4), pady=8, sticky="e")
 
             del_btn = ctk.CTkButton(
                 row,
@@ -1818,10 +1906,14 @@ class SpotifyImporterView(ScrollablePanel):
                 hover_color=STATUS_DANGER_HOVER,
                 command=lambda aid=album_id: self._delete_album_clicked(aid),
             )
-            del_btn.grid(row=0, column=1, padx=12, pady=8, sticky="e")
+            del_btn.grid(row=0, column=2, padx=(4, 12), pady=8, sticky="e")
             self._library_rows.append(row)
 
         self._refresh_scroll_region()
+
+    def _edit_album_clicked(self, album: dict[str, Any]) -> None:
+        if self._on_edit_album is not None and album:
+            self._on_edit_album(album)
 
     def _delete_album_clicked(self, album_id: str) -> None:
         if self._on_delete_album is not None and album_id:

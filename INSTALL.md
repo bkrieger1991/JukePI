@@ -39,7 +39,7 @@ This document describes the complete setup procedures for both the **JoniBox Ras
 3. **Reboot Once After Initial Setup:**
    When `jonibox-install.sh` finishes a fresh setup, it reports `REBOOT REQUIRED` because SPI, group memberships, `config.txt`/`cmdline.txt`, and the Plymouth initramfs were updated. Reboot once via SSH (`ssh jonibox@jonibox "sudo reboot"`): after rebooting, the device displays the custom JoniBox boot splash and enters the full-screen kiosk automatically.
 
-The script idempotently installs missing `apt` and `pip3` packages (`mpv`, `pygame`, `wlopm`, `wlr-randr`, `plymouth`, `plymouth-themes`, `mfrc522`, `fastapi`, `uvicorn`, `python-multipart`), enables SPI/audio, configures user groups (`spi`, `gpio`, `audio`, `input`, `video`, `render`, `netdev`, `tty`), sets up passwordless maintenance (`/etc/sudoers.d/jonibox`), configures **Silent Boot**, installs the custom **Plymouth boot splash (`jonibox`)**, strips the desktop taskbar/icons while setting the splash image as desktop wallpaper, configures the Samba `[Musik]` share, and installs/enables `jonibox.service` (including `WAYLAND_DISPLAY=wayland-0`).
+The script idempotently installs missing `apt` and `pip3` packages (`mpv`, `pygame`, `pillow`, `wlopm`, `wlr-randr`, `plymouth`, `plymouth-themes`, `mfrc522`, `fastapi`, `uvicorn`, `python-multipart`), enables SPI/audio, configures user groups (`spi`, `gpio`, `audio`, `input`, `video`, `render`, `netdev`, `tty`), sets up passwordless maintenance (`/etc/sudoers.d/jonibox`), configures **Silent Boot**, installs the custom **Plymouth boot splash (`jonibox`)**, strips the desktop taskbar/icons while setting the splash image as desktop wallpaper, configures the Samba `[Musik]` share, and installs/enables `jonibox.service` (including `WAYLAND_DISPLAY=wayland-0`).
 
 ### 1.1 Supported Hardware & OS
 - **Board:** Raspberry Pi 3B
@@ -73,6 +73,7 @@ Update the system and install `mpv`, Pygame, SPI/GPIO libraries, PipeWire audio,
 sudo apt update && sudo apt upgrade -y
 sudo apt install -y \
   mpv \
+  python3-pil \
   python3-pygame \
   python3-pip \
   python3-spidev \
@@ -82,8 +83,11 @@ sudo apt install -y \
   pipewire-pulse \
   wlopm \
   x11-xserver-utils \
-  samba
+  samba \
+  espeak-ng
 ```
+
+*(Note: `espeak-ng` is optional and provides offline German text-to-speech for Milestone 9 Parent Announcements. If omitted, JoniBox plays the notification chime and displays the fullscreen text banner cleanly.)*
 
 ### 1.4 Enable SPI & Configure Permissions
 
@@ -241,7 +245,11 @@ curl -s http://localhost:8080/api/status/last-unknown-tag
 curl -s http://localhost:8080/api/settings | python3 -m json.tool
 curl -s http://localhost:8080/api/library | python3 -m json.tool
 curl -s -X POST http://localhost:8080/api/library/rescan
+curl -s http://localhost:8080/api/announce/presets | python3 -m json.tool
 ```
+
+- **Smartphone Parent PWA (Milestones 9 & 11):**
+  Parents can open `http://jonibox.local:8080/` (or `https://jonibox/` once Trusted Local HTTPS is enabled) directly in any smartphone browser—or open the QR pairing dialog via **„📱 Smartphone-App“** in `JoniBox Manager`. If `network.api_token` is configured, append `?token=<api_token>` on the first visit (saved automatically in browser `localStorage`).
 
 ### 1.12 Appliance Polish, Silent Boot & Kiosk Mode (Milestone 6)
 
@@ -279,6 +287,52 @@ All Milestone 6 appliance steps are automated idempotently by `./jonibox-install
    # 4. Reboot and confirm: custom JoniBox splash -> seamless JoniBox Pygame UI, zero Linux text/taskbar
    sudo reboot
    ```
+
+### 1.13 Mobile Parent PWA, Trusted Local HTTPS & Alarm Clock (Milestone 11)
+
+1. **Local Alarm Ringtones (`Alarms/`):**
+   - Place `.mp3` ringtone files into `Alarms/` in the repository root. Running `.\deploy.ps1` synchronizes them automatically into `/home/jonibox/Alarms/` on the Raspberry Pi.
+   - Alarms are persisted in `/home/jonibox/alarms.json`. If `Alarms/` is empty or an `.mp3` file is missing, JoniBox falls back to its built-in pure-Python chime automatically.
+
+2. **Primary Blueprint: Trusted Local HTTPS (Local Root CA + Caddy Reverse Proxy):**
+   Serving the PWA over trusted HTTPS unlocks Home Screen installation (`manifest.webmanifest` + root Service Worker `/sw.js`), native browser microphone recording (`MediaRecorder`), and Android Chrome Web NFC (`NDEFReader`).
+
+   Run the idempotent setup script once on the Raspberry Pi:
+   ```bash
+   sudo /home/jonibox/scripts/setup_https.sh
+   ```
+   This installs `openssl` + `caddy`, creates `/etc/jonibox/certs/rootCA.crt` (ECDSA P-256, 10 years, private key `0600` never exposed), issues a **397-day** leaf certificate with SANs (`DNS:jonibox`, `DNS:jonibox.local`, and the Pi's LAN IP), configures Caddy on `:443 -> 127.0.0.1:8080` (keeping `/setup` reachable on `:80`), and enables `jonibox-cert-renew.timer` for monthly automatic renewal.
+
+   **Parent Device Onboarding (One-Time per Phone/PC):**
+   Open `http://jonibox.local/setup` (or `http://<pi-ip>:8080/setup`), download `jonibox-rootCA.crt`, and trust it once:
+   - **iOS / iPadOS:** Tap *Allow* → *Settings → General → VPN & Device Management* (install profile) → *Settings → General → About → Certificate Trust Settings* (enable full trust). Then open `https://jonibox/` in Safari and tap *Share → Add to Home Screen*.
+   - **Android (Chrome):** *Settings → Security → Encryption & credentials → Install a certificate → CA certificate* → choose `jonibox-rootCA.crt`. Then open `https://jonibox/` in Chrome and tap *Install app*.
+   - **Windows:** Double-click `jonibox-rootCA.crt` → *Install Certificate → Local Machine → Trusted Root Certification Authorities*.
+
+3. **Alternative Blueprint: Let's Encrypt DNS-01 (Zero Client CA Setup):**
+   If you own a public domain (e.g. `jonibox.yourdomain.de`) and operate local DNS overrides (Fritz!Box DNS rebind / Pi-hole / AdGuard Home) pointing `jonibox.yourdomain.de` exclusively to the Pi's private LAN IP (no router port-forwarding needed), you can use Caddy with a DNS-01 provider module (e.g., Cloudflare/Hetzner) instead of the Local Root CA:
+   ```caddyfile
+   jonibox.yourdomain.de {
+       tls {
+           dns cloudflare {env.CF_API_TOKEN}
+       }
+       reverse_proxy 127.0.0.1:8080
+   }
+   ```
+   Publicly trusted Let's Encrypt certificates then work immediately on all phones without installing any CA profile.
+
+### 1.14 Library Editor & Smartphone PWA NFC Tagging (Milestone 12)
+
+- **Optional `python3-pil` on Raspberry Pi:** `jonibox-install.sh` installs `python3-pil` so `PUT /api/library/{id}/cover` can crop and normalize uploaded smartphone cover photos to `600×600` RGB JPEGs directly (with a built-in Pygame fallback if Pillow is absent).
+- **Tag-Free Upload → Smartphone NFC Tagging:** Parents can upload albums, audiobooks, or radio tiles from `JoniBox Manager` without entering a `tag_id`. Unassigned uploads appear in the PWA (`📚 Bibliothek` → **`⚠️ Ohne Kachel`**) and can be tagged via:
+  - **Android Chrome (HTTPS PWA):** Tap **`📱 Kachel ans Handy halten`** (`NDEFReader`) and hold a blank NTAG213/215 tile to the phone's back.
+  - **iOS Safari / Universal Fallback:** Tap **`⚡ Kachel auf JoniBox legen`** and place the tile onto the JoniBox reader (or paste a serial manually).
+- **Full Desktop Library Editor (`JoniBox Manager`):** Click **`✏️ Bearbeiten`** next to any album in the library list to edit titles, artists, audiobook flags, cover artwork, NFC tag assignment, per-track display names, multi-station radio URLs, and saved progress/statistics.
+
+### 1.15 Automatic Volume Normalization (Milestone 14)
+
+- **Zero Additional Pi Dependencies:** Local album and audiobook normalization uses `mpv`'s built-in ReplayGain engine (`--replaygain`, `--replaygain-preamp`, `--replaygain-fallback`, `--replaygain-clip=no`) and live web radio leveling uses `mpv`'s built-in `lavfi` `dynaudnorm` filter chain. No additional `apt` or `pip` packages are required on the Raspberry Pi.
+- **Configuration (`config.json`):** Settings live under `audio_normalization` (`enabled`, `mode`, `target_lufs`, `preamp_db`, `untagged_fallback_db`, `radio_leveling_enabled`, `radio_gain_db`, `prevent_clipping`) and take effect immediately without restarting `mpv`.
 
 ---
 
@@ -373,7 +427,7 @@ python jonibox_manager/main.py --host 192.168.178.50 --port 8080 --token "<api-t
 
 Switch to the **„🎵 Alben-Upload“** tab in `JoniBox Manager` (or click **„🎵 Spotify-Album importieren“** on the dashboard):
 
-1. **Spotify / Lokale Ordner:** Choose **„🎵 Spotify-Link“** (URL + `spotdl`) or **„📁 Lokales Verzeichnis“** (existing `.mp3`/`.ogg`/`.flac`/`.wav`/`.m4a` folder), inspect cover/metadata/tracks, optionally enable **„📖 Als Hörbuch markieren“**, assign or adopt the NFC tag, and deploy or stage locally.
+1. **Spotify / Lokale Ordner:** Choose **„🎵 Spotify-Link“** (URL + `spotdl`) or **„📁 Lokales Verzeichnis“** (existing `.mp3`/`.ogg`/`.flac`/`.wav`/`.m4a` folder), inspect cover/metadata/tracks, optionally enable **„📖 Als Hörbuch markieren“**, assign or adopt the NFC tag, and deploy or stage locally. Newly imported albums are automatically analyzed via `ffmpeg` (`ebur128`) and losslessly tagged with ReplayGain 2.0 metadata via `mutagen` (target `-18.0 LUFS`, zero re-encoding). Use **„🔊 Bestehende Bibliothek normalisieren (ReplayGain)“** in the **„⚙️ Einstellungen“** tab to scan existing albums over SMB (`\\jonibox\Musik`).
 2. **Webradio-Kacheln (Milestone 7):** Switch the source selector to **„📻 Webradio“**. Select a curated German kids' preset, search stations via `radio-browser.info`, or enter a direct `http://`/`https://` stream URL (`.mp3`, `.aac`, `.m3u`, `.pls`, `.m3u8`), test reachability via **„▶ Testen“**, optionally add additional stations for Prev/Next zapping, and deploy or stage locally. No additional Raspberry Pi OS or Windows pip dependencies are required beyond `mpv`, `requests`, and `Pillow`.
 
 #### Building the Self-Contained All-in-One Windows Executable (`build_windows.ps1`)

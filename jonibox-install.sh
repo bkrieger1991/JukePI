@@ -316,6 +316,7 @@ else
     mpv
     python3
     python3-pip
+    python3-pil
     python3-pygame
     python3-spidev
     python3-rpi.gpio
@@ -336,6 +337,7 @@ else
     pixbuf-loader
     plymouth-label
     unclutter
+    espeak-ng
   )
   MISSING_APT=()
   for pkg in "${APT_PACKAGES[@]}"; do
@@ -431,7 +433,7 @@ fi
 # [4/9] Directories, runtime files, config.json & sudoers
 # ---------------------------------------------------------------------------
 echo "==> [4/9] Preparing directories, runtime files, config.json, and sudoers..."
-run_root mkdir -p "$JONIBOX_DIR/music" "$JONIBOX_DIR/assets"
+run_root mkdir -p "$JONIBOX_DIR/music" "$JONIBOX_DIR/assets" "$JONIBOX_DIR/Alarms" "$JONIBOX_DIR/scripts"
 run_root chmod 0777 "$JONIBOX_DIR/music"
 
 if [[ "$SCRIPT_DIR" != "$JONIBOX_DIR" && -d "$SCRIPT_DIR/jonibox" ]]; then
@@ -440,6 +442,14 @@ if [[ "$SCRIPT_DIR" != "$JONIBOX_DIR" && -d "$SCRIPT_DIR/jonibox" ]]; then
 
   if [[ -d "$SCRIPT_DIR/assets" ]]; then
     run_root cp -r "$SCRIPT_DIR/assets/." "$JONIBOX_DIR/assets/"
+  fi
+
+  if [[ -d "$SCRIPT_DIR/Alarms" ]]; then
+    run_root cp -r "$SCRIPT_DIR/Alarms/." "$JONIBOX_DIR/Alarms/"
+  fi
+
+  if [[ -d "$SCRIPT_DIR/scripts" ]]; then
+    run_root cp -r "$SCRIPT_DIR/scripts/." "$JONIBOX_DIR/scripts/"
   fi
 
   shopt -s nullglob
@@ -492,13 +502,16 @@ EOF
   fi
 fi
 
-for path in "$JONIBOX_DIR/jonibox" "$JONIBOX_DIR/music" "$JONIBOX_DIR/assets" "$JONIBOX_DIR/config.json"; do
+for path in "$JONIBOX_DIR/jonibox" "$JONIBOX_DIR/music" "$JONIBOX_DIR/assets" "$JONIBOX_DIR/Alarms" "$JONIBOX_DIR/scripts" "$JONIBOX_DIR/config.json"; do
   if [[ -e "$path" ]]; then
     run_root chown -R "$JONIBOX_USER:$JONIBOX_GROUP" "$path"
   fi
 done
 if [[ -f "$JONIBOX_DIR/jonibox/main.py" ]]; then
   run_root chmod +x "$JONIBOX_DIR/jonibox/main.py"
+fi
+if [[ -f "$JONIBOX_DIR/scripts/setup_https.sh" ]]; then
+  run_root chmod +x "$JONIBOX_DIR/scripts/setup_https.sh"
 fi
 
 SUDOERS_TMP="$(mktemp)"

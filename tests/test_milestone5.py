@@ -997,12 +997,7 @@ class TestOfflineAlbumPreparation(unittest.TestCase):
             self.assertTrue(spotify_importer.delete_prepared_album(local_res.folder_name))
             self.assertEqual(len(spotify_importer.list_prepared_albums()), 1)
 
-            # 6. Deploying a prepared album without any tag_id fails cleanly with German message
-            missing_tag_res = spotify_importer.deploy_prepared_album(spot_res.folder_name)
-            self.assertFalse(missing_tag_res.success)
-            self.assertIn("Kachel-UID", missing_tag_res.error_message or "")
-
-            # 7. Connect live backend and deploy staged Spotify album with a new tag_id
+            # 6. Deploying a prepared album without tag_id succeeds as an unassigned upload (Milestone 12)
             backend = _LiveBackendHarness(os.path.join(tmpdir, "pi"))
             self.addCleanup(backend.stop)
             live_transport = LocalNetworkTransport(
@@ -1011,6 +1006,19 @@ class TestOfflineAlbumPreparation(unittest.TestCase):
             self.addCleanup(live_transport.close)
             spotify_importer.transport = live_transport
 
+            unassigned_deploy = spotify_importer.deploy_prepared_album(
+                spot_res.folder_name,
+                deploy_mode="rest",
+            )
+            self.assertTrue(unassigned_deploy.success, unassigned_deploy.error_message)
+            self.assertEqual(unassigned_deploy.tag_id, "")
+            self.assertIsNone(backend.library_scanner.get_album(""))
+            unassigned_album = backend.library_scanner.find_album(spot_res.folder_name)
+            self.assertIsNotNone(unassigned_album)
+            assert unassigned_album is not None
+            self.assertFalse(unassigned_album.assigned)
+
+            # 7. Assign a tag_id later via deploy_prepared_album and verify RFID playback
             deployed = spotify_importer.deploy_prepared_album(
                 spot_res.folder_name,
                 tag_id="OFFLINE_TO_BOX_99",

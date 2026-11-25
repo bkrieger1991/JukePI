@@ -10,6 +10,7 @@ import threading
 import time
 from typing import Any, Optional
 
+from jonibox.config_manager import AudioNormalizationConfig
 from jonibox.library_scanner import is_valid_stream_url
 
 logger = logging.getLogger(__name__)
@@ -42,13 +43,44 @@ class AudioEngine:
         socket_path: str = "/tmp/mpvsocket",
         startup_volume: int = 35,
         max_hardware_limit: int = 100,
+        normalization_config: Optional[AudioNormalizationConfig] = None,
     ) -> None:
         self.socket_path: str = socket_path
         self.startup_volume: int = max(0, min(100, int(startup_volume)))
         self.virtual_volume: float = float(self.startup_volume)
         self.max_hardware_limit: int = max(1, min(100, int(max_hardware_limit)))
+        self.normalization_config: AudioNormalizationConfig = (
+            normalization_config or AudioNormalizationConfig()
+        )
+        self._applied_replaygain_props: dict[str, Any] = self.build_mpv_replaygain_properties(
+            self.normalization_config
+        )
+        self._active_audio_filter: str = ""
         self._process: Optional[subprocess.Popen[bytes]] = None
         self._lock = threading.RLock()
+
+    @staticmethod
+    def build_mpv_replaygain_properties(config: AudioNormalizationConfig) -> dict[str, Any]:
+        """Translate AudioNormalizationConfig into mpv ReplayGain property values."""
+        mode = config.mode if config.mode in ("album", "track") else "album"
+        return {
+            "replaygain": mode if config.enabled else "no",
+            "replaygain-preamp": round(float(config.preamp_db), 2),
+            "replaygain-fallback": round(float(config.untagged_fallback_db), 2),
+            "replaygain-clip": "no" if config.prevent_clipping else "yes",
+        }
+
+    @staticmethod
+    def build_radio_audio_filter(config: AudioNormalizationConfig) -> str:
+        """Build a conservative dynaudnorm filter chain exclusively for live web radio."""
+        if not config.enabled or not config.radio_leveling_enabled:
+            return ""
+        chain: list[str] = []
+        gain_db = float(config.radio_gain_db)
+        if abs(gain_db) >= 0.05:
+            chain.append(f"volume={gain_db:+.1f}dB")
+        chain.append("dynaudnorm=f=500:g=31:p=0.9:m=6.0:s=12.0")
+        return f"lavfi=[{','.join(chain)}]"
 
     @staticmethod
     def virtual_to_real_volume(virtual_volume: float, max_hardware_limit: int) -> float:
@@ -74,6 +106,7 @@ class AudioEngine:
             initial_real_volume = int(
                 round(self.virtual_to_real_volume(self.virtual_volume, self.max_hardware_limit))
             )
+            replaygain_props = self.build_mpv_replaygain_properties(self.normalization_config)
             cmd = [
                 "mpv",
                 "--idle=yes",
@@ -81,6 +114,10 @@ class AudioEngine:
                 f"--input-ipc-server={self.socket_path}",
                 "--no-video",
                 f"--volume={initial_real_volume}",
+                f"--replaygain={replaygain_props['replaygain']}",
+                f"--replaygain-preamp={replaygain_props['replaygain-preamp']}",
+                f"--replaygain-fallback={replaygain_props['replaygain-fallback']}",
+                f"--replaygain-clip={replaygain_props['replaygain-clip']}",
             ]
             try:
                 self._process = subprocess.Popen(
@@ -228,6 +265,36 @@ class AudioEngine:
                     all_ok = False
         return all_ok
 
+    def clear_audio_filter(self, force: bool = False) -> None:
+        """Clear any active mpv audio filter chain (e.g. when leaving web radio)."""
+        with self._lock:
+            if force or self._active_audio_filter:
+                self.set_property("af", "")
+                self._active_audio_filter = ""
+
+    def apply_normalization_config(
+        self,
+        config: AudioNormalizationConfig,
+        is_radio_active: bool = False,
+        force: bool = False,
+    ) -> None:
+        """Apply ReplayGain and radio leveling settings dynamically over mpv IPC."""
+        with self._lock:
+            self.normalization_config = config
+            target_props = self.build_mpv_replaygain_properties(config)
+            if force or target_props != self._applied_replaygain_props:
+                for prop_name, prop_value in target_props.items():
+                    self.set_property(prop_name, prop_value)
+                self._applied_replaygain_props = target_props
+
+            if is_radio_active:
+                target_af = self.build_radio_audio_filter(config)
+                if target_af != self._active_audio_filter:
+                    self.set_property("af", target_af)
+                    self._active_audio_filter = target_af
+            elif self._active_audio_filter:
+                self.clear_audio_filter()
+
     def load_album_files(
         self,
         files: list[str],
@@ -237,6 +304,7 @@ class AudioEngine:
         """Replace the current mpv playlist with files and start playback."""
         if not files:
             return
+        self.clear_audio_filter()
         clamped_index = max(0, min(len(files) - 1, int(start_index)))
         clamped_pos = max(0.0, float(start_time_pos))
 
@@ -267,6 +335,21 @@ class AudioEngine:
                     if retry_resp is not None and retry_resp.get("error") in (None, "success"):
                         break
 
+    def clear_loop(self) -> None:
+        """Reset mpv file looping back to disabled after alarm playback stops."""
+        self.set_property("loop-file", "no")
+
+    def load_alarm_file(self, file_path: str, loop: bool = True) -> bool:
+        """Stop active playback and play a local alarm audio file (looped by default)."""
+        if not file_path:
+            return False
+        self.clear_audio_filter()
+        self.send_command(["stop"])
+        self.set_property("loop-file", "inf" if loop else "no")
+        self.send_command(["loadfile", file_path, "replace"])
+        self.play()
+        return True
+
     def load_stream(self, url: str, connect_timeout_seconds: int = 10) -> bool:
         """Stop active playback and connect mpv to a live HTTP/HTTPS radio stream."""
         if not is_valid_stream_url(url):
@@ -276,6 +359,12 @@ class AudioEngine:
         clean_url = url.strip()
         timeout_val = max(2, int(connect_timeout_seconds))
         self.send_command(["stop"])
+        radio_af = self.build_radio_audio_filter(self.normalization_config)
+        if radio_af:
+            self.set_property("af", radio_af)
+            self._active_audio_filter = radio_af
+        else:
+            self.clear_audio_filter()
         self.set_property("network-timeout", timeout_val)
         self.send_command(["loadfile", clean_url, "replace"])
         self.play()

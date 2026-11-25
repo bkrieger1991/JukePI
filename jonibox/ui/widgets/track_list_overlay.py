@@ -8,6 +8,7 @@ import pygame
 
 from jonibox.library_scanner import Album
 from jonibox.state_machine import ScreenMode, StateMachine
+from jonibox.ui.ambient_theme import AmbientPalette, lerp_color
 from jonibox.ui.widgets.progress_bar import format_time
 
 logger = logging.getLogger(__name__)
@@ -326,6 +327,7 @@ class TrackListOverlay:
         fonts: dict[str, pygame.font.Font],
         state: StateMachine,
         cover_surface: Optional[pygame.Surface] = None,
+        ambient_palette: Optional[AmbientPalette] = None,
     ) -> None:
         """Render the fullscreen header, scrollable track/station rows, and page rail."""
         if not self.validate_state(state):
@@ -338,10 +340,29 @@ class TrackListOverlay:
         self.scroll_offset = self._clamp_scroll(self.scroll_offset, total_items)
         active_idx = _active_item_index(state, total_items)
 
-        screen.fill((16, 20, 26))
-        self._draw_header(screen, fonts, album, total_items, cover_surface)
-        self._draw_rows(screen, fonts, items, active_idx)
-        self._draw_navigation_rail(screen, fonts, total_items)
+        bg_fill = ambient_palette.bg_bottom if ambient_palette is not None else (16, 20, 26)
+        screen.fill(bg_fill)
+        self._draw_header(
+            screen,
+            fonts,
+            album,
+            total_items,
+            cover_surface,
+            ambient_palette=ambient_palette,
+        )
+        self._draw_rows(
+            screen,
+            fonts,
+            items,
+            active_idx,
+            ambient_palette=ambient_palette,
+        )
+        self._draw_navigation_rail(
+            screen,
+            fonts,
+            total_items,
+            ambient_palette=ambient_palette,
+        )
 
     def _draw_header(
         self,
@@ -350,12 +371,19 @@ class TrackListOverlay:
         album: Album,
         total_items: int,
         cover_surface: Optional[pygame.Surface],
+        ambient_palette: Optional[AmbientPalette] = None,
     ) -> None:
         """Render the top header bar with thumbnail, album title, and close button."""
-        pygame.draw.rect(screen, (24, 30, 40), self.HEADER_RECT)
+        header_bg = ambient_palette.card_tint if ambient_palette is not None else (24, 30, 40)
+        divider_col = (
+            lerp_color(ambient_palette.card_tint, ambient_palette.accent_color, 0.45)
+            if ambient_palette is not None
+            else (46, 58, 76)
+        )
+        pygame.draw.rect(screen, header_bg, self.HEADER_RECT)
         pygame.draw.line(
             screen,
-            (46, 58, 76),
+            divider_col,
             (0, self.HEADER_RECT.height - 1),
             (self.SCREEN_WIDTH, self.HEADER_RECT.height - 1),
             2,
@@ -402,6 +430,7 @@ class TrackListOverlay:
         fonts: dict[str, pygame.font.Font],
         items: list[OverlayListItem],
         active_idx: int,
+        ambient_palette: Optional[AmbientPalette] = None,
     ) -> None:
         """Render visible list rows clipped inside VIEWPORT_RECT."""
         prev_clip = None
@@ -430,10 +459,15 @@ class TrackListOverlay:
                 )
 
                 if is_active:
-                    bg_color = (22, 68, 118)
-                    border_color = (0, 175, 255)
+                    if ambient_palette is not None:
+                        bg_color = lerp_color(ambient_palette.bg_top, ambient_palette.accent_color, 0.22)
+                        border_color = ambient_palette.accent_color
+                        num_color = lerp_color(ambient_palette.accent_color, (255, 255, 255), 0.45)
+                    else:
+                        bg_color = (22, 68, 118)
+                        border_color = (0, 175, 255)
+                        num_color = (120, 220, 255)
                     border_width = 2
-                    num_color = (120, 220, 255)
                     title_color = (255, 255, 255)
                 elif is_pressed:
                     bg_color = (38, 48, 64)
@@ -442,8 +476,16 @@ class TrackListOverlay:
                     num_color = (165, 185, 210)
                     title_color = (240, 245, 255)
                 else:
-                    bg_color = (25, 32, 43)
-                    border_color = (42, 52, 68)
+                    if ambient_palette is not None:
+                        bg_color = ambient_palette.card_tint
+                        border_color = lerp_color(
+                            ambient_palette.card_tint,
+                            ambient_palette.accent_color,
+                            0.25,
+                        )
+                    else:
+                        bg_color = (25, 32, 43)
+                        border_color = (42, 52, 68)
                     border_width = 1
                     num_color = (135, 152, 175)
                     title_color = (225, 234, 246)
@@ -486,6 +528,7 @@ class TrackListOverlay:
         screen: pygame.Surface,
         fonts: dict[str, pygame.font.Font],
         total_items: int,
+        ambient_palette: Optional[AmbientPalette] = None,
     ) -> None:
         """Render the right-edge Page Up / Page Down buttons and visual scrollbar."""
         max_scroll = self._max_scroll(total_items)
@@ -512,7 +555,12 @@ class TrackListOverlay:
                 self.SCROLLBAR_TRACK_RECT.width,
                 thumb_h,
             )
-            pygame.draw.rect(screen, (0, 165, 240), thumb_rect, border_radius=6)
+            thumb_color = (
+                ambient_palette.accent_color
+                if ambient_palette is not None
+                else (0, 165, 240)
+            )
+            pygame.draw.rect(screen, thumb_color, thumb_rect, border_radius=6)
         else:
             pygame.draw.rect(screen, (52, 66, 86), self.SCROLLBAR_TRACK_RECT, border_radius=6)
 

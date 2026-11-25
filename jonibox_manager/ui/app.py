@@ -3,8 +3,9 @@
 from datetime import datetime
 import gc
 import logging
+import os
 import threading
-from tkinter import messagebox
+from tkinter import filedialog, messagebox
 from typing import Any, Callable, Optional
 
 import customtkinter as ctk
@@ -26,7 +27,11 @@ from jonibox_manager.radio_browser import (
     search_radio_browser,
     test_radio_stream,
 )
-from jonibox_manager.spotify_importer import SpotifyImportError, SpotifyImporter
+from jonibox_manager.spotify_importer import (
+    DEFAULT_SMB_SHARE_ROOT,
+    SpotifyImportError,
+    SpotifyImporter,
+)
 from jonibox_manager.transport import (
     IBoxTransport,
     LocalNetworkTransport,
@@ -45,11 +50,15 @@ from jonibox_manager.ui.theme import (
     STATUS_WARNING,
     TEXT_MUTED,
 )
+from jonibox_manager.ui.views.alarms_view import AlarmsView
 from jonibox_manager.ui.views.settings_view import SettingsView
 from jonibox_manager.ui.views.spotify_importer_view import SpotifyImporterView
 from jonibox_manager.ui.views.statistics_view import StatisticsDashboardView
 from jonibox_manager.ui.views.status_dashboard import StatusDashboardView
+from jonibox_manager.ui.widgets.backup_restore_dialog import BackupRestoreDialog
 from jonibox_manager.ui.widgets.connection_bar import ConnectionBar
+from jonibox_manager.ui.widgets.library_editor_dialog import LibraryEditorDialog
+from jonibox_manager.ui.widgets.smartphone_announce_dialog import SmartphoneAnnounceDialog
 
 logger = logging.getLogger(__name__)
 
@@ -174,7 +183,17 @@ class JoniBoxManagerApp(ctk.CTk):
             height=34,
             command=lambda: self.switch_view("importer"),
         )
-        self.importer_tab_button.grid(row=0, column=2, padx=(0, 10), pady=8)
+        self.importer_tab_button.grid(row=0, column=2, padx=(0, 6), pady=8)
+
+        self.alarms_tab_button = ctk.CTkButton(
+            nav_bar,
+            text="⏰ Wecker",
+            fg_color=ACCENT_SECONDARY,
+            hover_color=ACCENT_SECONDARY_HOVER,
+            height=34,
+            command=lambda: self.switch_view("alarms"),
+        )
+        self.alarms_tab_button.grid(row=0, column=3, padx=(0, 10), pady=8)
 
         self.content_stack = ctk.CTkFrame(self, fg_color="transparent")
         self.content_stack.grid(row=2, column=0, sticky="nsew", padx=16, pady=(0, 8))
@@ -194,12 +213,19 @@ class JoniBoxManagerApp(ctk.CTk):
             on_rescan_library=self._on_rescan_clicked,
             on_check_connection=self._on_connect_clicked,
             on_open_importer=lambda: self.switch_view("importer"),
+            on_send_announcement=self._on_send_announcement_clicked,
+            on_dismiss_announcement=self._on_dismiss_announcement_clicked,
+            on_open_smartphone_app=self._on_open_smartphone_app_clicked,
+            on_open_alarms=lambda: self.switch_view("alarms"),
+            on_snooze_alarm=self._on_snooze_alarm_clicked,
+            on_dismiss_alarm=self._on_dismiss_alarm_clicked,
         )
         self.status_dashboard.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
 
         self.statistics_view = StatisticsDashboardView(
             self.dashboard_container,
             on_refresh_statistics=self._on_refresh_statistics_clicked,
+            on_reset_album_statistics=self._on_reset_album_statistics_clicked,
         )
         self.statistics_view.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
 
@@ -207,6 +233,9 @@ class JoniBoxManagerApp(ctk.CTk):
             self.content_stack,
             on_save_settings=self._on_save_settings_clicked,
             on_reload_settings=self._on_reload_settings_clicked,
+            on_save_backup_snapshot=self._on_save_backup_snapshot_clicked,
+            on_restore_backup_snapshot=self._on_restore_backup_snapshot_clicked,
+            on_normalize_library=self._on_normalize_library_clicked,
         )
         self.settings_view.grid(row=0, column=0, sticky="nsew")
         self.settings_view.grid_remove()
@@ -224,11 +253,23 @@ class JoniBoxManagerApp(ctk.CTk):
             on_delete_prepared_album=self._on_delete_prepared_album_clicked,
             on_refresh_library=self._on_refresh_library_clicked,
             on_delete_album=self._on_delete_album_clicked,
+            on_edit_album=self._on_edit_album_clicked,
             on_search_radio=self._on_search_radio_clicked,
             on_test_radio_stream=self._on_test_radio_stream_clicked,
         )
         self.spotify_importer_view.grid(row=0, column=0, sticky="nsew")
         self.spotify_importer_view.grid_remove()
+
+        self.alarms_view = AlarmsView(
+            self.content_stack,
+            on_refresh_alarms=self._on_refresh_alarms_clicked,
+            on_save_alarm=self._on_save_alarm_clicked,
+            on_delete_alarm=self._on_delete_alarm_clicked,
+            on_toggle_alarm=self._on_toggle_alarm_clicked,
+            on_test_alarm=self._on_test_alarm_clicked,
+        )
+        self.alarms_view.grid(row=0, column=0, sticky="nsew")
+        self.alarms_view.grid_remove()
 
         footer = ctk.CTkFrame(
             self,
@@ -259,12 +300,14 @@ class JoniBoxManagerApp(ctk.CTk):
         self.last_sync_label.grid(row=0, column=1, sticky="e", padx=12, pady=6)
 
     def switch_view(self, view_name: str) -> None:
-        """Switch between the 'dashboard', 'settings', and 'importer' top-level views."""
+        """Switch between the 'dashboard', 'settings', 'importer', and 'alarms' views."""
         raw = str(view_name).strip().lower()
         if raw in ("importer", "upload", "alben-upload"):
             target = "importer"
         elif raw in ("settings", "einstellungen"):
             target = "settings"
+        elif raw in ("alarms", "wecker"):
+            target = "alarms"
         else:
             target = "dashboard"
         self._active_view = target
@@ -273,11 +316,13 @@ class JoniBoxManagerApp(ctk.CTk):
             "dashboard": self.dashboard_container,
             "settings": self.settings_view,
             "importer": self.spotify_importer_view,
+            "alarms": self.alarms_view,
         }
         buttons: dict[str, ctk.CTkButton] = {
             "dashboard": self.dashboard_tab_button,
             "settings": self.settings_tab_button,
             "importer": self.importer_tab_button,
+            "alarms": self.alarms_tab_button,
         }
 
         for name, panel in views.items():
@@ -295,6 +340,8 @@ class JoniBoxManagerApp(ctk.CTk):
             self._run_async(self.refresh_prepared_albums_now)
             if self._is_connected:
                 self._run_async(self.refresh_library_now)
+        elif target == "alarms" and self._is_connected:
+            self._run_async(self.refresh_alarms_now)
         elif self._is_connected:
             if target == "dashboard":
                 self._run_async(self.refresh_statistics_now)
@@ -363,6 +410,7 @@ class JoniBoxManagerApp(ctk.CTk):
             self.status_dashboard.set_disconnected()
             self.statistics_view.set_disconnected()
             self.spotify_importer_view.set_disconnected()
+            self.alarms_view.set_disconnected()
             self._set_footer_status(
                 health.error_message or "Verbindung zur JoniBox fehlgeschlagen.",
                 tone="warning" if health.auth_required else "danger",
@@ -536,6 +584,172 @@ class JoniBoxManagerApp(ctk.CTk):
         self.refresh_status_now()
         return True
 
+    def normalize_library_now(self, smb_share_root: Optional[str] = None) -> bool:
+        """Run retroactive ReplayGain 2.0 tagging across existing albums over SMB."""
+        target_root = str(smb_share_root or "").strip()
+        if not target_root:
+            transport_smb = (
+                self.transport.smb_share_root
+                if isinstance(self.transport, LocalNetworkTransport)
+                else None
+            )
+            target_root = transport_smb or DEFAULT_SMB_SHARE_ROOT
+
+        def _on_progress(current: int, total: int, folder_name: str) -> None:
+            self._run_on_ui_thread(
+                lambda: self.settings_view.set_normalization_status_message(
+                    f"Analysiere Album {current}/{total}: {folder_name} …",
+                    is_error=False,
+                )
+            )
+
+        try:
+            summary = self.importer.normalize_library_over_smb(
+                smb_share_root=target_root,
+                skip_if_tagged=True,
+                on_progress=_on_progress,
+            )
+        except (SpotifyImportError, OSError) as exc:
+            self._run_on_ui_thread(
+                lambda: self.settings_view.set_normalization_status_message(
+                    f"✗ Normalisierung fehlgeschlagen: {exc}",
+                    is_error=True,
+                )
+            )
+            self._set_footer_status(f"Bibliotheks-Normalisierung fehlgeschlagen: {exc}", "danger")
+            return False
+        finally:
+            self._run_on_ui_thread(lambda: self.settings_view.set_normalization_busy(False))
+
+        msg = (
+            f"✓ ReplayGain fertig: {summary.tagged_files} Titel getaggt, "
+            f"{summary.skipped_files} bereits normalisiert ({summary.processed_albums} Alben)."
+        )
+        is_err = summary.failed_files > 0 and summary.tagged_files == 0
+        self._run_on_ui_thread(
+            lambda: self.settings_view.set_normalization_status_message(msg, is_error=is_err)
+        )
+        self._set_footer_status(msg, "warning" if summary.failed_files > 0 else "success")
+        return not is_err
+
+    def save_backup_snapshot_now(self, backup_dir: str, keep_last: int = 10) -> Optional[str]:
+        """Download a metadata/state snapshot ZIP into backup_dir with optional rolling retention."""
+        target_dir = str(backup_dir or "").strip() or os.path.join(
+            os.path.expanduser("~"), "Documents", "JoniBox_Backups"
+        )
+        try:
+            zip_bytes, filename = self.transport.download_backup_snapshot(include_secrets=False)
+            os.makedirs(target_dir, exist_ok=True)
+            target_path = os.path.join(target_dir, filename)
+            with open(target_path, "wb") as handle:
+                handle.write(zip_bytes)
+
+            if keep_last > 0:
+                snapshots = sorted(
+                    [
+                        os.path.join(target_dir, name)
+                        for name in os.listdir(target_dir)
+                        if name.startswith("jonibox-snapshot-") and name.endswith(".zip")
+                    ],
+                    key=lambda p: os.path.getmtime(p),
+                    reverse=True,
+                )
+                for old_path in snapshots[keep_last:]:
+                    try:
+                        os.unlink(old_path)
+                    except OSError:
+                        pass
+        except (TransportError, OSError) as exc:
+            self._run_on_ui_thread(
+                lambda: self.settings_view.set_backup_status_message(
+                    f"✗ Snapshot-Export fehlgeschlagen: {exc}",
+                    is_error=True,
+                )
+            )
+            self._set_footer_status(f"Backup fehlgeschlagen: {exc}", "danger")
+            return None
+
+        self._run_on_ui_thread(
+            lambda: self.settings_view.set_backup_status_message(
+                f"✓ Snapshot gespeichert: {target_path}",
+                is_error=False,
+            )
+        )
+        self._set_footer_status(f"Backup-Snapshot gespeichert ({filename}).", "success")
+        return target_path
+
+    def preview_and_restore_snapshot_now(self, zip_path: str) -> Optional[dict[str, Any]]:
+        """Run a dry-run preview on zip_path and open the Restore Wizard dialog."""
+        try:
+            with open(zip_path, "rb") as handle:
+                zip_bytes = handle.read()
+            preview = self.transport.restore_backup_snapshot(zip_bytes, dry_run=True)
+        except (OSError, TransportError) as exc:
+            self._run_on_ui_thread(
+                lambda: self.settings_view.set_backup_status_message(
+                    f"✗ Snapshot-Prüfung fehlgeschlagen: {exc}",
+                    is_error=True,
+                )
+            )
+            self._set_footer_status(f"Snapshot-Prüfung fehlgeschlagen: {exc}", "danger")
+            return None
+
+        filename = os.path.basename(zip_path)
+
+        def _open_wizard() -> None:
+            BackupRestoreDialog(
+                self,
+                preview=preview,
+                filename=filename,
+                on_confirm=lambda opts: self._run_async(
+                    lambda: self.apply_backup_restore_now(zip_bytes, opts)
+                ),
+            )
+
+        self._run_on_ui_thread(_open_wizard)
+        return preview
+
+    def apply_backup_restore_now(
+        self,
+        zip_bytes: bytes,
+        options: dict[str, bool],
+    ) -> Optional[dict[str, Any]]:
+        """Apply a confirmed selective snapshot restore and refresh settings/library."""
+        try:
+            result = self.transport.restore_backup_snapshot(
+                zip_bytes,
+                restore_config=bool(options.get("restore_config", True)),
+                restore_alarms=bool(options.get("restore_alarms", True)),
+                restore_library_metadata=bool(options.get("restore_library_metadata", True)),
+                restore_statistics=bool(options.get("restore_statistics", True)),
+                dry_run=False,
+            )
+        except TransportError as exc:
+            self._run_on_ui_thread(
+                lambda: self.settings_view.set_backup_status_message(
+                    f"✗ Wiederherstellung fehlgeschlagen: {exc}",
+                    is_error=True,
+                )
+            )
+            self._set_footer_status(f"Wiederherstellung fehlgeschlagen: {exc}", "danger")
+            return None
+
+        r = result.get("restored") or {}
+        msg = (
+            f"✓ Wiederhergestellt: {r.get('albums', 0)} Alben, "
+            f"{r.get('radio_tiles', 0)} Radio-Kacheln, "
+            f"{r.get('statistics', 0)} Statistiken."
+        )
+        self._run_on_ui_thread(
+            lambda: self.settings_view.set_backup_status_message(msg, is_error=False)
+        )
+        self._set_footer_status("Snapshot erfolgreich wiederhergestellt.", "success")
+        self.reload_settings_now()
+        self.refresh_library_now()
+        self.refresh_alarms_now()
+        return result
+        return True
+
     def trigger_rescan_now(self) -> bool:
         """Trigger POST /api/library/rescan and refresh dashboard telemetry."""
         success = self.transport.rescan_library()
@@ -597,6 +811,136 @@ class JoniBoxManagerApp(ctk.CTk):
             err = self.transport.last_error or "Löschen fehlgeschlagen."
             self._set_footer_status(f"Album konnte nicht gelöscht werden: {err}", "danger")
         return deleted
+
+    def save_library_album_edits_now(
+        self,
+        album_id: str,
+        changes: dict[str, Any],
+        cover_bytes: Optional[bytes] = None,
+        dialog: Optional[LibraryEditorDialog] = None,
+    ) -> tuple[bool, str]:
+        """Persist metadata, NFC tag, tracks/stations, and optional cover on the JoniBox."""
+        clean_id = str(album_id or "").strip()
+        if not clean_id:
+            return (False, "Ungültige Album-ID.")
+
+        try:
+            self.transport.update_album(clean_id, changes)
+        except TransportError as exc:
+            if exc.status_code == 409 and self.confirm_actions:
+                conflict_title = (
+                    str((exc.payload or {}).get("conflict_titel") or "einem anderen Album")
+                )
+                parent_win: Any = dialog if dialog is not None else self
+                confirmed = messagebox.askyesno(
+                    "NFC-Kachel bereits vergeben",
+                    f"Diese NFC-Kachel ist bereits „{conflict_title}“ zugewiesen.\n"
+                    "Möchtest du die alte Zuordnung lösen und sie hierhin verschieben?",
+                    parent=parent_win,
+                )
+                if not confirmed:
+                    return (False, "__CONFLICT_REASSIGN__")
+                try:
+                    self.transport.update_album(
+                        clean_id,
+                        {**changes, "force_reassign": True},
+                    )
+                except TransportError as retry_exc:
+                    return (False, str(retry_exc))
+            else:
+                return (False, str(exc))
+
+        if cover_bytes is not None:
+            try:
+                self.transport.upload_album_cover(clean_id, cover_bytes)
+            except TransportError as exc:
+                return (False, f"Metadaten gespeichert, aber Cover-Upload fehlgeschlagen: {exc}")
+
+        self._set_footer_status(f"Änderungen für „{changes.get('titel') or clean_id}“ gespeichert.", "success")
+        self.refresh_library_now()
+        self.refresh_status_now()
+        self.refresh_statistics_now()
+        return (True, "")
+
+    def reset_album_progress_now(self, album_id: str) -> bool:
+        """Reset saved audiobook progress on the JoniBox and refresh library/status."""
+        clean_id = str(album_id or "").strip()
+        if not clean_id:
+            return False
+        try:
+            self.transport.reset_album_progress(clean_id)
+        except (TransportError, NotImplementedError) as exc:
+            self._set_footer_status(f"Fortschritt konnte nicht zurückgesetzt werden: {exc}", "danger")
+            return False
+        self._set_footer_status(f"Hörbuch-Fortschritt für „{clean_id}“ zurückgesetzt.", "success")
+        self.refresh_library_now()
+        self.refresh_status_now()
+        return True
+
+    def reset_album_statistics_now(self, album_id: str) -> bool:
+        """Reset per-album playback statistics on the JoniBox and refresh dashboard."""
+        clean_id = str(album_id or "").strip()
+        if not clean_id:
+            return False
+        try:
+            self.transport.reset_album_statistics(clean_id)
+        except (TransportError, NotImplementedError) as exc:
+            self._set_footer_status(f"Statistik konnte nicht zurückgesetzt werden: {exc}", "danger")
+            return False
+        self._set_footer_status(f"Hörstatistik für „{clean_id}“ zurückgesetzt.", "success")
+        self.refresh_statistics_now()
+        return True
+
+    def open_library_editor_dialog(self, album: dict[str, Any]) -> LibraryEditorDialog:
+        """Open the modal full library editor dialog for a deployed album or radio tile."""
+        self._sync_transport_params_from_ui()
+
+        def _on_delete_from_dialog(aid: str) -> bool:
+            if self.confirm_actions:
+                confirmed = messagebox.askyesno(
+                    "Album löschen",
+                    f"Möchtest du „{album.get('titel') or aid}“ wirklich dauerhaft von der JoniBox löschen?",
+                    parent=dlg,
+                )
+                if not confirmed:
+                    return False
+            return self.delete_library_album_now(aid)
+
+        def _on_reset_progress_from_dialog(aid: str) -> bool:
+            if self.confirm_actions:
+                confirmed = messagebox.askyesno(
+                    "Fortschritt zurücksetzen",
+                    "Gespeicherten Hörbuch-Stand auf Anfang (00:00) zurücksetzen?",
+                    parent=dlg,
+                )
+                if not confirmed:
+                    return False
+            return self.reset_album_progress_now(aid)
+
+        def _on_reset_stats_from_dialog(aid: str) -> bool:
+            if self.confirm_actions:
+                confirmed = messagebox.askyesno(
+                    "Statistik zurücksetzen",
+                    "Alle Hörstatistiken für dieses Album dauerhaft auf 0 zurücksetzen?",
+                    parent=dlg,
+                )
+                if not confirmed:
+                    return False
+            return self.reset_album_statistics_now(aid)
+
+        dlg = LibraryEditorDialog(
+            self,
+            album=album,
+            on_save=lambda aid, chg, cov: self.save_library_album_edits_now(aid, chg, cov, dlg),
+            on_delete=_on_delete_from_dialog,
+            on_adopt_tag=self.transport.get_last_unknown_tag,
+            on_reset_progress=_on_reset_progress_from_dialog,
+            on_reset_statistics=_on_reset_stats_from_dialog,
+            on_test_stream=test_radio_stream,
+            fetch_cover_bytes=self.transport.get_album_cover_bytes,
+            fetch_statistics=self.transport.get_album_statistics,
+        )
+        return dlg
 
     def load_spotify_metadata_now(
         self,
@@ -1359,6 +1703,240 @@ class JoniBoxManagerApp(ctk.CTk):
             self._set_footer_status(f"Reboot fehlgeschlagen: {err}", "danger")
         return success
 
+    def send_announcement_now(
+        self,
+        text: str,
+        icon: str = "📢",
+        preset_id: Optional[str] = None,
+        resume_playback: bool = True,
+    ) -> bool:
+        """Send a preset or custom TTS announcement to the connected JoniBox."""
+        clean_text = str(text or "").strip()
+        if not clean_text and not preset_id:
+            self._run_on_ui_thread(
+                lambda: self.status_dashboard.set_announcement_feedback(
+                    "Bitte zuerst einen Text eingeben.",
+                    is_error=True,
+                )
+            )
+            return False
+
+        try:
+            self.transport.send_tts_announcement(
+                text=clean_text,
+                icon=icon,
+                preset_id=preset_id,
+                resume_playback=resume_playback,
+            )
+        except (TransportError, NotImplementedError) as exc:
+            err_msg = str(exc) or "Durchsage fehlgeschlagen."
+            self._run_on_ui_thread(
+                lambda: self.status_dashboard.set_announcement_feedback(err_msg, is_error=True)
+            )
+            self._set_footer_status(f"Durchsage fehlgeschlagen: {err_msg}", "danger")
+            return False
+
+        self._run_on_ui_thread(
+            lambda: self.status_dashboard.set_announcement_feedback(
+                "✓ Durchsage an JoniBox gesendet!",
+                is_error=False,
+            )
+        )
+        self._set_footer_status("Durchsage an JoniBox gesendet.", "success")
+        self.refresh_status_now()
+        return True
+
+    def dismiss_announcement_now(self) -> bool:
+        """Dismiss any active announcement on the connected JoniBox."""
+        try:
+            ok = self.transport.dismiss_announcement()
+        except (TransportError, NotImplementedError) as exc:
+            err_msg = str(exc) or "Beenden fehlgeschlagen."
+            self._run_on_ui_thread(
+                lambda: self.status_dashboard.set_announcement_feedback(err_msg, is_error=True)
+            )
+            return False
+
+        if ok:
+            self._run_on_ui_thread(
+                lambda: self.status_dashboard.set_announcement_feedback(
+                    "✓ Durchsage beendet.",
+                    is_error=False,
+                )
+            )
+            self._set_footer_status("Durchsage beendet.", "success")
+            self.refresh_status_now()
+        else:
+            err_msg = self.transport.last_error or "Beenden fehlgeschlagen."
+            self._run_on_ui_thread(
+                lambda: self.status_dashboard.set_announcement_feedback(err_msg, is_error=True)
+            )
+        return ok
+
+    def build_smartphone_announce_url(self) -> str:
+        """Return the smartphone-ready root PWA URL using known LAN IP when available."""
+        host_override = None
+        if self.last_status is not None and self.last_status.wifi.ip_address:
+            ip = self.last_status.wifi.ip_address.strip()
+            if ip and ip not in ("127.0.0.1", "0.0.0.0"):
+                host_override = ip
+        if isinstance(self.transport, LocalNetworkTransport):
+            return self.transport.get_announce_webapp_url(
+                include_token=True,
+                host_override=host_override,
+            )
+        return f"http://{host_override or 'jonibox.local'}:8080/"
+
+    def open_smartphone_announce_dialog(self) -> SmartphoneAnnounceDialog:
+        """Open the QR-code and URL pairing dialog for the smartphone Parent PWA."""
+        url = self.build_smartphone_announce_url()
+        https_url = None
+        setup_url = None
+        if isinstance(self.transport, LocalNetworkTransport):
+            https_url = self.transport.get_webapp_url(
+                include_token=True,
+                host_override="jonibox.local",
+                use_https=True,
+            )
+            setup_url = self.transport.get_setup_url(
+                host_override=(
+                    self.last_status.wifi.ip_address.strip()
+                    if self.last_status and self.last_status.wifi.ip_address not in ("", "127.0.0.1", "0.0.0.0")
+                    else None
+                )
+            )
+        dialog = SmartphoneAnnounceDialog(
+            self,
+            url=url,
+            https_url=https_url,
+            setup_url=setup_url,
+        )
+        return dialog
+
+    def refresh_alarms_now(self) -> list[dict[str, Any]]:
+        """Fetch configured alarms and local MP3 sounds from the JoniBox."""
+        try:
+            alarms_res = self.transport.get_alarms()
+            sounds = self.transport.get_alarm_sounds()
+        except (TransportError, NotImplementedError) as exc:
+            self._run_on_ui_thread(
+                lambda: self.alarms_view.set_feedback(f"Fehler: {exc}", is_error=True)
+            )
+            return []
+
+        alarms = [a for a in alarms_res.get("alarms", []) if isinstance(a, dict)]
+
+        def _apply() -> None:
+            self.alarms_view.update_sounds(sounds)
+            self.alarms_view.update_alarms(alarms)
+
+        self._run_on_ui_thread(_apply)
+        return alarms
+
+    def save_alarm_now(self, alarm_id: Optional[str], payload: dict[str, Any]) -> bool:
+        """Create or update an alarm on the JoniBox and refresh lists."""
+        try:
+            if alarm_id:
+                self.transport.update_alarm(alarm_id, payload)
+            else:
+                self.transport.create_alarm(payload)
+        except (TransportError, NotImplementedError) as exc:
+            msg = str(exc)
+            self._run_on_ui_thread(lambda: self.alarms_view.set_feedback(f"✗ {msg}", is_error=True))
+            return False
+
+        self._run_on_ui_thread(
+            lambda: self.alarms_view.set_feedback("✓ Wecker gespeichert!", is_error=False)
+        )
+        self.refresh_alarms_now()
+        self.refresh_status_now()
+        return True
+
+    def _on_refresh_alarms_clicked(self) -> None:
+        self._sync_transport_params_from_ui()
+        self._run_async(self.refresh_alarms_now)
+
+    def _on_save_alarm_clicked(self, alarm_id: Optional[str], payload: dict[str, Any]) -> None:
+        self._sync_transport_params_from_ui()
+        self._run_async(lambda: self.save_alarm_now(alarm_id, payload))
+
+    def _on_delete_alarm_clicked(self, alarm_id: str) -> None:
+        self._sync_transport_params_from_ui()
+
+        def _work() -> None:
+            if self.transport.delete_alarm(alarm_id):
+                self._run_on_ui_thread(
+                    lambda: self.alarms_view.set_feedback("✓ Wecker gelöscht.", is_error=False)
+                )
+                self.refresh_alarms_now()
+                self.refresh_status_now()
+
+        self._run_async(_work)
+
+    def _on_toggle_alarm_clicked(self, alarm_id: str, enabled: bool) -> None:
+        self._sync_transport_params_from_ui()
+
+        def _work() -> None:
+            try:
+                self.transport.toggle_alarm(alarm_id, enabled=enabled)
+                self.refresh_alarms_now()
+                self.refresh_status_now()
+            except (TransportError, NotImplementedError) as exc:
+                msg = str(exc)
+                self._run_on_ui_thread(lambda: self.alarms_view.set_feedback(f"✗ {msg}", is_error=True))
+
+        self._run_async(_work)
+
+    def _on_test_alarm_clicked(self, alarm_id: str) -> None:
+        self._sync_transport_params_from_ui()
+
+        def _work() -> None:
+            try:
+                self.transport.test_alarm(alarm_id)
+                self._run_on_ui_thread(
+                    lambda: self.alarms_view.set_feedback("▶ Testwecker gestartet!", is_error=False)
+                )
+                self.refresh_status_now()
+            except (TransportError, NotImplementedError) as exc:
+                msg = str(exc)
+                self._run_on_ui_thread(lambda: self.alarms_view.set_feedback(f"✗ {msg}", is_error=True))
+
+        self._run_async(_work)
+
+    def _on_snooze_alarm_clicked(self) -> None:
+        self._sync_transport_params_from_ui()
+        self._run_async(lambda: (self.transport.snooze_alarm(), self.refresh_status_now()))
+
+    def _on_dismiss_alarm_clicked(self) -> None:
+        self._sync_transport_params_from_ui()
+        self._run_async(lambda: (self.transport.dismiss_alarm(), self.refresh_status_now()))
+
+    def _on_send_announcement_clicked(
+        self,
+        text: str,
+        icon: str,
+        preset_id: Optional[str],
+    ) -> None:
+        self._sync_transport_params_from_ui()
+        self.status_dashboard.set_announcement_feedback("Sende Durchsage …", is_error=False)
+        self._set_footer_status("Sende Durchsage an JoniBox …", "muted")
+        self._run_async(
+            lambda: self.send_announcement_now(
+                text=text,
+                icon=icon,
+                preset_id=preset_id,
+            )
+        )
+
+    def _on_dismiss_announcement_clicked(self) -> None:
+        self._sync_transport_params_from_ui()
+        self._set_footer_status("Beende aktive Durchsage …", "muted")
+        self._run_async(self.dismiss_announcement_now)
+
+    def _on_open_smartphone_app_clicked(self) -> None:
+        self._sync_transport_params_from_ui()
+        self.open_smartphone_announce_dialog()
+
     def _startup_connect_async(self) -> None:
         self._run_async(self.run_auto_discovery_now)
 
@@ -1380,6 +1958,42 @@ class JoniBoxManagerApp(ctk.CTk):
         self._set_footer_status("Speichere Einstellungen …", "muted")
         self._run_async(self.save_settings_now)
 
+    def _on_normalize_library_clicked(self) -> None:
+        smb_root = self.spotify_importer_view.get_smb_share_path().strip()
+        if not smb_root or not os.path.isdir(smb_root):
+            chosen = filedialog.askdirectory(
+                title="Musik-Ordner (SMB-Freigabe) für ReplayGain wählen",
+                initialdir=smb_root if smb_root and os.path.isdir(smb_root) else os.path.expanduser("~"),
+                parent=self,
+            )
+            if not chosen:
+                return
+            smb_root = chosen
+        self.settings_view.set_normalization_busy(True)
+        self.settings_view.set_normalization_status_message(
+            "Starte ReplayGain-Scan der Bibliothek …",
+            is_error=False,
+        )
+        self._set_footer_status("Normalisiere Musikbibliothek (ReplayGain) …", "muted")
+        self._run_async(lambda: self.normalize_library_now(smb_root))
+
+    def _on_save_backup_snapshot_clicked(self, backup_dir: str, keep_last: int) -> None:
+        self._sync_transport_params_from_ui()
+        self._set_footer_status("Erstelle Backup-Snapshot …", "muted")
+        self._run_async(lambda: self.save_backup_snapshot_now(backup_dir, keep_last))
+
+    def _on_restore_backup_snapshot_clicked(self) -> None:
+        zip_path = filedialog.askopenfilename(
+            title="JoniBox Snapshot (.zip) wählen",
+            filetypes=[("JoniBox Snapshot", "*.zip"), ("Alle Dateien", "*.*")],
+            parent=self,
+        )
+        if not zip_path:
+            return
+        self._sync_transport_params_from_ui()
+        self._set_footer_status("Prüfe Snapshot-Vorschau …", "muted")
+        self._run_async(lambda: self.preview_and_restore_snapshot_now(zip_path))
+
     def _on_rescan_clicked(self) -> None:
         self._set_footer_status("Lese Musikbibliothek neu ein …", "muted")
         self._run_async(self.trigger_rescan_now)
@@ -1388,6 +2002,18 @@ class JoniBoxManagerApp(ctk.CTk):
         self._sync_transport_params_from_ui()
         self._set_footer_status("Lade Hörstatistiken von der JoniBox …", "muted")
         self._run_async(self.refresh_statistics_now)
+
+    def _on_reset_album_statistics_clicked(self, album_id: str) -> None:
+        if self.confirm_actions:
+            confirmed = messagebox.askyesno(
+                "Album-Statistik zurücksetzen",
+                f"Möchtest du alle Hörstatistiken für „{album_id}“ dauerhaft auf 0 zurücksetzen?",
+                parent=self,
+            )
+            if not confirmed:
+                return
+        self._sync_transport_params_from_ui()
+        self._run_async(lambda: self.reset_album_statistics_now(album_id))
 
     def _on_load_metadata_clicked(self) -> None:
         source_mode = self.spotify_importer_view.get_source_mode()
@@ -1528,6 +2154,9 @@ class JoniBoxManagerApp(ctk.CTk):
         self._sync_transport_params_from_ui()
         self._set_footer_status("Lade Album-Bibliothek von der JoniBox …", "muted")
         self._run_async(self.refresh_library_now)
+
+    def _on_edit_album_clicked(self, album: dict[str, Any]) -> None:
+        self.open_library_editor_dialog(album)
 
     def _on_delete_album_clicked(self, album_id: str) -> None:
         if self.confirm_actions:

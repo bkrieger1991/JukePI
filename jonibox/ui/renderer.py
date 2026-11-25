@@ -15,6 +15,8 @@ from jonibox.ui.screens.error_screen import ErrorScreen
 from jonibox.ui.screens.idle_screen import IdleScreen
 from jonibox.ui.screens.player_screen import PlayerScreen
 from jonibox.ui.screens.unknown_tag_screen import UnknownTagScreen
+from jonibox.ui.widgets.alarm_overlay import AlarmOverlay
+from jonibox.ui.widgets.announcement_overlay import AnnouncementOverlay
 
 logger = logging.getLogger(__name__)
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -66,6 +68,8 @@ class UIRenderer:
         )
         self.unknown_tag_screen: UnknownTagScreen = UnknownTagScreen()
         self.error_screen: ErrorScreen = ErrorScreen()
+        self.announcement_overlay: AnnouncementOverlay = AnnouncementOverlay()
+        self.alarm_overlay: AlarmOverlay = AlarmOverlay()
 
         self._screen: Optional[pygame.Surface] = None
         self._fonts: dict[str, pygame.font.Font] = {}
@@ -109,6 +113,7 @@ class UIRenderer:
         self._draw_initial_splash()
 
         self._fonts = {
+            "clock": pygame.font.SysFont("dejavusans", 72, bold=True),
             "huge": pygame.font.SysFont("dejavusans", 34, bold=True),
             "title": pygame.font.SysFont("dejavusans", 28, bold=True),
             "med": pygame.font.SysFont("dejavusans", 20, bold=True),
@@ -168,6 +173,14 @@ class UIRenderer:
                 ):
                     self.state_machine.notify_user_activity()
 
+            if self.state_machine.is_announcement_active():
+                self.announcement_overlay.handle_event(event, self.state_machine)
+                continue
+
+            if self.state_machine.is_alarm_active():
+                self.alarm_overlay.handle_event(event, self.state_machine)
+                continue
+
             if mode in (ScreenMode.PLAYING, ScreenMode.TAG_REMOVED_GRACE):
                 self.player_screen.handle_event(event, self.state_machine)
 
@@ -178,6 +191,8 @@ class UIRenderer:
 
         if mode != ScreenMode.PLAYING:
             self.player_screen.track_list_overlay.close()
+        if mode not in (ScreenMode.PLAYING, ScreenMode.TAG_REMOVED_GRACE):
+            self.player_screen.reset_ambient_transition()
 
         if self.state_machine.display_manager.is_sleeping:
             self._screen.fill((0, 0, 0))
@@ -207,3 +222,10 @@ class UIRenderer:
                 self._fonts,
                 is_daytime=self.state_machine.is_day_mascot_active(now=now),
             )
+
+        if self.state_machine.is_announcement_active():
+            self.player_screen.track_list_overlay.close()
+            self.announcement_overlay.draw(self._screen, self._fonts, self.state_machine)
+        elif self.state_machine.is_alarm_active():
+            self.player_screen.track_list_overlay.close()
+            self.alarm_overlay.draw(self._screen, self._fonts, self.state_machine, now)

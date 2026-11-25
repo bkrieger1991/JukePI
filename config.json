@@ -14,7 +14,8 @@
     "idle_timeout_seconds": 300,
     "sleep_mode_enabled": true,
     "day_mascot_start": "08:00",
-    "day_mascot_end": "17:00"
+    "day_mascot_end": "17:00",
+    "ambient_ui_enabled": true
   },
   "usage_limits": {
     "enabled": false,
@@ -32,5 +33,21 @@
     "reconnect_attempts": 3,
     "reconnect_delay_seconds": 3,
     "connect_timeout_seconds": 10
+  },
+  "announcement": {
+    "enabled": true,
+    "min_volume": 60,
+    "chime_enabled": true,
+    "display_hold_seconds": 6
+  },
+  "audio_normalization": {
+    "enabled": true,
+    "mode": "album",
+    "target_lufs": -18.0,
+    "preamp_db": 0.0,
+    "untagged_fallback_db": -3.0,
+    "radio_leveling_enabled": true,
+    "radio_gain_db": -4.0,
+    "prevent_clipping": true
   }
 }

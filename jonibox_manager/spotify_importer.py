@@ -29,6 +29,14 @@ from jonibox.library_scanner import (
     is_valid_stream_url,
     parse_radio_stations,
 )
+from jonibox.nfc_utils import is_nfc_tools_serial, normalize_tag_id
+from jonibox_manager.audio_normalizer import (
+    AlbumNormalizationResult,
+    DEFAULT_TARGET_LUFS,
+    LibraryNormalizationSummary,
+    normalize_album_directory as _normalize_album_directory,
+    normalize_smb_library as _normalize_smb_library,
+)
 from jonibox_manager.models import (
     AlbumImportResult,
     ImportProgressUpdate,
@@ -94,54 +102,6 @@ _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 _SPOTIFY_URI_RE = re.compile(r"^spotify:(album|playlist|track):([A-Za-z0-9]+)$", re.IGNORECASE)
 _SPOTIFY_ID_RE = re.compile(r"^[A-Za-z0-9]{8,64}$")
-_NFC_7BYTE_SEPARATED_RE = re.compile(r"^[0-9A-Fa-f]{2}(?:[:\-\s]+[0-9A-Fa-f]{2}){6}$")
-_NFC_4BYTE_SEPARATED_RE = re.compile(r"^[0-9A-Fa-f]{2}(?:[:\-\s]+[0-9A-Fa-f]{2}){3}$")
-_NFC_7BYTE_CONTIGUOUS_RE = re.compile(r"^04[0-9A-Fa-f]{12}$")
-
-
-def _extract_nfc_serial_bytes(raw_tag: str) -> Optional[list[int]]:
-    """Parse a 7-byte or separated 4-byte NFC Tools hex serial into byte integers."""
-    text = str(raw_tag or "").strip()
-    if not text:
-        return None
-    if _NFC_7BYTE_SEPARATED_RE.match(text) or _NFC_4BYTE_SEPARATED_RE.match(text):
-        return [int(part, 16) for part in re.split(r"[:\-\s]+", text)]
-    if _NFC_7BYTE_CONTIGUOUS_RE.match(text):
-        return [int(text[i : i + 2], 16) for i in range(0, 14, 2)]
-    return None
-
-
-def is_nfc_tools_serial(raw_tag: str) -> bool:
-    """Return True when raw_tag matches a supported NFC Tools hexadecimal serial number."""
-    return _extract_nfc_serial_bytes(raw_tag) is not None
-
-
-def normalize_tag_id(raw_tag: str) -> str:
-    """Convert an NFC Tools 7-byte (or separated 4-byte) hex serial into SimpleMFRC522 ID.
-
-    Existing JoniBox decimal IDs (e.g. '584191175012') and custom identifiers
-    (e.g. '04A23B5C', 'TAG_001') are returned stripped and unchanged.
-    """
-    text = str(raw_tag or "").strip()
-    uid_bytes = _extract_nfc_serial_bytes(text)
-    if uid_bytes is None:
-        return text
-
-    if len(uid_bytes) == 7:
-        b0, b1, b2 = uid_bytes[0], uid_bytes[1], uid_bytes[2]
-        bcc = 0x88 ^ b0 ^ b1 ^ b2
-        five_bytes = [0x88, b0, b1, b2, bcc]
-    elif len(uid_bytes) == 4:
-        b0, b1, b2, b3 = uid_bytes
-        bcc = b0 ^ b1 ^ b2 ^ b3
-        five_bytes = [b0, b1, b2, b3, bcc]
-    else:
-        return text
-
-    num = 0
-    for byte_val in five_bytes:
-        num = num * 256 + byte_val
-    return str(num)
 
 _FOUND_SONGS_RE = re.compile(
     r"^(?:INFO:\s*)?Found\s+(\d+)\s+songs?\s+in\s+(.+?)(?:\s*\((?:Album|Playlist|Artist)\))?\s*$",
@@ -1890,7 +1850,7 @@ class SpotifyImporter:
         interpret: str = "",
         cover_bytes: Optional[bytes] = None,
         audiobook: bool = False,
-        allow_empty_tag: bool = False,
+        allow_empty_tag: bool = True,
         tracks: Optional[list[SpotifyTrackPreview]] = None,
     ) -> tuple[str, str, list[str], str]:
         """Finalize track ordering, cover.jpg (>=500x500), and album.json in album_dir."""
@@ -2020,7 +1980,7 @@ class SpotifyImporter:
         stations: Optional[list[dict[str, Any]]] = None,
         cover_bytes: Optional[bytes] = None,
         cover_url: Optional[str] = None,
-        allow_empty_tag: bool = False,
+        allow_empty_tag: bool = True,
     ) -> tuple[str, str, list[RadioStation], str]:
         """Assemble a valid audio-less web radio package (album.json + cover.jpg)."""
         clean_tag = normalize_tag_id(tag_id)
@@ -2095,15 +2055,13 @@ class SpotifyImporter:
     def deploy_package(
         self,
         album_dir: str,
-        tag_id: str,
+        tag_id: str = "",
         deploy_mode: str = "auto",
         smb_share_root: Optional[str] = None,
         on_progress: Optional[Callable[[ImportProgressUpdate], None]] = None,
     ) -> str:
         """Deploy packaged album directory via SMB copy or REST ZIP upload and rescan."""
         clean_tag = normalize_tag_id(tag_id)
-        if not clean_tag:
-            raise SpotifyImportError("Keine gültige NFC-Kachel-ID für die Übertragung.")
         if not os.path.isdir(album_dir):
             raise SpotifyImportError(f"Album-Paket nicht gefunden: {album_dir}")
 
@@ -2111,7 +2069,8 @@ class SpotifyImporter:
         if mode not in ("auto", "smb", "rest"):
             mode = "auto"
 
-        folder_name = os.path.basename(os.path.normpath(album_dir)) or f"album_{clean_tag}"
+        fallback_folder = f"album_{clean_tag}" if clean_tag else "unassigned_album"
+        folder_name = os.path.basename(os.path.normpath(album_dir)) or fallback_folder
         transport_smb = (
             self.transport.smb_share_root
             if isinstance(self.transport, LocalNetworkTransport)
@@ -2381,6 +2340,25 @@ class SpotifyImporter:
                 tracks=metadata.tracks,
             )
 
+            ffmpeg_exe = self.resolve_ffmpeg_executable()
+            if ffmpeg_exe:
+                _emit(
+                    ImportProgressUpdate(
+                        stage="normalizing",
+                        progress=0.87,
+                        message="Analysiere Lautstärke (ReplayGain) …",
+                        total_tracks=len(track_files),
+                    )
+                )
+                try:
+                    self.normalize_album_directory(
+                        album_dir=album_dir,
+                        ffmpeg_executable=ffmpeg_exe,
+                        target_lufs=DEFAULT_TARGET_LUFS,
+                    )
+                except Exception as exc:
+                    logger.warning("ReplayGain tagging skipped for %s: %s", album_dir, exc)
+
             if stage_only:
                 _emit(
                     ImportProgressUpdate(
@@ -2475,9 +2453,6 @@ class SpotifyImporter:
                 on_progress(update)
 
         try:
-            if not clean_tag and not stage_only:
-                raise SpotifyImportError("Bitte zuerst eine NFC-Kachel-ID eingeben oder übernehmen.")
-
             source_type, spotify_id, canonical_url = parse_spotify_url(spotify_url)
 
             if metadata is None or metadata.canonical_url != canonical_url:
@@ -2609,9 +2584,6 @@ class SpotifyImporter:
                 on_progress(update)
 
         try:
-            if not clean_tag and not stage_only:
-                raise SpotifyImportError("Bitte zuerst eine NFC-Kachel-ID eingeben oder übernehmen.")
-
             clean_dir = str(local_dir or "").strip()
             if not clean_dir or not os.path.isdir(clean_dir):
                 raise SpotifyImportError(
@@ -2785,11 +2757,6 @@ class SpotifyImporter:
                 on_progress(update)
 
         try:
-            if not clean_tag and not stage_only:
-                raise SpotifyImportError(
-                    "Bitte zuerst eine NFC-Kachel-ID eingeben oder übernehmen."
-                )
-
             normalized_stations: list[dict[str, Any]] = []
             for item in stations or []:
                 if isinstance(item, RadioStationEntry):
@@ -3163,17 +3130,11 @@ class SpotifyImporter:
             if not clean_tag:
                 clean_tag = stored_tag_id
 
-            if not clean_tag:
-                raise SpotifyImportError(
-                    "Bitte zuerst eine NFC-Kachel-ID im Feld „Kachel-UID“ eingeben "
-                    "oder von der JoniBox übernehmen."
-                )
-
             _emit(
                 ImportProgressUpdate(
                     stage="packaging",
                     progress=0.35,
-                    message="Prüfe vorbereitetes Paket und aktualisiere Kachel-UID …",
+                    message="Prüfe vorbereitetes Paket und bereite Übertragung vor …",
                 )
             )
             if is_radio:
@@ -3184,6 +3145,7 @@ class SpotifyImporter:
                     interpret=stored_interpret,
                     stream_url=str(manifest.get("stream_url") or ""),
                     stations=manifest.get("stations") if isinstance(manifest.get("stations"), list) else None,
+                    allow_empty_tag=True,
                 )
                 track_files: list[str] = []
                 station_count = len(final_stations)
@@ -3194,6 +3156,7 @@ class SpotifyImporter:
                     titel=stored_titel,
                     interpret=stored_interpret,
                     audiobook=stored_audiobook,
+                    allow_empty_tag=True,
                 )
                 station_count = 0
 
@@ -3280,3 +3243,53 @@ class SpotifyImporter:
         except OSError as exc:
             logger.warning("Failed to delete prepared album '%s': %s", album_dir, exc)
             return False
+
+    def normalize_album_directory(
+        self,
+        album_dir: str,
+        ffmpeg_executable: Optional[str] = None,
+        target_lufs: float = DEFAULT_TARGET_LUFS,
+        skip_if_tagged: bool = False,
+        on_track_progress: Optional[Callable[[int, int, str], None]] = None,
+        cancel_event: Optional[threading.Event] = None,
+    ) -> AlbumNormalizationResult:
+        """Analyze loudness and write lossless ReplayGain 2.0 tags for a single album."""
+        resolved_ffmpeg = ffmpeg_executable or self.resolve_ffmpeg_executable()
+        return _normalize_album_directory(
+            album_dir=album_dir,
+            ffmpeg_executable=resolved_ffmpeg,
+            target_lufs=target_lufs,
+            skip_if_tagged=skip_if_tagged,
+            on_track_progress=on_track_progress,
+            cancel_event=cancel_event,
+        )
+
+    def normalize_library_over_smb(
+        self,
+        smb_share_root: Optional[str] = None,
+        target_lufs: float = DEFAULT_TARGET_LUFS,
+        skip_if_tagged: bool = True,
+        on_progress: Optional[Callable[[int, int, str], None]] = None,
+        cancel_event: Optional[threading.Event] = None,
+    ) -> LibraryNormalizationSummary:
+        """Retroactively add missing ReplayGain 2.0 tags to existing albums over SMB."""
+        transport_smb = (
+            self.transport.smb_share_root
+            if isinstance(self.transport, LocalNetworkTransport)
+            else None
+        )
+        root_dir = str(smb_share_root or "").strip() or transport_smb or DEFAULT_SMB_SHARE_ROOT
+        ffmpeg_exe = self.resolve_ffmpeg_executable()
+        if not ffmpeg_exe:
+            raise SpotifyImportError("FFmpeg wurde nicht gefunden (für EBU R128 Analyse erforderlich).")
+        try:
+            return _normalize_smb_library(
+                library_root=root_dir,
+                ffmpeg_executable=ffmpeg_exe,
+                target_lufs=target_lufs,
+                skip_if_tagged=skip_if_tagged,
+                on_progress=on_progress,
+                cancel_event=cancel_event,
+            )
+        except OSError as exc:
+            raise SpotifyImportError(f"Bibliotheks-Normalisierung fehlgeschlagen: {exc}") from exc

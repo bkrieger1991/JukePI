@@ -1,0 +1,32 @@
+{
+  "name": "JoniBox Eltern-App",
+  "short_name": "JoniBox",
+  "description": "Mobile Eltern-Steuerung für Durchsagen, Wecker, Bibliothek und Einstellungen der JoniBox.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#10141a",
+  "theme_color": "#1a2332",
+  "lang": "de",
+  "icons": [
+    {
+      "src": "/web/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/web/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/web/icons/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

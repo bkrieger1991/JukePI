@@ -3,6 +3,7 @@
 from dataclasses import asdict, dataclass, field
 import json
 import logging
+import math
 import os
 import re
 import tempfile
@@ -28,6 +29,23 @@ def _clamp_int(value: Any, default: int, min_val: int, max_val: Optional[int] = 
     if max_val is not None and parsed > max_val:
         parsed = max_val
     return parsed
+
+
+def _clamp_float(value: Any, default: float, min_val: float, max_val: float) -> float:
+    """Parse a finite float from untrusted input and clamp it to safe bounds."""
+    if isinstance(value, bool):
+        return default
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(parsed):
+        return default
+    if parsed < min_val:
+        return min_val
+    if parsed > max_val:
+        return max_val
+    return round(parsed, 2)
 
 
 def _parse_bool(value: Any, default: bool) -> bool:
@@ -101,12 +119,13 @@ class PlaybackConfig:
 
 @dataclass
 class DisplayConfig:
-    """Display power-saving, sleep timeout, and daytime mascot schedule settings."""
+    """Display power-saving, sleep timeout, daytime mascot, and ambient UI settings."""
 
     idle_timeout_seconds: int = 300
     sleep_mode_enabled: bool = True
     day_mascot_start: str = "08:00"
     day_mascot_end: str = "17:00"
+    ambient_ui_enabled: bool = True
 
     @classmethod
     def from_dict(cls, data: Any) -> "DisplayConfig":
@@ -117,6 +136,7 @@ class DisplayConfig:
             sleep_mode_enabled=_parse_bool(raw.get("sleep_mode_enabled"), True),
             day_mascot_start=_parse_time_str(raw.get("day_mascot_start"), "08:00"),
             day_mascot_end=_parse_time_str(raw.get("day_mascot_end"), "17:00"),
+            ambient_ui_enabled=_parse_bool(raw.get("ambient_ui_enabled"), True),
         )
 
 
@@ -183,6 +203,58 @@ class RadioConfig:
 
 
 @dataclass
+class AnnouncementConfig:
+    """Parent smartphone and desktop announcement behavior configuration."""
+
+    enabled: bool = True
+    min_volume: int = 60
+    chime_enabled: bool = True
+    display_hold_seconds: int = 6
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "AnnouncementConfig":
+        """Build a validated AnnouncementConfig from a raw dictionary."""
+        raw = data if isinstance(data, dict) else {}
+        return cls(
+            enabled=_parse_bool(raw.get("enabled"), True),
+            min_volume=_clamp_int(raw.get("min_volume"), 60, 0, 100),
+            chime_enabled=_parse_bool(raw.get("chime_enabled"), True),
+            display_hold_seconds=_clamp_int(raw.get("display_hold_seconds"), 6, 1, 60),
+        )
+
+
+@dataclass
+class AudioNormalizationConfig:
+    """Automatic volume normalization settings for ReplayGain and live web radio."""
+
+    enabled: bool = True
+    mode: str = "album"
+    target_lufs: float = -18.0
+    preamp_db: float = 0.0
+    untagged_fallback_db: float = -3.0
+    radio_leveling_enabled: bool = True
+    radio_gain_db: float = -4.0
+    prevent_clipping: bool = True
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "AudioNormalizationConfig":
+        """Build a validated AudioNormalizationConfig from a raw dictionary."""
+        raw = data if isinstance(data, dict) else {}
+        raw_mode = str(raw.get("mode", "album") or "album").strip().lower()
+        mode = raw_mode if raw_mode in ("album", "track") else "album"
+        return cls(
+            enabled=_parse_bool(raw.get("enabled"), True),
+            mode=mode,
+            target_lufs=_clamp_float(raw.get("target_lufs"), -18.0, -30.0, -8.0),
+            preamp_db=_clamp_float(raw.get("preamp_db"), 0.0, -15.0, 15.0),
+            untagged_fallback_db=_clamp_float(raw.get("untagged_fallback_db"), -3.0, -15.0, 15.0),
+            radio_leveling_enabled=_parse_bool(raw.get("radio_leveling_enabled"), True),
+            radio_gain_db=_clamp_float(raw.get("radio_gain_db"), -4.0, -15.0, 6.0),
+            prevent_clipping=_parse_bool(raw.get("prevent_clipping"), True),
+        )
+
+
+@dataclass
 class JoniBoxConfig:
     """Top-level persistent JoniBox device configuration."""
 
@@ -194,6 +266,8 @@ class JoniBoxConfig:
     usage_limits: UsageLimitsConfig = field(default_factory=UsageLimitsConfig)
     network: NetworkConfig = field(default_factory=NetworkConfig)
     radio: RadioConfig = field(default_factory=RadioConfig)
+    announcement: AnnouncementConfig = field(default_factory=AnnouncementConfig)
+    audio_normalization: AudioNormalizationConfig = field(default_factory=AudioNormalizationConfig)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "JoniBoxConfig":
@@ -209,6 +283,10 @@ class JoniBoxConfig:
             usage_limits=UsageLimitsConfig.from_dict(raw.get("usage_limits")),
             network=NetworkConfig.from_dict(raw.get("network")),
             radio=RadioConfig.from_dict(raw.get("radio")),
+            announcement=AnnouncementConfig.from_dict(raw.get("announcement")),
+            audio_normalization=AudioNormalizationConfig.from_dict(
+                raw.get("audio_normalization")
+            ),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -241,6 +319,42 @@ def resolve_music_dir() -> str:
 def resolve_mpv_socket() -> str:
     """Resolve the IPC socket path used to communicate with mpv."""
     return os.environ.get("JONIBOX_MPV_SOCKET") or "/tmp/mpvsocket"
+
+
+def resolve_alarms_dir() -> str:
+    """Resolve the directory containing local MP3 alarm ringtones."""
+    env_path = os.environ.get("JONIBOX_ALARMS_DIR")
+    if env_path:
+        return env_path
+    pi_home = "/home/jonibox"
+    if os.path.isdir(pi_home):
+        return os.path.join(pi_home, "Alarms")
+    return os.path.join(_REPO_ROOT, "Alarms")
+
+
+def resolve_alarms_file() -> str:
+    """Resolve the persistent alarms.json path for Pi or development environments."""
+    env_path = os.environ.get("JONIBOX_ALARMS_FILE")
+    if env_path:
+        return env_path
+    pi_home = "/home/jonibox"
+    if os.path.isdir(pi_home):
+        return os.path.join(pi_home, "alarms.json")
+    return os.path.join(_REPO_ROOT, "alarms.json")
+
+
+def resolve_ca_cert_path() -> str:
+    """Resolve the public Local Root CA certificate path for HTTPS onboarding."""
+    env_path = os.environ.get("JONIBOX_CA_CERT_PATH")
+    if env_path:
+        return env_path
+    for candidate in (
+        "/etc/jonibox/certs/rootCA.crt",
+        "/home/jonibox/certs/rootCA.crt",
+    ):
+        if os.path.isfile(candidate):
+            return candidate
+    return "/etc/jonibox/certs/rootCA.crt"
 
 
 def _resolve_asset_paths(filename: str) -> list[str]:

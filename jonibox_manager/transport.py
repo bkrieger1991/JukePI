@@ -8,12 +8,13 @@ import os
 import shutil
 import time
 from typing import Any, NoReturn, Optional
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 import zipfile
 
 import requests
 
 from jonibox.config_manager import JoniBoxConfig
+from jonibox.nfc_utils import normalize_tag_id
 from jonibox_manager.models import (
     ConnectionHealth,
     DeviceStatus,
@@ -25,6 +26,16 @@ logger = logging.getLogger(__name__)
 
 class TransportError(Exception):
     """Raised when communication with the JoniBox backend fails."""
+
+    def __init__(
+        self,
+        message: str,
+        status_code: Optional[int] = None,
+        payload: Optional[dict[str, Any]] = None,
+    ) -> None:
+        super().__init__(message)
+        self.status_code: Optional[int] = status_code
+        self.payload: Optional[dict[str, Any]] = payload
 
 
 def normalize_host_port(host: str, port: int = 8080) -> tuple[str, int]:
@@ -102,6 +113,102 @@ class IBoxTransport(ABC):
     def shutdown_device(self) -> bool:
         """Trigger a safe operating system shutdown on the JoniBox."""
 
+    def get_announcement_presets(self) -> list[dict[str, str]]:
+        """Return curated German household announcement presets from the JoniBox."""
+        raise NotImplementedError
+
+    def send_tts_announcement(
+        self,
+        text: str = "",
+        icon: str = "📢",
+        preset_id: Optional[str] = None,
+        resume_playback: bool = True,
+    ) -> dict[str, Any]:
+        """Trigger a preset or custom TTS announcement on the JoniBox."""
+        raise NotImplementedError
+
+    def dismiss_announcement(self) -> bool:
+        """Dismiss any active announcement on the JoniBox."""
+        raise NotImplementedError
+
+    def get_alarms(self) -> dict[str, Any]:
+        """Return configured alarms and active alarm runtime telemetry."""
+        raise NotImplementedError
+
+    def get_alarm_sounds(self) -> list[dict[str, str]]:
+        """Return available local MP3 alarm ringtones from Alarms/."""
+        raise NotImplementedError
+
+    def create_alarm(self, alarm_data: dict[str, Any]) -> dict[str, Any]:
+        """Create a new scheduled alarm on the JoniBox."""
+        raise NotImplementedError
+
+    def update_alarm(self, alarm_id: str, alarm_data: dict[str, Any]) -> dict[str, Any]:
+        """Update an existing scheduled alarm on the JoniBox."""
+        raise NotImplementedError
+
+    def delete_alarm(self, alarm_id: str) -> bool:
+        """Delete a configured alarm from the JoniBox."""
+        raise NotImplementedError
+
+    def toggle_alarm(self, alarm_id: str, enabled: Optional[bool] = None) -> dict[str, Any]:
+        """Enable, disable, or flip an existing alarm."""
+        raise NotImplementedError
+
+    def test_alarm(self, alarm_id: str) -> dict[str, Any]:
+        """Trigger a short live test ring for the given alarm."""
+        raise NotImplementedError
+
+    def snooze_alarm(self) -> bool:
+        """Snooze an actively ringing alarm."""
+        raise NotImplementedError
+
+    def dismiss_alarm(self) -> bool:
+        """Dismiss an actively ringing or snoozed alarm."""
+        raise NotImplementedError
+
+    def get_album_cover_bytes(self, album_id: str) -> Optional[bytes]:
+        """Fetch raw cover image bytes for a library album, or None if missing."""
+        raise NotImplementedError
+
+    def update_album(self, album_id: str, changes: dict[str, Any]) -> dict[str, Any]:
+        """Update metadata or NFC tag assignment for an existing album."""
+        raise NotImplementedError
+
+    def upload_album_cover(
+        self,
+        album_id: str,
+        image_bytes: bytes,
+        filename: str = "cover.jpg",
+    ) -> dict[str, Any]:
+        """Upload and replace cover artwork for an existing album."""
+        raise NotImplementedError
+
+    def reset_album_progress(self, album_id: str) -> dict[str, Any]:
+        """Reset saved audiobook track and position progress to zero."""
+        raise NotImplementedError
+
+    def reset_album_statistics(self, album_id: str) -> dict[str, Any]:
+        """Reset playback statistics for a single library album."""
+        raise NotImplementedError
+
+    def download_backup_snapshot(self, include_secrets: bool = False) -> tuple[bytes, str]:
+        """Download a compact metadata & state snapshot ZIP from the JoniBox."""
+        raise NotImplementedError
+
+    def restore_backup_snapshot(
+        self,
+        zip_bytes: bytes,
+        *,
+        restore_config: bool = True,
+        restore_alarms: bool = True,
+        restore_library_metadata: bool = True,
+        restore_statistics: bool = True,
+        dry_run: bool = False,
+    ) -> dict[str, Any]:
+        """Preview or apply a snapshot ZIP restore on the JoniBox."""
+        raise NotImplementedError
+
     def close(self) -> None:
         """Release any underlying network sessions or open resources."""
         return
@@ -118,6 +225,8 @@ class LocalNetworkTransport(IBoxTransport):
         timeout: float = 3.0,
         smb_share_root: Optional[str] = None,
         session: Optional[requests.Session] = None,
+        use_https: bool = False,
+        ca_bundle_path: Optional[str] = None,
     ) -> None:
         self.host: str
         self.port: int
@@ -126,13 +235,28 @@ class LocalNetworkTransport(IBoxTransport):
         self.timeout: float = max(0.2, float(timeout))
         self.smb_share_root: Optional[str] = smb_share_root
         self._session: requests.Session = session or requests.Session()
+        self.use_https: bool = bool(use_https)
+        self.ca_bundle_path: Optional[str] = (
+            str(ca_bundle_path).strip() if ca_bundle_path else None
+        )
         self.last_error: Optional[str] = None
         self.last_updated_settings: Optional[dict[str, Any]] = None
 
     @property
     def base_url(self) -> str:
-        """Return the active HTTP base URL for API requests."""
-        return f"http://{self.host}:{self.port}"
+        """Return the active HTTP or HTTPS base URL for API requests."""
+        scheme = "https" if self.use_https else "http"
+        if (self.use_https and self.port == 443) or (not self.use_https and self.port == 80):
+            return f"{scheme}://{self.host}"
+        return f"{scheme}://{self.host}:{self.port}"
+
+    def _verify_param(self) -> Any:
+        """Return the requests TLS verification parameter for HTTPS connections."""
+        if not self.use_https:
+            return True
+        if self.ca_bundle_path:
+            return self.ca_bundle_path
+        return True
 
     def configure(
         self,
@@ -140,6 +264,8 @@ class LocalNetworkTransport(IBoxTransport):
         port: Optional[int] = None,
         api_token: Optional[str] = None,
         smb_share_root: Optional[str] = None,
+        use_https: Optional[bool] = None,
+        ca_bundle_path: Optional[str] = None,
     ) -> None:
         """Update connection parameters in place."""
         if host is not None or port is not None:
@@ -150,6 +276,10 @@ class LocalNetworkTransport(IBoxTransport):
             self.api_token = str(api_token).strip()
         if smb_share_root is not None:
             self.smb_share_root = smb_share_root
+        if use_https is not None:
+            self.use_https = bool(use_https)
+        if ca_bundle_path is not None:
+            self.ca_bundle_path = str(ca_bundle_path).strip() or None
 
     def _build_headers(self) -> dict[str, str]:
         """Build HTTP headers including optional API token authentication."""
@@ -184,6 +314,7 @@ class LocalNetworkTransport(IBoxTransport):
                 data=data,
                 headers=self._build_headers(),
                 timeout=req_timeout,
+                verify=self._verify_param(),
             )
         except requests.RequestException as exc:
             self.last_error = f"Verbindung zu {self.base_url} fehlgeschlagen: {exc}"
@@ -191,12 +322,23 @@ class LocalNetworkTransport(IBoxTransport):
 
         if response.status_code == 401:
             self.last_error = "API-Token erforderlich oder ungültig (HTTP 401)."
-            raise TransportError(self.last_error)
+            raise TransportError(self.last_error, status_code=401)
 
         if not response.ok:
             detail = self._extract_error_detail(response)
+            parsed_err: Optional[dict[str, Any]] = None
+            try:
+                raw_err = response.json()
+                if isinstance(raw_err, dict):
+                    parsed_err = raw_err
+            except ValueError:
+                parsed_err = None
             self.last_error = f"HTTP {response.status_code}: {detail}"
-            raise TransportError(self.last_error)
+            raise TransportError(
+                self.last_error,
+                status_code=response.status_code,
+                payload=parsed_err,
+            )
 
         try:
             payload = response.json()
@@ -240,6 +382,7 @@ class LocalNetworkTransport(IBoxTransport):
                 url,
                 headers=self._build_headers(),
                 timeout=self.timeout,
+                verify=self._verify_param(),
             )
         except requests.RequestException as exc:
             msg = f"Nicht erreichbar ({self.base_url}): {exc}"
@@ -311,6 +454,7 @@ class LocalNetworkTransport(IBoxTransport):
             ip_address=str(ip_address) if ip_address else None,
             device_name=device_name,
             latency_ms=latency_ms,
+            use_https=self.use_https,
         )
 
     def get_status(self) -> dict[str, Any]:
@@ -400,6 +544,141 @@ class LocalNetworkTransport(IBoxTransport):
         """Trigger POST /api/system/shutdown and return True on success."""
         return self._post_action("/api/system/shutdown")
 
+    def get_announcement_presets(self) -> list[dict[str, str]]:
+        """Fetch curated German household announcement presets from GET /api/announce/presets."""
+        payload = self._request_json("GET", "/api/announce/presets")
+        presets = payload.get("presets", [])
+        return [item for item in presets if isinstance(item, dict)]
+
+    def send_tts_announcement(
+        self,
+        text: str = "",
+        icon: str = "📢",
+        preset_id: Optional[str] = None,
+        resume_playback: bool = True,
+    ) -> dict[str, Any]:
+        """Trigger a preset or free-text TTS announcement via POST /api/announce/tts."""
+        body: dict[str, Any] = {
+            "text": str(text or ""),
+            "icon": str(icon or "📢"),
+            "resume_playback": bool(resume_playback),
+        }
+        if preset_id:
+            body["preset_id"] = str(preset_id)
+        try:
+            return self._request_json(
+                "POST",
+                "/api/announce/tts",
+                json_body=body,
+                timeout=max(self.timeout, 8.0),
+            )
+        except TransportError as exc:
+            if "HTTP 404" in str(exc):
+                msg = (
+                    "Durchsage-Endpunkt auf der JoniBox nicht gefunden (HTTP 404). "
+                    "Bitte aktuelle Software per deploy.ps1 auf dem Raspberry Pi installieren."
+                )
+                self.last_error = msg
+                raise TransportError(msg) from exc
+            raise
+
+    def dismiss_announcement(self) -> bool:
+        """Dismiss any active announcement via POST /api/announce/dismiss."""
+        try:
+            self._request_json("POST", "/api/announce/dismiss")
+            return True
+        except TransportError as exc:
+            if "HTTP 404" in str(exc):
+                self.last_error = (
+                    "Durchsage-Endpunkt auf der JoniBox nicht gefunden (HTTP 404). "
+                    "Bitte aktuelle Software per deploy.ps1 auf dem Raspberry Pi installieren."
+                )
+            logger.warning("Action /api/announce/dismiss failed on %s: %s", self.base_url, self.last_error or exc)
+            return False
+
+    def get_webapp_url(
+        self,
+        include_token: bool = True,
+        host_override: Optional[str] = None,
+        use_https: Optional[bool] = None,
+    ) -> str:
+        """Build the smartphone-accessible root URL for the unified JoniBox Parent PWA."""
+        https_enabled = self.use_https if use_https is None else bool(use_https)
+        target_host = str(host_override or "").strip() or self.host
+        if https_enabled:
+            base = f"https://{target_host}/"
+        else:
+            port_part = "" if self.port == 80 else f":{self.port}"
+            base = f"http://{target_host}{port_part}/"
+        if include_token and self.api_token:
+            return f"{base}?token={quote(self.api_token, safe='')}"
+        return base
+
+    def get_setup_url(self, host_override: Optional[str] = None) -> str:
+        """Build the HTTP URL for one-time Root CA certificate onboarding (/setup)."""
+        target_host = str(host_override or "").strip() or self.host
+        port_part = "" if self.port == 80 else f":{self.port}"
+        return f"http://{target_host}{port_part}/setup"
+
+    def get_announce_webapp_url(
+        self,
+        include_token: bool = True,
+        host_override: Optional[str] = None,
+    ) -> str:
+        """Build the smartphone-accessible root URL for the JoniBox Parent PWA."""
+        return self.get_webapp_url(
+            include_token=include_token,
+            host_override=host_override,
+        )
+
+    def get_alarms(self) -> dict[str, Any]:
+        """Fetch configured alarms and runtime state from GET /api/alarms."""
+        return self._request_json("GET", "/api/alarms")
+
+    def get_alarm_sounds(self) -> list[dict[str, str]]:
+        """Fetch available local MP3 alarm sounds from GET /api/alarms/sounds."""
+        payload = self._request_json("GET", "/api/alarms/sounds")
+        sounds = payload.get("sounds", [])
+        return [item for item in sounds if isinstance(item, dict)]
+
+    def create_alarm(self, alarm_data: dict[str, Any]) -> dict[str, Any]:
+        """Create a new alarm via POST /api/alarms."""
+        return self._request_json("POST", "/api/alarms", json_body=alarm_data)
+
+    def update_alarm(self, alarm_id: str, alarm_data: dict[str, Any]) -> dict[str, Any]:
+        """Update an existing alarm via PUT /api/alarms/{alarm_id}."""
+        clean_id = quote(str(alarm_id or "").strip(), safe="")
+        return self._request_json("PUT", f"/api/alarms/{clean_id}", json_body=alarm_data)
+
+    def delete_alarm(self, alarm_id: str) -> bool:
+        """Delete an alarm via DELETE /api/alarms/{alarm_id}."""
+        clean_id = quote(str(alarm_id or "").strip(), safe="")
+        try:
+            self._request_json("DELETE", f"/api/alarms/{clean_id}")
+            return True
+        except TransportError as exc:
+            logger.warning("Failed to delete alarm '%s': %s", alarm_id, exc)
+            return False
+
+    def toggle_alarm(self, alarm_id: str, enabled: Optional[bool] = None) -> dict[str, Any]:
+        """Enable, disable, or flip an alarm via POST /api/alarms/{alarm_id}/toggle."""
+        clean_id = quote(str(alarm_id or "").strip(), safe="")
+        body = {"enabled": bool(enabled)} if enabled is not None else {}
+        return self._request_json("POST", f"/api/alarms/{clean_id}/toggle", json_body=body)
+
+    def test_alarm(self, alarm_id: str) -> dict[str, Any]:
+        """Trigger a short live test ring via POST /api/alarms/{alarm_id}/test."""
+        clean_id = quote(str(alarm_id or "").strip(), safe="")
+        return self._request_json("POST", f"/api/alarms/{clean_id}/test")
+
+    def snooze_alarm(self) -> bool:
+        """Snooze the currently ringing alarm via POST /api/alarms/snooze."""
+        return self._post_action("/api/alarms/snooze")
+
+    def dismiss_alarm(self) -> bool:
+        """Dismiss an active or snoozed alarm via POST /api/alarms/dismiss."""
+        return self._post_action("/api/alarms/dismiss")
+
     def _upload_via_smb(self, folder_path: str, folder_name: str, clean_tag_id: str) -> bool:
         """Copy an album directory to the mounted SMB root and trigger a library rescan."""
         if not self.smb_share_root:
@@ -480,17 +759,137 @@ class LocalNetworkTransport(IBoxTransport):
                 )
         return buffer.getvalue()
 
-    def upload_album(self, folder_path: str, tag_id: str) -> bool:
+    def get_album_cover_bytes(self, album_id: str) -> Optional[bytes]:
+        """Fetch raw cover bytes via GET /api/library/{album_id}/cover."""
+        clean_id = quote(str(album_id or "").strip(), safe="")
+        if not clean_id:
+            return None
+        url = f"{self.base_url}/api/library/{clean_id}/cover"
+        try:
+            resp = self._session.get(
+                url,
+                headers=self._build_headers(),
+                timeout=self.timeout,
+                verify=self._verify_param(),
+            )
+        except requests.RequestException:
+            return None
+        if resp.status_code == 404 or not resp.ok or not resp.content:
+            return None
+        return bytes(resp.content)
+
+    def update_album(self, album_id: str, changes: dict[str, Any]) -> dict[str, Any]:
+        """Partially update album metadata or NFC tag via PATCH /api/library/{album_id}."""
+        clean_id = quote(str(album_id or "").strip(), safe="")
+        if not clean_id:
+            raise TransportError("Ungültige Album-ID.")
+        return self._request_json(
+            "PATCH",
+            f"/api/library/{clean_id}",
+            json_body=changes,
+            timeout=max(self.timeout, 8.0),
+        )
+
+    def upload_album_cover(
+        self,
+        album_id: str,
+        image_bytes: bytes,
+        filename: str = "cover.jpg",
+    ) -> dict[str, Any]:
+        """Upload replacement cover artwork via PUT /api/library/{album_id}/cover."""
+        clean_id = quote(str(album_id or "").strip(), safe="")
+        if not clean_id:
+            raise TransportError("Ungültige Album-ID.")
+        return self._request_json(
+            "PUT",
+            f"/api/library/{clean_id}/cover",
+            files={"file": (filename or "cover.jpg", image_bytes, "image/jpeg")},
+            timeout=max(self.timeout, 12.0),
+        )
+
+    def reset_album_progress(self, album_id: str) -> dict[str, Any]:
+        """Reset saved audiobook progress via POST /api/library/{album_id}/reset-progress."""
+        clean_id = quote(str(album_id or "").strip(), safe="")
+        if not clean_id:
+            raise TransportError("Ungültige Album-ID.")
+        return self._request_json("POST", f"/api/library/{clean_id}/reset-progress")
+
+    def reset_album_statistics(self, album_id: str) -> dict[str, Any]:
+        """Reset album playback statistics via POST /api/library/{album_id}/reset-statistics."""
+        clean_id = quote(str(album_id or "").strip(), safe="")
+        if not clean_id:
+            raise TransportError("Ungültige Album-ID.")
+        return self._request_json("POST", f"/api/library/{clean_id}/reset-statistics")
+
+    def download_backup_snapshot(self, include_secrets: bool = False) -> tuple[bytes, str]:
+        """Download a compact snapshot ZIP via GET /api/backup/snapshot."""
+        url = f"{self.base_url}/api/backup/snapshot"
+        try:
+            resp = self._session.get(
+                url,
+                params={"include_secrets": "true" if include_secrets else "false"},
+                headers=self._build_headers(),
+                timeout=max(self.timeout, 20.0),
+                verify=self._verify_param(),
+            )
+        except requests.RequestException as exc:
+            self.last_error = f"JoniBox nicht erreichbar: {exc}"
+            raise TransportError(self.last_error) from exc
+
+        if not resp.ok:
+            detail = f"HTTP {resp.status_code}"
+            try:
+                payload = resp.json()
+                if isinstance(payload, dict) and payload.get("detail"):
+                    detail = str(payload["detail"])
+            except ValueError:
+                pass
+            self.last_error = detail
+            raise TransportError(detail, status_code=resp.status_code)
+
+        cd = resp.headers.get("Content-Disposition", "")
+        filename = "jonibox-snapshot.zip"
+        if "filename=" in cd:
+            part = cd.split("filename=", 1)[1].strip().strip('"').strip("'")
+            if part:
+                filename = part
+        self.last_error = None
+        return (bytes(resp.content), filename)
+
+    def restore_backup_snapshot(
+        self,
+        zip_bytes: bytes,
+        *,
+        restore_config: bool = True,
+        restore_alarms: bool = True,
+        restore_library_metadata: bool = True,
+        restore_statistics: bool = True,
+        dry_run: bool = False,
+    ) -> dict[str, Any]:
+        """Upload and preview/restore a snapshot ZIP via POST /api/backup/restore."""
+        return self._request_json(
+            "POST",
+            "/api/backup/restore",
+            files={"file": ("jonibox-snapshot.zip", zip_bytes, "application/zip")},
+            data={
+                "restore_config": "true" if restore_config else "false",
+                "restore_alarms": "true" if restore_alarms else "false",
+                "restore_library_metadata": "true" if restore_library_metadata else "false",
+                "restore_statistics": "true" if restore_statistics else "false",
+                "dry_run": "true" if dry_run else "false",
+            },
+            timeout=max(self.timeout, 30.0),
+        )
+
+    def upload_album(self, folder_path: str, tag_id: str = "") -> bool:
         """Deploy an album directory via SMB (when mounted) or REST multipart ZIP upload."""
-        clean_tag = str(tag_id or "").strip()
-        if not clean_tag:
-            self.last_error = "Keine gültige NFC-Kachel-ID angegeben."
-            return False
+        clean_tag = normalize_tag_id(tag_id)
         if not folder_path or not os.path.isdir(folder_path):
             self.last_error = f"Album-Ordner nicht gefunden: {folder_path}"
             return False
 
-        folder_name = os.path.basename(os.path.normpath(folder_path)) or f"album_{clean_tag}"
+        fallback_name = f"album_{clean_tag}" if clean_tag else "unassigned_album"
+        folder_name = os.path.basename(os.path.normpath(folder_path)) or fallback_name
 
         if self.smb_share_root and os.path.isdir(self.smb_share_root):
             return self._upload_via_smb(folder_path, folder_name, clean_tag)
@@ -561,4 +960,81 @@ class CloudRelayTransport(IBoxTransport):
         self._not_implemented()
 
     def shutdown_device(self) -> bool:
+        self._not_implemented()
+
+    def get_announcement_presets(self) -> list[dict[str, str]]:
+        self._not_implemented()
+
+    def send_tts_announcement(
+        self,
+        text: str = "",
+        icon: str = "📢",
+        preset_id: Optional[str] = None,
+        resume_playback: bool = True,
+    ) -> dict[str, Any]:
+        self._not_implemented()
+
+    def dismiss_announcement(self) -> bool:
+        self._not_implemented()
+
+    def get_alarms(self) -> dict[str, Any]:
+        self._not_implemented()
+
+    def get_alarm_sounds(self) -> list[dict[str, str]]:
+        self._not_implemented()
+
+    def create_alarm(self, alarm_data: dict[str, Any]) -> dict[str, Any]:
+        self._not_implemented()
+
+    def update_alarm(self, alarm_id: str, alarm_data: dict[str, Any]) -> dict[str, Any]:
+        self._not_implemented()
+
+    def delete_alarm(self, alarm_id: str) -> bool:
+        self._not_implemented()
+
+    def toggle_alarm(self, alarm_id: str, enabled: Optional[bool] = None) -> dict[str, Any]:
+        self._not_implemented()
+
+    def test_alarm(self, alarm_id: str) -> dict[str, Any]:
+        self._not_implemented()
+
+    def snooze_alarm(self) -> bool:
+        self._not_implemented()
+
+    def dismiss_alarm(self) -> bool:
+        self._not_implemented()
+
+    def get_album_cover_bytes(self, album_id: str) -> Optional[bytes]:
+        self._not_implemented()
+
+    def update_album(self, album_id: str, changes: dict[str, Any]) -> dict[str, Any]:
+        self._not_implemented()
+
+    def upload_album_cover(
+        self,
+        album_id: str,
+        image_bytes: bytes,
+        filename: str = "cover.jpg",
+    ) -> dict[str, Any]:
+        self._not_implemented()
+
+    def reset_album_progress(self, album_id: str) -> dict[str, Any]:
+        self._not_implemented()
+
+    def reset_album_statistics(self, album_id: str) -> dict[str, Any]:
+        self._not_implemented()
+
+    def download_backup_snapshot(self, include_secrets: bool = False) -> tuple[bytes, str]:
+        self._not_implemented()
+
+    def restore_backup_snapshot(
+        self,
+        zip_bytes: bytes,
+        *,
+        restore_config: bool = True,
+        restore_alarms: bool = True,
+        restore_library_metadata: bool = True,
+        restore_statistics: bool = True,
+        dry_run: bool = False,
+    ) -> dict[str, Any]:
         self._not_implemented()

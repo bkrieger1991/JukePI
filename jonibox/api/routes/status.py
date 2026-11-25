@@ -147,7 +147,7 @@ def create_status_router(
     def get_status() -> dict[str, Any]:
         snapshot = state_machine.get_status_snapshot()
         config = config_manager.get_config()
-        album_count = len(library_scanner.get_all_albums())
+        album_count = len(library_scanner.get_library_entries())
         wifi = get_wifi_status()
 
         return {
@@ -179,6 +179,26 @@ def create_status_router(
                 "platform": os.name,
                 "library_album_count": album_count,
             },
+            "announcement": snapshot.get(
+                "announcement",
+                {"active": False, "text": "", "icon": "", "phase": None},
+            ),
+            "alarm": snapshot.get(
+                "alarm",
+                {
+                    "state": "idle",
+                    "active_alarm_id": None,
+                    "label": "",
+                    "time": "",
+                    "sound": "",
+                    "snooze_count": 0,
+                    "max_snooze_count": 0,
+                    "snooze_minutes": 0,
+                    "snooze_until": None,
+                    "using_chime_fallback": False,
+                    "next_alarm": None,
+                },
+            ),
         }
 
     @router.get("/last-unknown-tag")

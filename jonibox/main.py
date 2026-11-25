@@ -17,11 +17,16 @@ _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
+from jonibox.alarm_manager import AlarmManager
+from jonibox.announcement_manager import AnnouncementManager
 from jonibox.api.server import APIServer
 from jonibox.audio_engine import AudioEngine
 from jonibox.config_manager import (
     ConfigManager,
+    resolve_alarms_dir,
+    resolve_alarms_file,
     resolve_bedtime_mascot_paths,
+    resolve_ca_cert_path,
     resolve_day_mascot_paths,
     resolve_evening_mascot_paths,
     resolve_mpv_socket,
@@ -59,17 +64,25 @@ def main() -> int:
         socket_path=resolve_mpv_socket(),
         startup_volume=config.volume.startup_volume,
         max_hardware_limit=config.volume.max_hardware_limit,
+        normalization_config=config.audio_normalization,
     )
     if not audio_engine.start():
         logger.warning("mpv audio backend could not be started cleanly.")
 
     display_manager = DisplayManager(config_manager=config_manager)
+    alarm_manager = AlarmManager(
+        alarms_file=resolve_alarms_file(),
+        alarms_dir=resolve_alarms_dir(),
+    )
+    announcement_manager = AnnouncementManager()
 
     state_machine = StateMachine(
         config_manager=config_manager,
         library_scanner=library_scanner,
         audio_engine=audio_engine,
         display_manager=display_manager,
+        alarm_manager=alarm_manager,
+        announcement_manager=announcement_manager,
     )
 
     rfid_service = RFIDService(
@@ -92,6 +105,9 @@ def main() -> int:
         state_machine=state_machine,
         library_scanner=library_scanner,
         on_restart_player=renderer.stop,
+        announcement_manager=announcement_manager,
+        alarm_manager=alarm_manager,
+        ca_cert_path=resolve_ca_cert_path(),
     )
     if not api_server.start():
         logger.warning("REST API server could not be started cleanly.")
