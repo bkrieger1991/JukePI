@@ -26,5 +26,11 @@
   "network": {
     "api_port": 8080,
     "api_token": ""
+  },
+  "radio": {
+    "enabled": true,
+    "reconnect_attempts": 3,
+    "reconnect_delay_seconds": 3,
+    "connect_timeout_seconds": 10
   }
 }

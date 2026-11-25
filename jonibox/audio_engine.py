@@ -10,6 +10,8 @@ import threading
 import time
 from typing import Any, Optional
 
+from jonibox.library_scanner import is_valid_stream_url
+
 logger = logging.getLogger(__name__)
 
 
@@ -25,6 +27,11 @@ class PlaybackStatus:
     album: Optional[str] = None
     volume: float = 35.0
     paused: bool = False
+    icy_title: Optional[str] = None
+    paused_for_cache: bool = False
+    idle_active: bool = False
+    eof_reached: bool = False
+    media_path: Optional[str] = None
 
 
 class AudioEngine:
@@ -124,41 +131,55 @@ class AudioEngine:
                 pass
 
     def send_command(self, command: list[Any], timeout: float = 0.2) -> Optional[dict[str, Any]]:
-        """Send a JSON IPC command to mpv and return the parsed response dict."""
+        """Send a JSON IPC command to mpv and wait for its command reply (ignoring events)."""
         with self._lock:
             if not os.path.exists(self.socket_path):
                 return None
 
             address_family = getattr(socket, "AF_UNIX", socket.AF_INET)
             payload = json.dumps({"command": command}) + "\n"
+            effective_timeout = max(0.05, float(timeout))
+            deadline = time.monotonic() + effective_timeout
+            buffer = ""
             try:
                 with socket.socket(address_family, socket.SOCK_STREAM) as client:
-                    client.settimeout(timeout)
+                    client.settimeout(effective_timeout)
                     client.connect(self.socket_path)
                     client.sendall(payload.encode("utf-8"))
-                    raw_response = client.recv(4096)
+
+                    while True:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0.0:
+                            break
+                        client.settimeout(max(0.01, remaining))
+                        chunk = client.recv(4096)
+                        if not chunk:
+                            break
+                        buffer += chunk.decode("utf-8", errors="replace")
+
+                        while "\n" in buffer:
+                            line, buffer = buffer.split("\n", 1)
+                            stripped = line.strip()
+                            if not stripped:
+                                continue
+                            try:
+                                parsed = json.loads(stripped)
+                            except json.JSONDecodeError:
+                                continue
+                            if isinstance(parsed, dict) and "event" not in parsed:
+                                return parsed
             except OSError:
                 return None
 
-            if not raw_response:
-                return None
-
-            decoded = raw_response.decode("utf-8", errors="replace")
-            fallback_obj: Optional[dict[str, Any]] = None
-            for line in decoded.splitlines():
-                stripped = line.strip()
-                if not stripped:
-                    continue
+            trailing = buffer.strip()
+            if trailing:
                 try:
-                    parsed = json.loads(stripped)
+                    parsed = json.loads(trailing)
                 except json.JSONDecodeError:
-                    continue
-                if isinstance(parsed, dict):
-                    if "event" not in parsed:
-                        return parsed
-                    if fallback_obj is None:
-                        fallback_obj = parsed
-            return fallback_obj
+                    parsed = None
+                if isinstance(parsed, dict) and "event" not in parsed:
+                    return parsed
+            return None
 
     def get_property(self, prop_name: str, default: Any = None) -> Any:
         """Fetch an mpv property value via IPC, returning default on failure."""
@@ -175,6 +196,38 @@ class AudioEngine:
         error = response.get("error")
         return error in (None, "success")
 
+    def _load_playlist_entries(
+        self,
+        files: list[str],
+        command_timeout: float = 2.0,
+    ) -> bool:
+        """Stop current playback and enqueue all album files sequentially with retry."""
+        self.send_command(["stop"], timeout=command_timeout)
+        all_ok = True
+        for index, file_path in enumerate(files):
+            mode = "replace" if index == 0 else "append"
+            resp = self.send_command(["loadfile", file_path, mode], timeout=command_timeout)
+            if resp is None or resp.get("error") not in (None, "success"):
+                logger.warning(
+                    "mpv loadfile (%s) for %s returned %r; retrying once.",
+                    mode,
+                    file_path,
+                    resp,
+                )
+                time.sleep(0.05)
+                retry_resp = self.send_command(
+                    ["loadfile", file_path, mode],
+                    timeout=command_timeout,
+                )
+                if retry_resp is None or retry_resp.get("error") not in (None, "success"):
+                    logger.error(
+                        "mpv loadfile retry failed for %s: %r",
+                        file_path,
+                        retry_resp,
+                    )
+                    all_ok = False
+        return all_ok
+
     def load_album_files(
         self,
         files: list[str],
@@ -187,10 +240,17 @@ class AudioEngine:
         clamped_index = max(0, min(len(files) - 1, int(start_index)))
         clamped_pos = max(0.0, float(start_time_pos))
 
-        self.send_command(["stop"])
-        for index, file_path in enumerate(files):
-            mode = "replace" if index == 0 else "append"
-            self.send_command(["loadfile", file_path, mode])
+        self._load_playlist_entries(files)
+        if self._process is not None:
+            loaded_count = self.get_property("playlist-count")
+            if isinstance(loaded_count, int) and loaded_count != len(files):
+                logger.warning(
+                    "mpv playlist-count mismatch (%d != %d); reloading playlist.",
+                    loaded_count,
+                    len(files),
+                )
+                self._load_playlist_entries(files)
+
         if clamped_index > 0:
             self.set_property("playlist-pos", clamped_index)
         self.play()
@@ -206,6 +266,20 @@ class AudioEngine:
                     retry_resp = self.send_command(["seek", clamped_pos, "absolute"])
                     if retry_resp is not None and retry_resp.get("error") in (None, "success"):
                         break
+
+    def load_stream(self, url: str, connect_timeout_seconds: int = 10) -> bool:
+        """Stop active playback and connect mpv to a live HTTP/HTTPS radio stream."""
+        if not is_valid_stream_url(url):
+            logger.warning("Rejected invalid radio stream URL: %r", url)
+            return False
+
+        clean_url = url.strip()
+        timeout_val = max(2, int(connect_timeout_seconds))
+        self.send_command(["stop"])
+        self.set_property("network-timeout", timeout_val)
+        self.send_command(["loadfile", clean_url, "replace"])
+        self.play()
+        return True
 
     def play(self) -> None:
         """Resume or start playback."""
@@ -226,6 +300,15 @@ class AudioEngine:
     def prev_track(self) -> None:
         """Return to the previous track in the current playlist."""
         self.send_command(["playlist-prev"])
+
+    def select_track(self, index: int, playlist_count: Optional[int] = None) -> bool:
+        """Jump directly to the given 0-based playlist index and ensure playback is active."""
+        target = max(0, int(index))
+        if playlist_count is not None and playlist_count > 0:
+            target = min(int(playlist_count) - 1, target)
+        self.set_property("playlist-pos", target)
+        self.play()
+        return True
 
     def seek_absolute(self, target_seconds: float) -> None:
         """Seek to an absolute timestamp in seconds within the current track."""
@@ -265,6 +348,9 @@ class AudioEngine:
         raw_playlist_pos = self.get_property("playlist-pos", 0)
         raw_volume = self.get_property("volume", float(self.startup_volume))
         raw_paused = self.get_property("pause", False)
+        raw_paused_for_cache = self.get_property("paused-for-cache", False)
+        raw_idle_active = self.get_property("idle-active", False)
+        raw_eof_reached = self.get_property("eof-reached", False)
 
         return PlaybackStatus(
             time_pos=_safe_float(raw_time_pos, fallback_time_pos),
@@ -275,6 +361,11 @@ class AudioEngine:
             album=_optional_str(self.get_property("metadata/by-key/album")),
             volume=_safe_float(raw_volume, float(self.startup_volume)),
             paused=bool(raw_paused),
+            icy_title=_optional_str(self.get_property("metadata/by-key/icy-title")),
+            paused_for_cache=bool(raw_paused_for_cache),
+            idle_active=bool(raw_idle_active),
+            eof_reached=bool(raw_eof_reached),
+            media_path=_optional_str(self.get_property("path")),
         )
 
 

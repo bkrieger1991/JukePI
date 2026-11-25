@@ -161,6 +161,12 @@ def create_status_router(
                 "time_pos": snapshot["time_pos"],
                 "duration": snapshot["duration"],
                 "track_index": snapshot["track_index"],
+                "media_type": snapshot["media_type"],
+                "is_live": snapshot["is_live"],
+                "radio_state": snapshot["radio_state"],
+                "station_name": snapshot["station_name"],
+                "station_index": snapshot["station_index"],
+                "station_count": snapshot["station_count"],
             },
             "volume": {
                 "virtual_volume": snapshot["virtual_volume"],

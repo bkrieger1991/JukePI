@@ -183,18 +183,36 @@ class AlbumStatistics:
 
         if album is not None:
             ordered_tracks: dict[str, TrackStats] = {}
-            for index, file_path in enumerate(album.files):
-                filename = os.path.basename(file_path)
-                existing = parsed_tracks.pop(filename, None)
-                if existing is not None:
-                    existing.track_index = index
-                    existing.filename = filename
-                    ordered_tracks[filename] = existing
-                else:
-                    ordered_tracks[filename] = TrackStats(
-                        track_index=index,
-                        filename=filename,
-                    )
+            if album.is_radio:
+                station_names = (
+                    [station.name for station in album.stations]
+                    if album.stations
+                    else [album.titel or album.tag_id or "Webradio"]
+                )
+                for index, station_name in enumerate(station_names):
+                    existing = parsed_tracks.pop(station_name, None)
+                    if existing is not None:
+                        existing.track_index = index
+                        existing.filename = station_name
+                        ordered_tracks[station_name] = existing
+                    else:
+                        ordered_tracks[station_name] = TrackStats(
+                            track_index=index,
+                            filename=station_name,
+                        )
+            else:
+                for index, file_path in enumerate(album.files):
+                    filename = os.path.basename(file_path)
+                    existing = parsed_tracks.pop(filename, None)
+                    if existing is not None:
+                        existing.track_index = index
+                        existing.filename = filename
+                        ordered_tracks[filename] = existing
+                    else:
+                        ordered_tracks[filename] = TrackStats(
+                            track_index=index,
+                            filename=filename,
+                        )
             for filename, remaining in parsed_tracks.items():
                 ordered_tracks[filename] = remaining
             tracks = ordered_tracks
@@ -290,10 +308,20 @@ class StatisticsManager:
         is_playing: bool,
     ) -> Optional[_ActiveTrackSession]:
         """Initialize an _ActiveTrackSession for track_index and ensure TrackStats exists."""
-        if not album.files:
-            return None
-        clamped_index = max(0, min(len(album.files) - 1, int(track_index)))
-        filename = os.path.basename(album.files[clamped_index])
+        if album.is_radio:
+            stations = album.stations
+            if stations:
+                clamped_index = max(0, min(len(stations) - 1, int(track_index)))
+                filename = stations[clamped_index].name
+            else:
+                clamped_index = 0
+                filename = album.titel or album.tag_id or "Webradio"
+        else:
+            if not album.files:
+                return None
+            clamped_index = max(0, min(len(album.files) - 1, int(track_index)))
+            filename = os.path.basename(album.files[clamped_index])
+
         if filename not in stats.tracks:
             stats.tracks[filename] = TrackStats(track_index=clamped_index, filename=filename)
         else:
@@ -305,7 +333,7 @@ class StatisticsManager:
             filename=filename,
             last_play_timestamp=current_time if is_playing else None,
             last_time_pos=max(0.0, float(start_time_pos)),
-            duration=max(0.0, float(duration)),
+            duration=0.0 if album.is_radio else max(0.0, float(duration)),
         )
 
     def _save_current(self, current_time: float) -> bool:
@@ -357,7 +385,8 @@ class StatisticsManager:
             session.last_play_timestamp = current_time
 
         if (
-            session.duration > 0.0
+            not self._current_album.is_radio
+            and session.duration > 0.0
             and (session.last_time_pos / session.duration) >= COMPLETION_THRESHOLD_RATIO
         ):
             session.reached_90_percent = True
@@ -386,7 +415,11 @@ class StatisticsManager:
                 album_stats.total_listen_seconds += unpersisted
                 session.persisted_listen_seconds = session.active_listen_seconds
 
-            if session.reached_90_percent and not session.completion_recorded:
+            if (
+                not self._current_album.is_radio
+                and session.reached_90_percent
+                and not session.completion_recorded
+            ):
                 if self._mark_track_completed(session):
                     dirty = True
 
@@ -438,7 +471,8 @@ class StatisticsManager:
                 return
 
             valid_playlist_pos = (
-                isinstance(playlist_pos, int)
+                not self._current_album.is_radio
+                and isinstance(playlist_pos, int)
                 and not isinstance(playlist_pos, bool)
                 and 0 <= playlist_pos < len(self._current_album.files)
             )
@@ -520,7 +554,7 @@ class StatisticsManager:
             )
             if session.qualified and not session.outcome_finalized:
                 session.outcome_finalized = True
-                if not session.completion_recorded:
+                if not self._current_album.is_radio and not session.completion_recorded:
                     self._current_stats.tracks[session.filename].skipped_count += 1
                 self._save_current(current_time)
 
@@ -594,7 +628,18 @@ class StatisticsManager:
                 and self._current_album.tag_id == album.tag_id
                 and self._current_stats is not None
             ):
-                clamped_index = max(0, min(len(album.files) - 1, int(track_index))) if album.files else 0
+                if album.is_radio:
+                    clamped_index = (
+                        max(0, min(len(album.stations) - 1, int(track_index)))
+                        if album.stations
+                        else 0
+                    )
+                else:
+                    clamped_index = (
+                        max(0, min(len(album.files) - 1, int(track_index)))
+                        if album.files
+                        else 0
+                    )
                 if session.track_index == clamped_index:
                     session.last_play_timestamp = current_time
                     session.last_time_pos = max(0.0, float(time_pos))
@@ -636,7 +681,11 @@ class StatisticsManager:
                 )
                 if session.qualified and not session.outcome_finalized:
                     session.outcome_finalized = True
-                    if not session.completion_recorded:
+                    if (
+                        self._current_album is not None
+                        and not self._current_album.is_radio
+                        and not session.completion_recorded
+                    ):
                         self._current_stats.tracks[session.filename].aborted_count += 1
                     self._save_current(current_time)
 

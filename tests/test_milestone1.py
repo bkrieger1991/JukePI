@@ -298,6 +298,45 @@ class TestRFIDService(unittest.TestCase):
         service.process_poll_sample(123456, 102.0)
         self.assertEqual(placed, ["123456", "123456"])
 
+    def test_rapid_tag_swap_within_debounce_triggers_new_placement(self) -> None:
+        placed: list[str] = []
+        removed: list[str] = []
+
+        service = RFIDService(
+            on_tag_placed=placed.append,
+            on_tag_removed=removed.append,
+            removal_debounce_seconds=1.2,
+        )
+
+        # Place Tag A
+        service.process_poll_sample(111111, 100.0)
+        self.assertEqual(placed, ["111111"])
+
+        # Brief None gap within debounce window keeps tag_present True
+        service.process_poll_sample(None, 100.4)
+        self.assertTrue(service.tag_present)
+        self.assertEqual(removed, [])
+
+        # Rapid swap to Tag B within debounce triggers placement immediately
+        service.process_poll_sample(222222, 100.6)
+        self.assertEqual(placed, ["111111", "222222"])
+        self.assertEqual(service.current_tag_id, "222222")
+        self.assertEqual(removed, [])
+
+        # Direct swap without any None sample to Tag C triggers placement immediately
+        service.process_poll_sample(333333, 100.8)
+        self.assertEqual(placed, ["111111", "222222", "333333"])
+        self.assertEqual(service.current_tag_id, "333333")
+
+        # Holding Tag C does not re-trigger placement
+        service.process_poll_sample(333333, 101.0)
+        self.assertEqual(placed, ["111111", "222222", "333333"])
+
+        # Removing Tag C past debounce removes Tag C (not Tag A)
+        service.process_poll_sample(None, 102.5)
+        self.assertFalse(service.tag_present)
+        self.assertEqual(removed, ["333333"])
+
     def test_background_thread_start_and_stop(self) -> None:
         mock_reader = MagicMock()
         mock_reader.read_no_block.return_value = (987654, None)

@@ -12,7 +12,7 @@ import zipfile
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
-from jonibox.library_scanner import Album, LibraryScanner, _parse_bool_flag
+from jonibox.library_scanner import Album, LibraryScanner, _parse_bool_flag, parse_radio_stations
 from jonibox.state_machine import StateMachine
 from jonibox.statistics_manager import STATISTICS_FILENAME
 
@@ -25,17 +25,24 @@ _WHITESPACE_RE = re.compile(r"\s+")
 def _serialize_album(album: Album) -> dict[str, Any]:
     """Serialize an Album dataclass into an API-friendly JSON structure."""
     folder = os.path.basename(os.path.normpath(album.path))
+    stations = [station.to_dict() for station in album.stations]
     return {
         "id": folder,
         "folder": folder,
         "tag_id": album.tag_id,
+        "type": album.media_type,
+        "media_type": album.media_type,
         "titel": album.titel,
         "interpret": album.interpret,
         "audiobook": album.audiobook,
+        "stream_url": album.stream_url,
+        "stations": stations,
+        "station_count": len(stations) if album.is_radio else 0,
         "saved_track_index": album.saved_track_index,
         "saved_time_pos": album.saved_time_pos,
         "track_count": len(album.files),
         "files": [os.path.basename(track_path) for track_path in album.files],
+        "tracks": [track.to_dict() for track in album.tracks],
         "cover": album.cover,
         "has_cover": album.cover is not None,
         "path": album.path,
@@ -49,7 +56,10 @@ def _serialize_album_statistics(album: Album, state_machine: StateMachine) -> di
     return {
         "id": folder,
         "folder": folder,
+        "type": album.media_type,
+        "media_type": album.media_type,
         "audiobook": album.audiobook,
+        "station_count": len(album.stations) if album.is_radio else 0,
         "track_count": len(album.files),
         **stats,
     }
@@ -195,14 +205,17 @@ def create_library_router(
             total_album_plays += play_cnt
             if play_cnt > 0:
                 albums_played += 1
-            total_album_completions += int(a_stats.get("completed_count", 0))
+            is_radio_entry = entry.get("media_type") == "radio"
+            if not is_radio_entry:
+                total_album_completions += int(a_stats.get("completed_count", 0))
             total_listen_seconds += float(a_stats.get("total_listen_seconds", 0.0))
 
-            for t_stats in entry.get("tracks", {}).values():
-                total_track_plays += int(t_stats.get("play_count", 0))
-                total_track_completions += int(t_stats.get("completed_count", 0))
-                total_track_skips += int(t_stats.get("skipped_count", 0))
-                total_track_aborts += int(t_stats.get("aborted_count", 0))
+            if not is_radio_entry:
+                for t_stats in entry.get("tracks", {}).values():
+                    total_track_plays += int(t_stats.get("play_count", 0))
+                    total_track_completions += int(t_stats.get("completed_count", 0))
+                    total_track_skips += int(t_stats.get("skipped_count", 0))
+                    total_track_aborts += int(t_stats.get("aborted_count", 0))
 
         return {
             "status": "ok",
@@ -312,14 +325,10 @@ def create_library_router(
             if not resolved_tag_id:
                 raise HTTPException(status_code=400, detail="Missing tag_id in album.json or form fields.")
 
-            audio_files = [
-                entry
-                for entry in os.listdir(stage_dir)
-                if entry.lower().endswith(LibraryScanner.SUPPORTED_AUDIO_EXTENSIONS)
-                and os.path.isfile(os.path.join(stage_dir, entry))
-            ]
-            if not audio_files:
-                raise HTTPException(status_code=400, detail="No supported audio files found in upload.")
+            raw_type = str(
+                manifest_data.get("type") or manifest_data.get("media_type") or "album"
+            ).strip().lower()
+            is_radio_upload = raw_type == "radio"
 
             raw_titel = (
                 titel.strip()
@@ -337,18 +346,49 @@ def create_library_router(
                 fallback=f"album_{resolved_tag_id}",
             )
             final_titel = raw_titel or target_folder
-            final_interpret = raw_interpret or "Unbekannter Künstler"
+            final_interpret = raw_interpret or ("Webradio" if is_radio_upload else "Unbekannter Künstler")
 
-            normalized_manifest = {
-                **manifest_data,
-                "tag_id": resolved_tag_id,
-                "titel": final_titel,
-                "interpret": final_interpret,
-            }
-            if audiobook is not None:
-                normalized_manifest["audiobook"] = bool(audiobook)
-            elif "audiobook" in normalized_manifest:
-                normalized_manifest["audiobook"] = _parse_bool_flag(normalized_manifest["audiobook"])
+            if is_radio_upload:
+                radio_stations = parse_radio_stations(
+                    manifest_data,
+                    default_name=final_titel,
+                    default_subtitle=final_interpret,
+                )
+                if not radio_stations:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Radio tile requires at least one valid http:// or https:// stream_url.",
+                    )
+                normalized_manifest = {
+                    **manifest_data,
+                    "type": "radio",
+                    "tag_id": resolved_tag_id,
+                    "titel": final_titel,
+                    "interpret": final_interpret,
+                    "audiobook": False,
+                    "stream_url": radio_stations[0].stream_url,
+                    "stations": [station.to_dict() for station in radio_stations],
+                }
+            else:
+                audio_files = [
+                    entry
+                    for entry in os.listdir(stage_dir)
+                    if entry.lower().endswith(LibraryScanner.SUPPORTED_AUDIO_EXTENSIONS)
+                    and os.path.isfile(os.path.join(stage_dir, entry))
+                ]
+                if not audio_files:
+                    raise HTTPException(status_code=400, detail="No supported audio files found in upload.")
+
+                normalized_manifest = {
+                    **manifest_data,
+                    "tag_id": resolved_tag_id,
+                    "titel": final_titel,
+                    "interpret": final_interpret,
+                }
+                if audiobook is not None:
+                    normalized_manifest["audiobook"] = bool(audiobook)
+                elif "audiobook" in normalized_manifest:
+                    normalized_manifest["audiobook"] = _parse_bool_flag(normalized_manifest["audiobook"])
             with open(manifest_path, "w", encoding="utf-8") as handle:
                 json.dump(normalized_manifest, handle, indent=2, ensure_ascii=False)
                 handle.write("\n")

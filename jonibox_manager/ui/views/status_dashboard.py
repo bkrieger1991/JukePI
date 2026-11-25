@@ -294,9 +294,20 @@ class StatusDashboardView(ScrollablePanel):
             status.screen_mode,
             is_playing=status.is_playing,
             is_sleeping=status.is_sleeping,
+            is_live=status.is_radio,
+            radio_state=status.radio_state,
         )
         mode_color = TEXT_PRIMARY
-        if status.screen_mode == "playing" and status.is_playing:
+        if status.screen_mode == "playing" and status.is_radio:
+            if status.radio_state == "error":
+                mode_color = STATUS_DANGER
+            elif status.radio_state in ("connecting", "buffering"):
+                mode_color = STATUS_WARNING
+            elif status.is_playing:
+                mode_color = STATUS_DANGER
+            else:
+                mode_color = STATUS_WARNING
+        elif status.screen_mode == "playing" and status.is_playing:
             mode_color = STATUS_SUCCESS
         elif status.screen_mode in ("tag_removed_grace", "unknown_tag"):
             mode_color = STATUS_WARNING
@@ -317,6 +328,19 @@ class StatusDashboardView(ScrollablePanel):
             self.track_meta_label.configure(
                 text="Wiedergabe ist außerhalb der erlaubten Zeiten gesperrt"
             )
+        elif status.is_radio:
+            station_label = status.station_name or artist or album or "Webradio"
+            self.track_title_label.configure(text=station_label)
+            meta_parts: list[str] = []
+            if title and title != station_label:
+                meta_parts.append(title)
+            if status.station_count > 1:
+                meta_parts.append(f"Sender {status.station_index + 1} von {status.station_count}")
+            if status.radio_state == "error" and status.radio_error_message:
+                meta_parts.append(status.radio_error_message)
+            self.track_meta_label.configure(
+                text=" • ".join(meta_parts) if meta_parts else "Live-Webradio"
+            )
         elif title or album:
             self.track_title_label.configure(text=title or album)
             meta_parts = [part for part in (artist, album) if part and part != title]
@@ -331,11 +355,22 @@ class StatusDashboardView(ScrollablePanel):
 
         duration = max(0.0, status.playback.duration)
         time_pos = max(0.0, status.playback.time_pos)
-        ratio = min(1.0, time_pos / duration) if duration > 0.0 else 0.0
-        self.playback_progress.set(ratio)
-        self.time_label.configure(
-            text=f"{format_duration_mmss(time_pos)} / {format_duration_mmss(duration)}"
-        )
+        if status.is_radio:
+            self.playback_progress.set(1.0 if status.is_playing else 0.0)
+            live_prefix = (
+                "🔴 LIVE"
+                if status.is_playing and status.radio_state not in ("connecting", "buffering", "error")
+                else ("◌ VERBINDE" if status.radio_state in ("connecting", "buffering") else "❚❚ PAUSE")
+            )
+            self.time_label.configure(
+                text=f"{live_prefix} • {format_duration_mmss(time_pos)}"
+            )
+        else:
+            ratio = min(1.0, time_pos / duration) if duration > 0.0 else 0.0
+            self.playback_progress.set(ratio)
+            self.time_label.configure(
+                text=f"{format_duration_mmss(time_pos)} / {format_duration_mmss(duration)}"
+            )
 
         tag_text = status.current_tag if status.current_tag else "Keine"
         if status.current_tag and not status.tag_present:

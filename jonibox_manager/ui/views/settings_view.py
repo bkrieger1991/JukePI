@@ -274,6 +274,15 @@ class SettingsView(ScrollablePanel):
             self._on_display_playback_slider_changed,
         )
 
+        self.radio_enabled_var = ctk.BooleanVar(value=True)
+        self.radio_enabled_switch = ctk.CTkSwitch(
+            card,
+            text="Webradio erlauben (Radio-Kacheln aktivieren)",
+            variable=self.radio_enabled_var,
+            progress_color=ACCENT_PRIMARY,
+        )
+        self.radio_enabled_switch.grid(row=6, column=0, sticky="w", padx=16, pady=(2, 14))
+
     def _build_action_bar(self) -> None:
         action_card = ctk.CTkFrame(self, fg_color="transparent")
         action_card.grid(row=3, column=0, sticky="ew", pady=(0, 6))
@@ -389,6 +398,7 @@ class SettingsView(ScrollablePanel):
         self.seek_step_slider.set(
             max(5, min(60, int(config.playback.seek_step_seconds)))
         )
+        self.radio_enabled_var.set(bool(config.radio.enabled))
         self._on_display_playback_slider_changed()
         self._refresh_scroll_region()
 
@@ -428,6 +438,12 @@ class SettingsView(ScrollablePanel):
                 "evening_end": self.weekday_end_picker.get_time(),
                 "weekend_morning_start": self.weekend_start_picker.get_time(),
                 "weekend_evening_end": self.weekend_end_picker.get_time(),
+            },
+            "radio": {
+                "enabled": bool(self.radio_enabled_var.get()),
+                "reconnect_attempts": self._loaded_config.radio.reconnect_attempts,
+                "reconnect_delay_seconds": self._loaded_config.radio.reconnect_delay_seconds,
+                "connect_timeout_seconds": self._loaded_config.radio.connect_timeout_seconds,
             },
         }
 

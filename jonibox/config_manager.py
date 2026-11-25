@@ -162,6 +162,27 @@ class NetworkConfig:
 
 
 @dataclass
+class RadioConfig:
+    """Web radio playback, reconnect, and timeout configuration."""
+
+    enabled: bool = True
+    reconnect_attempts: int = 3
+    reconnect_delay_seconds: int = 3
+    connect_timeout_seconds: int = 10
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "RadioConfig":
+        """Build a validated RadioConfig from a raw dictionary."""
+        raw = data if isinstance(data, dict) else {}
+        return cls(
+            enabled=_parse_bool(raw.get("enabled"), True),
+            reconnect_attempts=_clamp_int(raw.get("reconnect_attempts"), 3, 0, 10),
+            reconnect_delay_seconds=_clamp_int(raw.get("reconnect_delay_seconds"), 3, 1, 30),
+            connect_timeout_seconds=_clamp_int(raw.get("connect_timeout_seconds"), 10, 2, 60),
+        )
+
+
+@dataclass
 class JoniBoxConfig:
     """Top-level persistent JoniBox device configuration."""
 
@@ -172,6 +193,7 @@ class JoniBoxConfig:
     display: DisplayConfig = field(default_factory=DisplayConfig)
     usage_limits: UsageLimitsConfig = field(default_factory=UsageLimitsConfig)
     network: NetworkConfig = field(default_factory=NetworkConfig)
+    radio: RadioConfig = field(default_factory=RadioConfig)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "JoniBoxConfig":
@@ -186,6 +208,7 @@ class JoniBoxConfig:
             display=DisplayConfig.from_dict(raw.get("display")),
             usage_limits=UsageLimitsConfig.from_dict(raw.get("usage_limits")),
             network=NetworkConfig.from_dict(raw.get("network")),
+            radio=RadioConfig.from_dict(raw.get("radio")),
         )
 
     def to_dict(self) -> dict[str, Any]:

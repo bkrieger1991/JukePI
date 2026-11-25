@@ -89,6 +89,33 @@ class ConnectionHealth:
 
 
 @dataclass
+class RadioStationEntry:
+    """Single station entry inside a web radio tile payload."""
+
+    name: str
+    stream_url: str
+    subtitle: str = ""
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "RadioStationEntry":
+        """Deserialize a dictionary into a RadioStationEntry instance."""
+        raw = _as_dict(data)
+        return cls(
+            name=_as_str(raw.get("name"), "").strip() or "Webradio",
+            stream_url=_as_str(raw.get("stream_url"), "").strip(),
+            subtitle=_as_str(raw.get("subtitle"), "").strip(),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize this RadioStationEntry into a JSON-compatible dictionary."""
+        return {
+            "name": self.name,
+            "stream_url": self.stream_url,
+            "subtitle": self.subtitle,
+        }
+
+
+@dataclass
 class PlaybackTelemetry:
     """Snapshot of the active playback track and timing reported by /api/status."""
 
@@ -98,11 +125,18 @@ class PlaybackTelemetry:
     time_pos: float = 0.0
     duration: float = 0.0
     track_index: int = 0
+    media_type: str = "album"
+    is_live: bool = False
+    radio_state: Optional[str] = None
+    station_name: str = ""
+    station_index: int = 0
+    station_count: int = 0
 
     @classmethod
     def from_dict(cls, data: Any) -> "PlaybackTelemetry":
         """Deserialize a playback dictionary into a PlaybackTelemetry instance."""
         raw = _as_dict(data)
+        media_type = _as_str(raw.get("media_type"), "album").strip().lower() or "album"
         return cls(
             track_title=_as_str(raw.get("track_title"), ""),
             track_artist=_as_str(raw.get("track_artist"), ""),
@@ -110,6 +144,12 @@ class PlaybackTelemetry:
             time_pos=max(0.0, _as_float(raw.get("time_pos"), 0.0)),
             duration=max(0.0, _as_float(raw.get("duration"), 0.0)),
             track_index=max(0, _as_int(raw.get("track_index"), 0)),
+            media_type=media_type,
+            is_live=_as_bool(raw.get("is_live", False)) or media_type == "radio",
+            radio_state=_as_optional_str(raw.get("radio_state")),
+            station_name=_as_str(raw.get("station_name"), ""),
+            station_index=max(0, _as_int(raw.get("station_index"), 0)),
+            station_count=max(0, _as_int(raw.get("station_count"), 0)),
         )
 
 
@@ -197,11 +237,26 @@ class DeviceStatus:
     volume: VolumeTelemetry = field(default_factory=VolumeTelemetry)
     wifi: WifiTelemetry = field(default_factory=WifiTelemetry)
     system: SystemTelemetry = field(default_factory=SystemTelemetry)
+    media_type: str = "album"
+    is_live: bool = False
+    radio_state: Optional[str] = None
+    radio_error_message: Optional[str] = None
+    station_name: str = ""
+    station_index: int = 0
+    station_count: int = 0
+
+    @property
+    def is_radio(self) -> bool:
+        """Return True when active playback represents a live web radio stream."""
+        return self.media_type == "radio" or self.is_live
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "DeviceStatus":
         """Deserialize a raw GET /api/status JSON object into DeviceStatus."""
         raw = _as_dict(data)
+        media_type = _as_str(raw.get("media_type"), "album").strip().lower() or "album"
+        is_live = _as_bool(raw.get("is_live", False)) or media_type == "radio"
+
         playback_raw = _as_dict(raw.get("playback"))
         if not playback_raw:
             playback_raw = {
@@ -211,6 +266,22 @@ class DeviceStatus:
                 "time_pos": raw.get("time_pos"),
                 "duration": raw.get("duration"),
                 "track_index": raw.get("track_index"),
+                "media_type": media_type,
+                "is_live": is_live,
+                "radio_state": raw.get("radio_state"),
+                "station_name": raw.get("station_name"),
+                "station_index": raw.get("station_index"),
+                "station_count": raw.get("station_count"),
+            }
+        else:
+            playback_raw = {
+                "media_type": media_type,
+                "is_live": is_live,
+                "radio_state": raw.get("radio_state"),
+                "station_name": raw.get("station_name"),
+                "station_index": raw.get("station_index"),
+                "station_count": raw.get("station_count"),
+                **playback_raw,
             }
 
         volume_raw = _as_dict(raw.get("volume"))
@@ -236,6 +307,13 @@ class DeviceStatus:
             volume=VolumeTelemetry.from_dict(volume_raw),
             wifi=WifiTelemetry.from_dict(raw.get("wifi")),
             system=SystemTelemetry.from_dict(raw.get("system")),
+            media_type=media_type,
+            is_live=is_live,
+            radio_state=_as_optional_str(raw.get("radio_state")),
+            radio_error_message=_as_optional_str(raw.get("radio_error_message")),
+            station_name=_as_str(raw.get("station_name"), ""),
+            station_index=max(0, _as_int(raw.get("station_index"), 0)),
+            station_count=max(0, _as_int(raw.get("station_count"), 0)),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -379,11 +457,13 @@ class AlbumImportResult:
     local_package_path: Optional[str] = None
     error_message: Optional[str] = None
     audiobook: bool = False
+    media_type: str = "album"
+    station_count: int = 0
 
 
 @dataclass
 class PreparedAlbumEntry:
-    """Metadata summary for a locally staged album ready for future JoniBox upload."""
+    """Metadata summary for a locally staged album or radio tile ready for upload."""
 
     folder_name: str
     folder_path: str
@@ -393,11 +473,19 @@ class PreparedAlbumEntry:
     track_count: int = 0
     audiobook: bool = False
     has_cover: bool = False
+    media_type: str = "album"
+    stream_url: str = ""
+    station_count: int = 0
 
     @property
     def has_tag(self) -> bool:
         """Return True when an NFC tag UID has already been assigned to this package."""
         return bool(self.tag_id.strip())
+
+    @property
+    def is_radio(self) -> bool:
+        """Return True when this staged entry represents a web radio tile."""
+        return self.media_type == "radio"
 
     @classmethod
     def from_dict(cls, data: Any) -> "PreparedAlbumEntry":
@@ -406,6 +494,7 @@ class PreparedAlbumEntry:
         folder_name = _as_str(raw.get("folder_name"), "").strip()
         folder_path = _as_str(raw.get("folder_path"), "").strip()
         titel = _as_str(raw.get("titel"), "").strip() or folder_name
+        media_type = _as_str(raw.get("media_type") or raw.get("type"), "album").strip().lower() or "album"
         return cls(
             folder_name=folder_name,
             folder_path=folder_path,
@@ -415,6 +504,9 @@ class PreparedAlbumEntry:
             track_count=max(0, _as_int(raw.get("track_count"), 0)),
             audiobook=_as_bool(raw.get("audiobook", False)),
             has_cover=bool(raw.get("has_cover", False)),
+            media_type=media_type,
+            stream_url=_as_str(raw.get("stream_url"), "").strip(),
+            station_count=max(0, _as_int(raw.get("station_count"), 0)),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -488,6 +580,13 @@ class AlbumStatisticsEntry:
     track_count: int = 0
     album_stats: AlbumStatisticsSummary = field(default_factory=AlbumStatisticsSummary)
     tracks: list[TrackStatisticsItem] = field(default_factory=list)
+    media_type: str = "album"
+    station_count: int = 0
+
+    @property
+    def is_radio(self) -> bool:
+        """Return True when this statistics entry represents a web radio tile."""
+        return self.media_type == "radio"
 
     @classmethod
     def from_dict(cls, data: Any) -> "AlbumStatisticsEntry":
@@ -514,8 +613,10 @@ class AlbumStatisticsEntry:
 
         folder = _as_str(raw.get("folder"), "")
         album_id = _as_str(raw.get("id"), "") or folder or _as_str(raw.get("tag_id"), "")
+        media_type = _as_str(raw.get("media_type") or raw.get("type"), "album").strip().lower() or "album"
+        station_count = max(0, _as_int(raw.get("station_count"), 0))
         track_count = max(0, _as_int(raw.get("track_count"), len(tracks)))
-        if track_count == 0 and tracks:
+        if track_count == 0 and tracks and media_type != "radio":
             track_count = len(tracks)
 
         return cls(
@@ -528,6 +629,8 @@ class AlbumStatisticsEntry:
             track_count=track_count,
             album_stats=AlbumStatisticsSummary.from_dict(raw.get("album_stats")),
             tracks=tracks,
+            media_type=media_type,
+            station_count=station_count,
         )
 
 

@@ -3,6 +3,7 @@
 from datetime import datetime
 from enum import Enum
 import logging
+import os
 import re
 import threading
 import time
@@ -11,7 +12,7 @@ from typing import Any, Optional
 from jonibox.audio_engine import AudioEngine
 from jonibox.config_manager import ConfigManager, DisplayConfig, UsageLimitsConfig
 from jonibox.display_manager import DisplayManager
-from jonibox.library_scanner import Album, LibraryScanner
+from jonibox.library_scanner import Album, LibraryScanner, RadioStation
 from jonibox.statistics_manager import StatisticsManager
 
 logger = logging.getLogger(__name__)
@@ -122,8 +123,124 @@ class StateMachine:
         self.last_poll_time: float = 0.0
         self._last_audiobook_save_time: float = 0.0
 
+        self.radio_state: Optional[str] = None
+        self.radio_error_message: Optional[str] = None
+        self.radio_station_index: int = 0
+        self._radio_reconnect_attempts: int = 0
+        self._radio_next_reconnect_time: float = 0.0
+        self._radio_connect_started_at: float = 0.0
+        self._radio_last_live_tick: float = 0.0
+
         self.audio_engine.max_hardware_limit = self._applied_hardware_limit
         self.audio_engine.virtual_volume = self.volume_val
+
+    def _reset_radio_state(self) -> None:
+        """Reset all transient live web radio playback and reconnect state."""
+        self.radio_state = None
+        self.radio_error_message = None
+        self.radio_station_index = 0
+        self._radio_reconnect_attempts = 0
+        self._radio_next_reconnect_time = 0.0
+        self._radio_connect_started_at = 0.0
+        self._radio_last_live_tick = 0.0
+
+    def is_radio_active(self) -> bool:
+        """Return True when the currently loaded tile is a live web radio tile."""
+        with self._lock:
+            return self.current_album is not None and self.current_album.is_radio
+
+    def get_current_radio_station(self) -> Optional[RadioStation]:
+        """Return the active RadioStation for the loaded radio tile, if any."""
+        with self._lock:
+            album = self.current_album
+            if album is None or not album.is_radio:
+                return None
+            if album.stations:
+                idx = max(0, min(len(album.stations) - 1, int(self.radio_station_index)))
+                return album.stations[idx]
+            if album.stream_url:
+                return RadioStation(
+                    name=album.titel,
+                    stream_url=album.stream_url,
+                    subtitle=album.interpret,
+                )
+            return None
+
+    def _start_radio_station(
+        self,
+        station_index: int,
+        now: float,
+        reset_retries: bool = True,
+    ) -> None:
+        """Start or reconnect a specific station index on the active radio tile."""
+        album = self.current_album
+        if album is None or not album.is_radio:
+            return
+        stations = album.stations
+        if not stations and album.stream_url:
+            stations = [
+                RadioStation(
+                    name=album.titel,
+                    stream_url=album.stream_url,
+                    subtitle=album.interpret,
+                )
+            ]
+        if not stations:
+            self.radio_state = "error"
+            self.radio_error_message = "Kein gültiger Livestream hinterlegt."
+            self.is_playing = False
+            return
+
+        clamped_idx = max(0, min(len(stations) - 1, int(station_index)))
+        station = stations[clamped_idx]
+        self.radio_station_index = clamped_idx
+        self.saved_track_index = clamped_idx
+        self.saved_time_pos = 0.0
+        self.time_pos = 0.0
+        self.duration = 0.0
+        self.error_message = None
+        self.radio_error_message = None
+        if reset_retries:
+            self._radio_reconnect_attempts = 0
+            self._radio_next_reconnect_time = 0.0
+        self._radio_connect_started_at = now
+        self._radio_last_live_tick = now
+
+        self.track_artist = station.name
+        self.track_title = station.subtitle or "Verbinde …"
+        self.track_album = album.titel
+
+        cfg = self.config_manager.get_config()
+        if self.audio_engine.load_stream(
+            station.stream_url,
+            connect_timeout_seconds=cfg.radio.connect_timeout_seconds,
+        ):
+            self.radio_state = "connecting"
+            self.is_playing = True
+        else:
+            self.radio_state = "error"
+            self.radio_error_message = "Ungültige Stream-Adresse."
+            self.is_playing = False
+
+    def retry_radio_stream(self, now: Optional[float] = None) -> None:
+        """Manually retry connecting the active radio stream after an error."""
+        current_time = time.time() if now is None else float(now)
+        with self._lock:
+            if not self.tag_present or self.current_album is None or not self.current_album.is_radio:
+                return
+            if self.is_bedtime(current_time):
+                return
+            cfg = self.config_manager.get_config()
+            if not cfg.radio.enabled:
+                self.error_message = "Webradio ist gerade ausgeschaltet."
+                return
+            self._start_radio_station(self.radio_station_index, current_time, reset_retries=True)
+            self.statistics_manager.on_playback_resumed(
+                self.current_album,
+                self.radio_station_index,
+                0.0,
+                now=current_time,
+            )
 
     def is_bedtime(self, now: Optional[float] = None) -> bool:
         """Return True if usage limits are active and current time is outside allowed hours."""
@@ -179,22 +296,62 @@ class StateMachine:
             )
             self._last_audiobook_save_time = time.time() if now is None else float(now)
 
+    @staticmethod
+    def _resolve_track_index(
+        album: Optional[Album],
+        playlist_pos: int,
+        media_path: Optional[str],
+    ) -> int:
+        """Resolve the true 0-based album track index using mpv's active file path first."""
+        if album is not None and not album.is_radio and album.files:
+            if media_path:
+                target_norm = os.path.normpath(media_path)
+                for idx, candidate in enumerate(album.files):
+                    if os.path.normpath(candidate) == target_norm:
+                        return idx
+                target_base = os.path.basename(media_path)
+                if target_base:
+                    for idx, candidate in enumerate(album.files):
+                        if os.path.basename(candidate) == target_base:
+                            return idx
+            return max(0, min(len(album.files) - 1, int(playlist_pos)))
+        return max(0, int(playlist_pos))
+
     def _pause_and_save_position(self, now: Optional[float] = None) -> None:
         """Save current track index and timestamp from mpv and pause playback."""
         if self.current_album is not None:
-            pos_now = self.audio_engine.get_property("time-pos", self.saved_time_pos)
-            idx_now = self.audio_engine.get_property("playlist-pos", self.saved_track_index)
-            if isinstance(pos_now, (int, float)) and not isinstance(pos_now, bool):
-                self.saved_time_pos = max(0.0, float(pos_now))
-            if isinstance(idx_now, (int, float)) and not isinstance(idx_now, bool):
-                self.saved_track_index = max(0, int(idx_now))
-            self.audio_engine.pause()
-            self._persist_audiobook_progress(now=now)
-            self.statistics_manager.on_playback_paused(
-                now=now,
-                time_pos=self.saved_time_pos,
-                duration=self.duration,
-            )
+            if self.current_album.is_radio:
+                self.audio_engine.stop()
+                self.radio_state = "paused"
+                self._radio_next_reconnect_time = 0.0
+                self.statistics_manager.on_playback_paused(
+                    now=now,
+                    time_pos=self.time_pos,
+                    duration=0.0,
+                )
+            else:
+                pos_now = self.audio_engine.get_property("time-pos", self.saved_time_pos)
+                idx_now = self.audio_engine.get_property("playlist-pos", self.saved_track_index)
+                path_now = self.audio_engine.get_property("path", None)
+                if isinstance(pos_now, (int, float)) and not isinstance(pos_now, bool):
+                    self.saved_time_pos = max(0.0, float(pos_now))
+                parsed_idx = (
+                    int(idx_now)
+                    if isinstance(idx_now, (int, float)) and not isinstance(idx_now, bool)
+                    else self.saved_track_index
+                )
+                self.saved_track_index = self._resolve_track_index(
+                    self.current_album,
+                    parsed_idx,
+                    path_now if isinstance(path_now, str) else None,
+                )
+                self.audio_engine.pause()
+                self._persist_audiobook_progress(now=now)
+                self.statistics_manager.on_playback_paused(
+                    now=now,
+                    time_pos=self.saved_time_pos,
+                    duration=self.duration,
+                )
 
         self.is_playing = False
 
@@ -254,6 +411,45 @@ class StateMachine:
                 library = self.library_scanner.scan()
                 if normalized_id in library:
                     album = library[normalized_id]
+                    if album.is_radio:
+                        self.unknown_tag_display = None
+                        self.committed_resume_state = None
+                        self.current_tag = normalized_id
+                        self.current_album = album
+                        self._reset_radio_state()
+                        self.saved_track_index = 0
+                        self.saved_time_pos = 0.0
+                        self.time_pos = 0.0
+                        self.duration = 0.0
+                        self.last_poll_time = 0.0
+
+                        cfg = self.config_manager.get_config()
+                        if not cfg.radio.enabled:
+                            self.audio_engine.stop()
+                            self.is_playing = False
+                            self.radio_state = "error"
+                            self.error_message = "Webradio ist gerade ausgeschaltet."
+                            self.track_artist = album.interpret
+                            self.track_title = album.titel
+                            self.track_album = album.titel
+                            logger.info("Radio tile %s blocked because radio is disabled.", normalized_id)
+                            return
+
+                        max_limit = cfg.volume.max_hardware_limit
+                        self._applied_hardware_limit = max_limit
+                        self.audio_engine.set_virtual_volume(self.volume_val, max_limit)
+                        logger.info("Starting radio tile: %s (tag %s)", album.titel, normalized_id)
+                        self._start_radio_station(0, current_time, reset_retries=True)
+                        self.statistics_manager.start_album_session(
+                            album,
+                            start_track_index=0,
+                            start_time_pos=0.0,
+                            now=current_time,
+                            is_playing=self.is_playing,
+                        )
+                        return
+
+                    self._reset_radio_state()
                     resume_track_index = 0
                     resume_time_pos = 0.0
                     if album.audiobook and (album.saved_track_index > 0 or album.saved_time_pos > 0.0):
@@ -312,6 +508,7 @@ class StateMachine:
                     logger.info("Unknown NFC tag detected: %s", normalized_id)
                     if self.current_album is not None:
                         self.audio_engine.stop()
+                    self._reset_radio_state()
                     self.current_tag = None
                     self.current_album = None
                     self.is_playing = False
@@ -324,7 +521,27 @@ class StateMachine:
                         time_pos=self.saved_time_pos,
                         duration=self.duration,
                     )
-                if self.current_album is not None and not self.is_playing:
+                if self.current_album is not None and self.current_album.is_radio:
+                    cfg = self.config_manager.get_config()
+                    if not cfg.radio.enabled:
+                        self.is_playing = False
+                        self.radio_state = "error"
+                        self.error_message = "Webradio ist gerade ausgeschaltet."
+                        return
+                    if not self.is_playing:
+                        logger.info("Radio tile returned -> reconnecting live stream.")
+                        self._start_radio_station(
+                            self.radio_station_index,
+                            current_time,
+                            reset_retries=True,
+                        )
+                        self.statistics_manager.on_playback_resumed(
+                            self.current_album,
+                            self.radio_station_index,
+                            0.0,
+                            now=current_time,
+                        )
+                elif self.current_album is not None and not self.is_playing:
                     logger.info(
                         "Same tile returned -> resuming at %ds.",
                         int(self.saved_time_pos),
@@ -348,6 +565,8 @@ class StateMachine:
             self.tag_present = False
             self.tag_removed_time = current_time
             self._grace_expired_committed = False
+            if self.error_message == "Webradio ist gerade ausgeschaltet.":
+                self.error_message = None
             self._pause_and_save_position(now=current_time)
             logger.info("Tag %s removed -> playback paused at %.1fs.", tag_id, self.saved_time_pos)
 
@@ -430,6 +649,32 @@ class StateMachine:
 
             self.display_manager.update(is_active_playback=self.is_playing, now=current_time)
 
+            is_radio = self.current_album is not None and self.current_album.is_radio
+            if is_radio and not config.radio.enabled:
+                if self.is_playing:
+                    self._pause_and_save_position(now=current_time)
+                self.radio_state = "error"
+                self.error_message = "Webradio ist gerade ausgeschaltet."
+                self.display_manager.update(is_active_playback=False, now=current_time)
+                return
+
+            if (
+                is_radio
+                and self.tag_present
+                and self.is_playing
+                and self._radio_next_reconnect_time > 0.0
+                and current_time >= self._radio_next_reconnect_time
+            ):
+                station = self.get_current_radio_station()
+                self._radio_next_reconnect_time = 0.0
+                if station is not None:
+                    self.radio_state = "connecting"
+                    self._radio_connect_started_at = current_time
+                    self.audio_engine.load_stream(
+                        station.stream_url,
+                        connect_timeout_seconds=config.radio.connect_timeout_seconds,
+                    )
+
             if not self.should_show_player(current_time):
                 return
             if current_time - self.last_poll_time <= self.STATUS_POLL_INTERVAL_SECONDS:
@@ -455,14 +700,111 @@ class StateMachine:
             )
             valid_paused = status.paused if isinstance(status.paused, bool) else False
 
+            if is_radio:
+                album = self.current_album
+                assert album is not None
+                self.duration = 0.0
+                icy_title = getattr(status, "icy_title", None)
+                paused_for_cache = bool(getattr(status, "paused_for_cache", False))
+                idle_active = bool(getattr(status, "idle_active", False))
+                eof_reached = bool(getattr(status, "eof_reached", False))
+                raw_media_title = status.media_title.strip() if status.media_title else ""
+                clean_media_title = (
+                    ""
+                    if raw_media_title.lower().startswith(("http://", "https://"))
+                    else raw_media_title
+                )
+
+                if self.is_playing:
+                    if self._radio_next_reconnect_time > 0.0:
+                        self.radio_state = "connecting"
+                    elif paused_for_cache:
+                        self.radio_state = "buffering"
+                    elif idle_active or eof_reached or (
+                        self.radio_state == "connecting"
+                        and self._radio_connect_started_at > 0.0
+                        and (current_time - self._radio_connect_started_at)
+                        > float(config.radio.connect_timeout_seconds)
+                    ):
+                        if self._radio_reconnect_attempts < config.radio.reconnect_attempts:
+                            self._radio_reconnect_attempts += 1
+                            self._radio_next_reconnect_time = (
+                                current_time + float(config.radio.reconnect_delay_seconds)
+                            )
+                            self.radio_state = "connecting"
+                            logger.warning(
+                                "Radio stream interrupted -> scheduling reconnect %d/%d.",
+                                self._radio_reconnect_attempts,
+                                config.radio.reconnect_attempts,
+                            )
+                        else:
+                            self.audio_engine.stop()
+                            self.is_playing = False
+                            self.radio_state = "error"
+                            self.radio_error_message = "Sender schläft gerade oder kein WLAN."
+                            self.statistics_manager.on_playback_paused(
+                                now=current_time,
+                                time_pos=self.time_pos,
+                                duration=0.0,
+                            )
+                    elif valid_time_pos > 0.0 or icy_title or clean_media_title:
+                        self.radio_state = "live"
+                        self._radio_reconnect_attempts = 0
+                        self._radio_next_reconnect_time = 0.0
+                        self.radio_error_message = None
+
+                if valid_time_pos > 0.0:
+                    self.time_pos = valid_time_pos
+                elif self.is_playing and self.radio_state == "live":
+                    delta = (
+                        max(0.0, current_time - self._radio_last_live_tick)
+                        if self._radio_last_live_tick > 0.0
+                        else 0.0
+                    )
+                    self.time_pos += min(delta, 5.0)
+                self._radio_last_live_tick = current_time
+
+                station = self.get_current_radio_station()
+                station_name = station.name if station is not None else album.interpret
+                station_subtitle = station.subtitle if station is not None else ""
+                self.track_artist = station_name
+                self.track_title = (
+                    icy_title
+                    or clean_media_title
+                    or station_subtitle
+                    or (
+                        "Verbinde …"
+                        if self.radio_state in ("connecting", "buffering")
+                        else "Livestream"
+                    )
+                )
+                self.track_album = album.titel
+
+                self.statistics_manager.on_playback_update(
+                    now=current_time,
+                    time_pos=self.time_pos,
+                    duration=0.0,
+                    playlist_pos=self.radio_station_index,
+                    is_playing=(self.is_playing and self.radio_state == "live"),
+                    mpv_paused=valid_paused,
+                )
+                return
+
             if not is_scrubbing:
                 self.time_pos = status.time_pos
+                resolved_track_idx = self._resolve_track_index(
+                    self.current_album,
+                    valid_playlist_pos,
+                    getattr(status, "media_path", None),
+                )
                 if self.is_playing:
                     prev_track = self.saved_track_index
                     if isinstance(status.time_pos, (int, float)) and not isinstance(status.time_pos, bool):
                         self.saved_time_pos = max(0.0, float(status.time_pos))
-                    if isinstance(status.playlist_pos, int) and not isinstance(status.playlist_pos, bool):
-                        self.saved_track_index = max(0, int(status.playlist_pos))
+                    if (
+                        isinstance(status.playlist_pos, int) and not isinstance(status.playlist_pos, bool)
+                    ) or getattr(status, "media_path", None):
+                        self.saved_track_index = resolved_track_idx
                     if self.current_album is not None and self.current_album.audiobook:
                         if self.saved_track_index != prev_track or (
                             current_time - self._last_audiobook_save_time
@@ -473,7 +815,7 @@ class StateMachine:
                     now=current_time,
                     time_pos=valid_time_pos,
                     duration=valid_duration,
-                    playlist_pos=valid_playlist_pos,
+                    playlist_pos=resolved_track_idx,
                     is_playing=self.is_playing,
                     mpv_paused=valid_paused,
                 )
@@ -490,6 +832,35 @@ class StateMachine:
         with self._lock:
             if self._controls_locked(current_time):
                 return
+            if self.current_album is not None and self.current_album.is_radio:
+                if self.is_playing:
+                    self.audio_engine.stop()
+                    self.is_playing = False
+                    self.radio_state = "paused"
+                    self._radio_next_reconnect_time = 0.0
+                    self.statistics_manager.on_playback_paused(
+                        now=current_time,
+                        time_pos=self.time_pos,
+                        duration=0.0,
+                    )
+                else:
+                    cfg = self.config_manager.get_config()
+                    if not cfg.radio.enabled:
+                        self.error_message = "Webradio ist gerade ausgeschaltet."
+                        return
+                    self._start_radio_station(
+                        self.radio_station_index,
+                        current_time,
+                        reset_retries=True,
+                    )
+                    self.statistics_manager.on_playback_resumed(
+                        self.current_album,
+                        self.radio_station_index,
+                        0.0,
+                        now=current_time,
+                    )
+                return
+
             if self.is_playing:
                 if self.current_album is not None and self.current_album.audiobook:
                     self._pause_and_save_position(now=current_time)
@@ -520,6 +891,21 @@ class StateMachine:
         with self._lock:
             if self._controls_locked(current_time):
                 return
+            if self.current_album is not None and self.current_album.is_radio:
+                if len(self.current_album.stations) <= 1:
+                    return
+                step = 1 if delta >= 0 else -1
+                target_idx = (self.radio_station_index + step) % len(self.current_album.stations)
+                self.statistics_manager.on_track_skipped(
+                    target_track_index=target_idx,
+                    now=current_time,
+                    time_pos=self.time_pos,
+                    duration=0.0,
+                    is_playing=self.is_playing,
+                )
+                self._start_radio_station(target_idx, current_time, reset_retries=True)
+                return
+
             if delta >= 0:
                 self.audio_engine.next_track()
             else:
@@ -548,6 +934,111 @@ class StateMachine:
         """Return to the previous track when controls are unlocked."""
         self._skip_track(-1, now=now)
 
+    def select_track(self, index: int, now: Optional[float] = None) -> bool:
+        """Select a specific track, audiobook chapter, or radio station directly."""
+        current_time = time.time() if now is None else float(now)
+        with self._lock:
+            self.display_manager.notify_activity(now=current_time)
+            if (
+                self._controls_locked(current_time)
+                or self.error_message
+                or self.get_screen_mode(current_time) != ScreenMode.PLAYING
+            ):
+                return False
+
+            album = self.current_album
+            assert album is not None
+
+            if album.is_radio:
+                cfg = self.config_manager.get_config()
+                if not cfg.radio.enabled:
+                    self.error_message = "Webradio ist gerade ausgeschaltet."
+                    return False
+                if not album.stations:
+                    return False
+
+                target_idx = max(0, min(len(album.stations) - 1, int(index)))
+                if (
+                    target_idx == self.radio_station_index
+                    and self.is_playing
+                    and self.radio_state in ("live", "connecting", "buffering")
+                ):
+                    return True
+
+                if target_idx != self.radio_station_index:
+                    self.statistics_manager.on_track_skipped(
+                        target_track_index=target_idx,
+                        now=current_time,
+                        time_pos=self.time_pos,
+                        duration=0.0,
+                        is_playing=self.is_playing,
+                    )
+                else:
+                    self.statistics_manager.on_playback_resumed(
+                        album,
+                        target_idx,
+                        0.0,
+                        now=current_time,
+                    )
+                self._start_radio_station(target_idx, current_time, reset_retries=True)
+                return True
+
+            track_total = len(album.files)
+            if track_total <= 0:
+                return False
+
+            target_idx = max(0, min(track_total - 1, int(index)))
+            was_playing = self.is_playing
+            prev_idx = self.saved_track_index
+
+            if target_idx != prev_idx:
+                self.statistics_manager.on_track_skipped(
+                    target_track_index=target_idx,
+                    now=current_time,
+                    time_pos=self.time_pos,
+                    duration=self.duration,
+                    is_playing=was_playing,
+                )
+
+            if getattr(self.audio_engine, "_process", None) is not None:
+                playlist_count = self.audio_engine.get_property("playlist-count")
+                if isinstance(playlist_count, int) and playlist_count != track_total:
+                    logger.warning(
+                        "Detected mpv playlist-count mismatch (%d != %d); reloading album before selecting track %d.",
+                        playlist_count,
+                        track_total,
+                        target_idx,
+                    )
+                    self.audio_engine.load_album_files(album.files, start_index=target_idx)
+                else:
+                    self.audio_engine.select_track(target_idx, playlist_count=track_total)
+            else:
+                self.audio_engine.select_track(target_idx, playlist_count=track_total)
+            self.is_playing = True
+            self.saved_track_index = target_idx
+            self.saved_time_pos = 0.0
+            self.time_pos = 0.0
+
+            if 0 <= target_idx < len(album.tracks):
+                selected_meta = album.tracks[target_idx]
+                self.track_title = selected_meta.title
+                if selected_meta.duration > 0.0:
+                    self.duration = selected_meta.duration
+
+            if not was_playing and target_idx == prev_idx:
+                self.statistics_manager.on_playback_resumed(
+                    album,
+                    target_idx,
+                    0.0,
+                    now=current_time,
+                )
+
+            if album.audiobook:
+                self._persist_audiobook_progress(now=current_time)
+
+            self.last_poll_time = 0.0
+            return True
+
     def _apply_seek(self, target_seconds: float, now: Optional[float] = None) -> None:
         """Apply an absolute seek position, persist progress, and update statistics."""
         clamped = max(0.0, float(target_seconds))
@@ -565,14 +1056,14 @@ class StateMachine:
     def seek(self, target_seconds: float, now: Optional[float] = None) -> None:
         """Seek to an absolute position in seconds when controls are unlocked."""
         with self._lock:
-            if self._controls_locked(now):
+            if self._controls_locked(now) or self.is_radio_active():
                 return
             self._apply_seek(target_seconds, now=now)
 
     def seek_forward(self, now: Optional[float] = None) -> None:
         """Seek forward by configured seek_step_seconds when controls are unlocked."""
         with self._lock:
-            if self._controls_locked(now):
+            if self._controls_locked(now) or self.is_radio_active():
                 return
             step = float(self.config_manager.get_config().playback.seek_step_seconds)
             target = self.time_pos + step
@@ -583,7 +1074,7 @@ class StateMachine:
     def seek_backward(self, now: Optional[float] = None) -> None:
         """Seek backward by configured seek_step_seconds when controls are unlocked."""
         with self._lock:
-            if self._controls_locked(now):
+            if self._controls_locked(now) or self.is_radio_active():
                 return
             step = float(self.config_manager.get_config().playback.seek_step_seconds)
             self._apply_seek(max(0.0, self.time_pos - step), now=now)
@@ -591,7 +1082,7 @@ class StateMachine:
     def set_scrub_preview(self, target_seconds: float, now: Optional[float] = None) -> None:
         """Update displayed playback position while dragging the scrubber."""
         with self._lock:
-            if self._controls_locked(now):
+            if self._controls_locked(now) or self.is_radio_active():
                 return
             self.time_pos = max(0.0, float(target_seconds))
 
@@ -626,6 +1117,13 @@ class StateMachine:
         current_time = time.time() if now is None else float(now)
         with self._lock:
             cfg = self.config_manager.get_config()
+            is_radio = self.current_album is not None and self.current_album.is_radio
+            station = self.get_current_radio_station() if is_radio else None
+            station_count = (
+                len(self.current_album.stations)
+                if (self.current_album is not None and is_radio and self.current_album.stations)
+                else (1 if is_radio else 0)
+            )
             return {
                 "screen_mode": self.get_screen_mode(current_time).value,
                 "is_playing": self.is_playing,
@@ -637,6 +1135,13 @@ class StateMachine:
                 "unknown_tag_display": self.unknown_tag_display,
                 "error_message": self.error_message,
                 "current_album": self.current_album.to_dict() if self.current_album else None,
+                "media_type": self.current_album.media_type if self.current_album else "album",
+                "is_live": is_radio,
+                "radio_state": self.radio_state if is_radio else None,
+                "radio_error_message": self.radio_error_message if is_radio else None,
+                "station_name": station.name if station is not None else "",
+                "station_index": self.radio_station_index if is_radio else 0,
+                "station_count": station_count,
                 "track_title": self.track_title,
                 "track_artist": self.track_artist,
                 "track_album": self.track_album,
@@ -680,6 +1185,7 @@ class StateMachine:
                     duration=self.duration,
                 )
                 self.audio_engine.stop()
+                self._reset_radio_state()
                 self.current_tag = None
                 self.current_album = None
                 self.is_playing = False

@@ -161,7 +161,11 @@ class UIRenderer:
             elif event.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONUP):
                 if self.state_machine.display_manager.is_sleeping:
                     continue
-                if event.type == pygame.MOUSEBUTTONUP or self.player_screen.is_scrubbing:
+                if (
+                    event.type == pygame.MOUSEBUTTONUP
+                    or self.player_screen.is_scrubbing
+                    or self.player_screen.is_track_list_open
+                ):
                     self.state_machine.notify_user_activity()
 
             if mode in (ScreenMode.PLAYING, ScreenMode.TAG_REMOVED_GRACE):
@@ -171,6 +175,9 @@ class UIRenderer:
         """Draw the active screen onto the display surface."""
         if self._screen is None:
             return
+
+        if mode != ScreenMode.PLAYING:
+            self.player_screen.track_list_overlay.close()
 
         if self.state_machine.display_manager.is_sleeping:
             self._screen.fill((0, 0, 0))

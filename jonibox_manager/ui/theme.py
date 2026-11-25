@@ -29,10 +29,18 @@ def format_screen_mode_de(
     screen_mode: str,
     is_playing: bool = False,
     is_sleeping: bool = False,
+    is_live: bool = False,
+    radio_state: str | None = None,
 ) -> str:
     """Translate JoniBox screen_mode and playback state into German UI text."""
     mode = str(screen_mode or "idle").strip().lower()
     if mode == "playing":
+        if is_live:
+            if radio_state == "error":
+                return "⚠️ Webradio-Verbindung fehlgeschlagen"
+            if radio_state in ("connecting", "buffering"):
+                return "◌ Webradio verbindet …"
+            return "🔴 LIVE – Webradio aktiv" if is_playing else "❚❚ Webradio pausiert"
         return "▶ Wiedergabe aktiv" if is_playing else "❚❚ Wiedergabe pausiert"
     if mode == "tag_removed_grace":
         return "⏳ Pausiert (Kachel entfernt – Wartezeit)"

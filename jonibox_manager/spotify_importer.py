@@ -21,14 +21,23 @@ from mutagen import File as MutagenFile
 from PIL import Image, ImageDraw
 import requests
 
-from jonibox.library_scanner import LibraryScanner, _parse_bool_flag
+from jonibox.library_scanner import (
+    LibraryScanner,
+    RadioStation,
+    _parse_bool_flag,
+    derive_track_title_from_filename,
+    is_valid_stream_url,
+    parse_radio_stations,
+)
 from jonibox_manager.models import (
     AlbumImportResult,
     ImportProgressUpdate,
     PreparedAlbumEntry,
+    RadioStationEntry,
     SpotifyAlbumMetadata,
     SpotifyTrackPreview,
 )
+from jonibox_manager.radio_browser import generate_radio_fallback_cover
 from jonibox_manager.transport import IBoxTransport, LocalNetworkTransport, TransportError
 
 logger = logging.getLogger(__name__)
@@ -1929,17 +1938,159 @@ class SpotifyImporter:
             normalize_cover_image(fallback_bytes, output_path=cover_path)
 
         manifest_path = os.path.join(album_dir, "album.json")
-        manifest_payload = {
+        existing_manifest = _read_album_manifest(album_dir)
+        tracks_manifest = self._build_tracks_manifest(
+            track_paths=track_paths,
+            tracks=tracks,
+            existing_manifest=existing_manifest,
+        )
+        manifest_payload: dict[str, Any] = {
             "tag_id": clean_tag,
             "titel": final_titel,
             "interpret": final_interpret,
             "audiobook": bool(audiobook),
+            "tracks": tracks_manifest,
         }
+        if bool(audiobook):
+            if "saved_track_index" in existing_manifest:
+                manifest_payload["saved_track_index"] = existing_manifest["saved_track_index"]
+            if "saved_time_pos" in existing_manifest:
+                manifest_payload["saved_time_pos"] = existing_manifest["saved_time_pos"]
         with open(manifest_path, "w", encoding="utf-8") as handle:
             json.dump(manifest_payload, handle, indent=2, ensure_ascii=False)
             handle.write("\n")
 
         return (final_titel, final_interpret, track_paths, cover_path)
+
+    @staticmethod
+    def _build_tracks_manifest(
+        track_paths: list[str],
+        tracks: Optional[list[SpotifyTrackPreview]],
+        existing_manifest: Optional[dict[str, Any]] = None,
+    ) -> list[dict[str, Any]]:
+        """Build rich album.json track entries matching normalized filenames on disk."""
+        existing_by_file: dict[str, dict[str, Any]] = {}
+        raw_existing = (existing_manifest or {}).get("tracks")
+        if isinstance(raw_existing, list):
+            for entry in raw_existing:
+                if not isinstance(entry, dict):
+                    continue
+                fname = os.path.basename(str(entry.get("file") or "").strip())
+                if fname:
+                    existing_by_file[fname] = entry
+
+        known_tracks = list(tracks or [])
+        entries: list[dict[str, Any]] = []
+        for path in track_paths:
+            basename = os.path.basename(path)
+            matched = _match_file_to_track(basename, known_tracks) if known_tracks else None
+            existing = existing_by_file.get(basename)
+
+            clean_title = ""
+            duration_val = 0
+            if matched is not None:
+                clean_title = str(matched.title or "").strip()
+                duration_val = max(0, int(round(float(matched.duration_seconds or 0))))
+            elif existing is not None:
+                clean_title = str(existing.get("title") or "").strip()
+                try:
+                    duration_val = max(0, int(round(float(existing.get("duration") or 0))))
+                except (TypeError, ValueError):
+                    duration_val = 0
+
+            if not clean_title:
+                clean_title = derive_track_title_from_filename(basename)
+
+            entries.append(
+                {
+                    "file": basename,
+                    "title": clean_title,
+                    "duration": duration_val,
+                }
+            )
+        return entries
+
+    def assemble_radio_package(
+        self,
+        album_dir: str,
+        tag_id: str,
+        titel: str = "",
+        interpret: str = "",
+        stream_url: str = "",
+        stations: Optional[list[dict[str, Any]]] = None,
+        cover_bytes: Optional[bytes] = None,
+        cover_url: Optional[str] = None,
+        allow_empty_tag: bool = False,
+    ) -> tuple[str, str, list[RadioStation], str]:
+        """Assemble a valid audio-less web radio package (album.json + cover.jpg)."""
+        clean_tag = normalize_tag_id(tag_id)
+        if not clean_tag and not allow_empty_tag:
+            raise SpotifyImportError("Bitte eine gültige NFC-Kachel-ID angeben.")
+
+        os.makedirs(album_dir, exist_ok=True)
+        folder_fallback = os.path.basename(os.path.normpath(album_dir)) or "webradio"
+        final_titel = str(titel or folder_fallback).strip() or folder_fallback
+        final_interpret = str(interpret or "Webradio").strip() or "Webradio"
+
+        raw_station_data: dict[str, Any] = {
+            "stream_url": str(stream_url or "").strip(),
+            "stations": stations if isinstance(stations, list) else [],
+        }
+        parsed_stations = parse_radio_stations(
+            raw_station_data,
+            default_name=final_titel,
+            default_subtitle=final_interpret,
+        )
+        if not parsed_stations:
+            raise SpotifyImportError(
+                "Bitte mindestens eine gültige Stream-URL (http:// oder https://) angeben."
+            )
+
+        raw_cover = cover_bytes
+        if raw_cover is None and cover_url and is_valid_stream_url(cover_url):
+            raw_cover = self._download_cover_bytes(cover_url)
+        if raw_cover is None:
+            existing_cover = next(
+                (
+                    os.path.join(album_dir, name)
+                    for name in LibraryScanner.COVER_FILENAMES
+                    if os.path.isfile(os.path.join(album_dir, name))
+                ),
+                None,
+            )
+            if existing_cover:
+                try:
+                    with open(existing_cover, "rb") as handle:
+                        raw_cover = handle.read()
+                except OSError:
+                    raw_cover = None
+
+        cover_path = os.path.join(album_dir, "cover.jpg")
+        if raw_cover:
+            try:
+                normalize_cover_image(raw_cover, output_path=cover_path)
+            except SpotifyImportError:
+                fallback_bytes = generate_radio_fallback_cover(final_titel, final_interpret)
+                normalize_cover_image(fallback_bytes, output_path=cover_path)
+        else:
+            fallback_bytes = generate_radio_fallback_cover(final_titel, final_interpret)
+            normalize_cover_image(fallback_bytes, output_path=cover_path)
+
+        manifest_path = os.path.join(album_dir, "album.json")
+        manifest_payload = {
+            "tag_id": clean_tag,
+            "type": "radio",
+            "titel": final_titel,
+            "interpret": final_interpret,
+            "audiobook": False,
+            "stream_url": parsed_stations[0].stream_url,
+            "stations": [station.to_dict() for station in parsed_stations],
+        }
+        with open(manifest_path, "w", encoding="utf-8") as handle:
+            json.dump(manifest_payload, handle, indent=2, ensure_ascii=False)
+            handle.write("\n")
+
+        return (final_titel, final_interpret, parsed_stations, cover_path)
 
     def deploy_package(
         self,
@@ -2605,6 +2756,266 @@ class SpotifyImporter:
             excluded_track_numbers=excluded_track_numbers,
         )
 
+    def run_radio_import_pipeline(
+        self,
+        stream_url: str = "",
+        stations: Optional[list[Any]] = None,
+        tag_id: str = "",
+        title_override: str = "",
+        artist_override: str = "",
+        cover_bytes: Optional[bytes] = None,
+        cover_url: Optional[str] = None,
+        deploy_mode: str = "auto",
+        smb_share_root: Optional[str] = None,
+        on_progress: Optional[Callable[[ImportProgressUpdate], None]] = None,
+        work_dir: Optional[str] = None,
+        prepare_only: bool = False,
+    ) -> AlbumImportResult:
+        """Package a web radio tile (album.json + cover.jpg) and stage or deploy it."""
+        import tempfile
+
+        clean_tag = normalize_tag_id(tag_id)
+        final_titel = str(title_override or "").strip()
+        final_interpret = str(artist_override or "").strip()
+        folder_name = ""
+        stage_only = bool(prepare_only) or str(deploy_mode or "").strip().lower() == "stage"
+
+        def _emit(update: ImportProgressUpdate) -> None:
+            if on_progress is not None:
+                on_progress(update)
+
+        try:
+            if not clean_tag and not stage_only:
+                raise SpotifyImportError(
+                    "Bitte zuerst eine NFC-Kachel-ID eingeben oder übernehmen."
+                )
+
+            normalized_stations: list[dict[str, Any]] = []
+            for item in stations or []:
+                if isinstance(item, RadioStationEntry):
+                    normalized_stations.append(item.to_dict())
+                elif isinstance(item, RadioStation):
+                    normalized_stations.append(item.to_dict())
+                elif isinstance(item, dict):
+                    normalized_stations.append(dict(item))
+
+            parsed_preview = parse_radio_stations(
+                {
+                    "stream_url": str(stream_url or "").strip(),
+                    "stations": normalized_stations,
+                },
+                default_name=final_titel or "Webradio",
+                default_subtitle=final_interpret or "Webradio",
+            )
+            if not parsed_preview:
+                raise SpotifyImportError(
+                    "Bitte mindestens eine gültige Stream-URL (http:// oder https://) eingeben."
+                )
+
+            if not final_titel:
+                final_titel = parsed_preview[0].name
+            if not final_interpret:
+                final_interpret = parsed_preview[0].subtitle or "Webradio"
+
+            fallback_slug = f"radio_{clean_tag}" if clean_tag else "webradio"
+            folder_name = build_album_slug(
+                final_titel,
+                "",
+                fallback=fallback_slug,
+            )
+
+            _emit(
+                ImportProgressUpdate(
+                    stage="packaging",
+                    progress=0.45,
+                    message="Erstelle Radio-Kachel (album.json & Sender-Logo) …",
+                    total_tracks=len(parsed_preview),
+                )
+            )
+
+            target_base_dir = (
+                os.path.abspath(work_dir)
+                if work_dir
+                else (self.staging_dir if stage_only else None)
+            )
+            pre_existed = False
+            if target_base_dir:
+                os.makedirs(target_base_dir, exist_ok=True)
+                album_dir = os.path.join(target_base_dir, folder_name)
+                pre_existed = os.path.isdir(album_dir)
+                os.makedirs(album_dir, exist_ok=True)
+                temp_ctx = None
+            else:
+                temp_ctx = tempfile.TemporaryDirectory(prefix="jonibox_radio_")
+                album_dir = os.path.join(temp_ctx.name, folder_name)
+                os.makedirs(album_dir, exist_ok=True)
+
+            try:
+                final_titel, final_interpret, final_stations, _cover_path = self.assemble_radio_package(
+                    album_dir=album_dir,
+                    tag_id=clean_tag,
+                    titel=final_titel,
+                    interpret=final_interpret,
+                    stream_url=stream_url,
+                    stations=[s.to_dict() for s in parsed_preview],
+                    cover_bytes=cover_bytes,
+                    cover_url=cover_url,
+                    allow_empty_tag=stage_only,
+                )
+
+                if stage_only:
+                    _emit(
+                        ImportProgressUpdate(
+                            stage="completed",
+                            progress=1.0,
+                            message=(
+                                f"Fertig! Radio-Kachel „{final_titel}“ "
+                                f"({len(final_stations)} Sender) lokal vorbereitet."
+                            ),
+                            current_track=len(final_stations),
+                            total_tracks=len(final_stations),
+                        )
+                    )
+                    return AlbumImportResult(
+                        success=True,
+                        tag_id=clean_tag,
+                        titel=final_titel,
+                        interpret=final_interpret,
+                        folder_name=folder_name,
+                        track_count=0,
+                        deploy_method="staged",
+                        local_package_path=album_dir,
+                        audiobook=False,
+                        media_type="radio",
+                        station_count=len(final_stations),
+                    )
+
+                used_method = self.deploy_package(
+                    album_dir=album_dir,
+                    tag_id=clean_tag,
+                    deploy_mode=deploy_mode,
+                    smb_share_root=smb_share_root,
+                    on_progress=_emit,
+                )
+                _emit(
+                    ImportProgressUpdate(
+                        stage="completed",
+                        progress=1.0,
+                        message=(
+                            f"Fertig! Radio-Kachel „{final_titel}“ "
+                            "wurde erfolgreich übertragen."
+                        ),
+                        current_track=len(final_stations),
+                        total_tracks=len(final_stations),
+                    )
+                )
+                return AlbumImportResult(
+                    success=True,
+                    tag_id=clean_tag,
+                    titel=final_titel,
+                    interpret=final_interpret,
+                    folder_name=folder_name,
+                    track_count=0,
+                    deploy_method=used_method,
+                    local_package_path=album_dir if target_base_dir else None,
+                    audiobook=False,
+                    media_type="radio",
+                    station_count=len(final_stations),
+                )
+            except Exception:
+                if stage_only and not pre_existed and os.path.isdir(album_dir):
+                    shutil.rmtree(album_dir, ignore_errors=True)
+                raise
+            finally:
+                if temp_ctx is not None:
+                    temp_ctx.cleanup()
+
+        except SpotifyImportError as exc:
+            _emit(ImportProgressUpdate(stage="error", progress=1.0, message=str(exc)))
+            return AlbumImportResult(
+                success=False,
+                tag_id=clean_tag,
+                titel=final_titel,
+                interpret=final_interpret,
+                folder_name=folder_name,
+                error_message=str(exc),
+                audiobook=False,
+                media_type="radio",
+            )
+        except Exception as exc:
+            logger.exception("Unexpected radio import pipeline failure: %s", exc)
+            msg = f"Unerwarteter Fehler beim Erstellen der Radio-Kachel: {exc}"
+            _emit(ImportProgressUpdate(stage="error", progress=1.0, message=msg))
+            return AlbumImportResult(
+                success=False,
+                tag_id=clean_tag,
+                titel=final_titel,
+                interpret=final_interpret,
+                folder_name=folder_name,
+                error_message=msg,
+                audiobook=False,
+                media_type="radio",
+            )
+
+    def prepare_radio_locally(
+        self,
+        stream_url: str = "",
+        stations: Optional[list[Any]] = None,
+        tag_id: str = "",
+        title_override: str = "",
+        artist_override: str = "",
+        cover_bytes: Optional[bytes] = None,
+        cover_url: Optional[str] = None,
+        on_progress: Optional[Callable[[ImportProgressUpdate], None]] = None,
+        work_dir: Optional[str] = None,
+    ) -> AlbumImportResult:
+        """Package and stage a web radio tile locally without requiring a JoniBox."""
+        return self.run_radio_import_pipeline(
+            stream_url=stream_url,
+            stations=stations,
+            tag_id=tag_id,
+            title_override=title_override,
+            artist_override=artist_override,
+            cover_bytes=cover_bytes,
+            cover_url=cover_url,
+            deploy_mode="stage",
+            on_progress=on_progress,
+            work_dir=work_dir or self.staging_dir,
+            prepare_only=True,
+        )
+
+    @staticmethod
+    def fetch_prepared_radio_metadata(folder_path: str) -> dict[str, Any]:
+        """Read a locally staged radio tile directory into a preview dictionary."""
+        abs_dir = os.path.abspath(str(folder_path or "").strip())
+        manifest = _read_album_manifest(abs_dir)
+        titel = str(manifest.get("titel") or os.path.basename(abs_dir) or "Webradio").strip()
+        interpret = str(manifest.get("interpret") or "Webradio").strip()
+        stations = parse_radio_stations(
+            manifest,
+            default_name=titel,
+            default_subtitle=interpret,
+        )
+        cover_bytes: Optional[bytes] = None
+        for cover_name in LibraryScanner.COVER_FILENAMES:
+            cover_candidate = os.path.join(abs_dir, cover_name)
+            if os.path.isfile(cover_candidate):
+                try:
+                    with open(cover_candidate, "rb") as handle:
+                        cover_bytes = handle.read()
+                    break
+                except OSError:
+                    cover_bytes = None
+        return {
+            "folder_path": abs_dir,
+            "tag_id": str(manifest.get("tag_id") or "").strip(),
+            "titel": titel,
+            "interpret": interpret,
+            "stream_url": stations[0].stream_url if stations else str(manifest.get("stream_url") or ""),
+            "stations": [s.to_dict() for s in stations],
+            "cover_bytes": cover_bytes,
+        }
+
     def _resolve_prepared_album_dir(
         self,
         folder_name_or_path: str,
@@ -2652,25 +3063,40 @@ class SpotifyImporter:
             except OSError:
                 continue
 
+            manifest = _read_album_manifest(album_dir)
+            raw_type = str(manifest.get("type") or manifest.get("media_type") or "album").strip().lower()
+            is_radio = raw_type == "radio"
+
             audio_count = sum(
                 1
                 for item in dir_files
                 if item.lower().endswith(LibraryScanner.SUPPORTED_AUDIO_EXTENSIONS)
                 and os.path.isfile(os.path.join(album_dir, item))
             )
-            if audio_count == 0:
-                continue
 
-            manifest = _read_album_manifest(album_dir)
             tag_id = str(manifest.get("tag_id") or "").strip()
             titel = str(manifest.get("titel") or "").strip()
             interpret = str(manifest.get("interpret") or "").strip()
-            audiobook = _parse_bool_flag(manifest.get("audiobook", False))
+            audiobook = False if is_radio else _parse_bool_flag(manifest.get("audiobook", False))
 
-            if not titel or not interpret:
-                tag_album, tag_artist = extract_audio_tags(album_dir)
-                titel = titel or tag_album or folder_name
-                interpret = interpret or tag_artist or "Unbekannter Künstler"
+            radio_stations: list[RadioStation] = []
+            if is_radio:
+                radio_stations = parse_radio_stations(
+                    manifest,
+                    default_name=titel or folder_name,
+                    default_subtitle=interpret or "Webradio",
+                )
+                if not radio_stations:
+                    continue
+                titel = titel or radio_stations[0].name or folder_name
+                interpret = interpret or radio_stations[0].subtitle or "Webradio"
+            else:
+                if audio_count == 0:
+                    continue
+                if not titel or not interpret:
+                    tag_album, tag_artist = extract_audio_tags(album_dir)
+                    titel = titel or tag_album or folder_name
+                    interpret = interpret or tag_artist or "Unbekannter Künstler"
 
             has_cover = any(
                 os.path.isfile(os.path.join(album_dir, cover_name))
@@ -2687,6 +3113,9 @@ class SpotifyImporter:
                     track_count=audio_count,
                     audiobook=audiobook,
                     has_cover=has_cover,
+                    media_type="radio" if is_radio else "album",
+                    stream_url=radio_stations[0].stream_url if radio_stations else "",
+                    station_count=len(radio_stations),
                 )
             )
 
@@ -2724,10 +3153,12 @@ class SpotifyImporter:
 
             folder_name = os.path.basename(os.path.normpath(album_dir))
             manifest = _read_album_manifest(album_dir)
+            raw_type = str(manifest.get("type") or manifest.get("media_type") or "album").strip().lower()
+            is_radio = raw_type == "radio"
             stored_tag_id = normalize_tag_id(manifest.get("tag_id") or "")
             stored_titel = str(manifest.get("titel") or "").strip()
             stored_interpret = str(manifest.get("interpret") or "").strip()
-            stored_audiobook = _parse_bool_flag(manifest.get("audiobook", False))
+            stored_audiobook = False if is_radio else _parse_bool_flag(manifest.get("audiobook", False))
 
             if not clean_tag:
                 clean_tag = stored_tag_id
@@ -2742,16 +3173,29 @@ class SpotifyImporter:
                 ImportProgressUpdate(
                     stage="packaging",
                     progress=0.35,
-                    message="Prüfe vorbereitetes Album und aktualisiere Kachel-UID …",
+                    message="Prüfe vorbereitetes Paket und aktualisiere Kachel-UID …",
                 )
             )
-            final_titel, final_interpret, track_files, _cover_path = self.assemble_package(
-                album_dir=album_dir,
-                tag_id=clean_tag,
-                titel=stored_titel,
-                interpret=stored_interpret,
-                audiobook=stored_audiobook,
-            )
+            if is_radio:
+                final_titel, final_interpret, final_stations, _cover_path = self.assemble_radio_package(
+                    album_dir=album_dir,
+                    tag_id=clean_tag,
+                    titel=stored_titel,
+                    interpret=stored_interpret,
+                    stream_url=str(manifest.get("stream_url") or ""),
+                    stations=manifest.get("stations") if isinstance(manifest.get("stations"), list) else None,
+                )
+                track_files: list[str] = []
+                station_count = len(final_stations)
+            else:
+                final_titel, final_interpret, track_files, _cover_path = self.assemble_package(
+                    album_dir=album_dir,
+                    tag_id=clean_tag,
+                    titel=stored_titel,
+                    interpret=stored_interpret,
+                    audiobook=stored_audiobook,
+                )
+                station_count = 0
 
             used_method = self.deploy_package(
                 album_dir=album_dir,
@@ -2764,16 +3208,18 @@ class SpotifyImporter:
             if remove_after_deploy:
                 shutil.rmtree(album_dir, ignore_errors=True)
 
+            item_count = station_count if is_radio else len(track_files)
+            unit_label = "Sender" if is_radio else "Titel"
             _emit(
                 ImportProgressUpdate(
                     stage="completed",
                     progress=1.0,
                     message=(
-                        f"Fertig! „{final_titel}“ ({len(track_files)} Titel) "
+                        f"Fertig! „{final_titel}“ ({item_count} {unit_label}) "
                         "wurde erfolgreich übertragen."
                     ),
-                    current_track=len(track_files),
-                    total_tracks=len(track_files),
+                    current_track=item_count,
+                    total_tracks=item_count,
                 )
             )
             return AlbumImportResult(
@@ -2786,6 +3232,8 @@ class SpotifyImporter:
                 deploy_method=used_method,
                 local_package_path=None if remove_after_deploy else album_dir,
                 audiobook=stored_audiobook,
+                media_type="radio" if is_radio else "album",
+                station_count=station_count,
             )
 
         except SpotifyImportError as exc:

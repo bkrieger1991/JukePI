@@ -90,10 +90,10 @@ class RFIDService:
 
     def process_poll_sample(self, tag_id_int: Optional[int], now: float) -> None:
         """Evaluate a single non-blocking poll sample and trigger callbacks."""
-        if tag_id_int:
+        tag_id = str(tag_id_int).strip() if tag_id_int else ""
+        if tag_id:
             self.last_seen_time = now
-            tag_id = str(tag_id_int).strip()
-            if not self.tag_present:
+            if not self.tag_present or tag_id != self.current_tag_id:
                 self.tag_present = True
                 self.current_tag_id = tag_id
                 if self.on_tag_placed is not None:

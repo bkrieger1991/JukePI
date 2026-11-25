@@ -1,15 +1,19 @@
 """Recursive music library scanner for JoniBox album directories."""
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 import json
 import logging
 import math
 import os
+import re
 import tempfile
 import threading
 from typing import Any, Optional
+from urllib.parse import urlparse
 
 logger = logging.getLogger(__name__)
+
+_LEADING_TRACK_PREFIX_RE = re.compile(r"^\d+\s*[-._ ]\s*(.+)$")
 
 
 def _parse_bool_flag(value: Any) -> bool:
@@ -51,9 +55,156 @@ def _parse_non_negative_float(value: Any, default: float = 0.0) -> float:
     return max(0.0, parsed)
 
 
+def is_valid_stream_url(url: Any) -> bool:
+    """Return True only for well-formed http:// or https:// radio stream URLs."""
+    if not isinstance(url, str):
+        return False
+    text = url.strip()
+    if not text or any(ch.isspace() or ord(ch) < 32 for ch in text):
+        return False
+    try:
+        parsed = urlparse(text)
+    except ValueError:
+        return False
+    return parsed.scheme.lower() in ("http", "https") and bool(parsed.netloc)
+
+
+@dataclass
+class RadioStation:
+    """Single web radio station stream entry stored on a radio NFC tile."""
+
+    name: str
+    stream_url: str
+    subtitle: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize station metadata into a plain dictionary."""
+        return {
+            "name": self.name,
+            "stream_url": self.stream_url,
+            "subtitle": self.subtitle,
+        }
+
+
+def parse_radio_stations(
+    data: dict[str, Any],
+    default_name: str = "",
+    default_subtitle: str = "",
+) -> list[RadioStation]:
+    """Parse and validate radio station entries from an album.json payload."""
+    stations: list[RadioStation] = []
+    raw_stations = data.get("stations")
+    if isinstance(raw_stations, list):
+        for idx, entry in enumerate(raw_stations, start=1):
+            if not isinstance(entry, dict):
+                continue
+            raw_url = entry.get("stream_url")
+            if not is_valid_stream_url(raw_url):
+                continue
+            clean_url = str(raw_url).strip()
+            station_name = str(entry.get("name") or default_name or f"Sender {idx}").strip()
+            if not station_name:
+                station_name = default_name or f"Sender {idx}"
+            subtitle = str(entry.get("subtitle") or "").strip()
+            stations.append(
+                RadioStation(
+                    name=station_name,
+                    stream_url=clean_url,
+                    subtitle=subtitle,
+                )
+            )
+
+    if not stations:
+        raw_url = data.get("stream_url")
+        if is_valid_stream_url(raw_url):
+            stations.append(
+                RadioStation(
+                    name=(default_name or "Webradio").strip() or "Webradio",
+                    stream_url=str(raw_url).strip(),
+                    subtitle=str(default_subtitle or "").strip(),
+                )
+            )
+
+    return stations
+
+
+@dataclass
+class TrackMetadata:
+    """Display metadata for a single local audio track or audiobook chapter."""
+
+    file: str
+    title: str
+    duration: float = 0.0
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize track metadata into a plain JSON-compatible dictionary."""
+        rounded = round(max(0.0, float(self.duration)), 2)
+        duration_val: int | float = int(rounded) if rounded == int(rounded) else rounded
+        return {
+            "file": self.file,
+            "title": self.title,
+            "duration": duration_val,
+        }
+
+
+def derive_track_title_from_filename(filename: str) -> str:
+    """Derive a clean display title from an audio filename without external ID3 deps."""
+    basename = os.path.basename(str(filename or "").strip())
+    stem = os.path.splitext(basename)[0].strip()
+    if not stem:
+        return basename or "Unbekannter Titel"
+    match = _LEADING_TRACK_PREFIX_RE.match(stem)
+    if match:
+        cleaned = match.group(1).strip()
+        if cleaned:
+            return cleaned
+    return stem
+
+
+def build_album_tracks(audio_files: list[str], raw_tracks: Any = None) -> list[TrackMetadata]:
+    """Build ordered TrackMetadata list using optional album.json tracks with filename fallback."""
+    by_exact_file: dict[str, dict[str, Any]] = {}
+    by_lower_file: dict[str, dict[str, Any]] = {}
+    indexed_entries: list[Optional[dict[str, Any]]] = []
+
+    if isinstance(raw_tracks, list):
+        for entry in raw_tracks:
+            if not isinstance(entry, dict):
+                indexed_entries.append(None)
+                continue
+            indexed_entries.append(entry)
+            raw_file = str(entry.get("file") or "").strip()
+            if raw_file:
+                base = os.path.basename(raw_file.replace("\\", "/")).strip()
+                if base:
+                    by_exact_file.setdefault(base, entry)
+                    by_lower_file.setdefault(base.lower(), entry)
+
+    result: list[TrackMetadata] = []
+    for idx, file_path in enumerate(audio_files):
+        basename = os.path.basename(file_path)
+        matched = by_exact_file.get(basename) or by_lower_file.get(basename.lower())
+        if matched is None and idx < len(indexed_entries):
+            candidate = indexed_entries[idx]
+            if candidate is not None and not str(candidate.get("file") or "").strip():
+                matched = candidate
+
+        title = ""
+        duration = 0.0
+        if matched is not None:
+            title = str(matched.get("title") or "").strip()
+            duration = _parse_non_negative_float(matched.get("duration"), default=0.0)
+
+        if not title:
+            title = derive_track_title_from_filename(basename)
+
+        result.append(TrackMetadata(file=basename, title=title, duration=duration))
+    return result
+
+
 @dataclass
 class Album:
-    """Metadata and local file paths for a single album assigned to an NFC tag."""
+    """Metadata and local file paths or radio streams assigned to an NFC tag."""
 
     tag_id: str
     titel: str
@@ -64,6 +215,37 @@ class Album:
     audiobook: bool = False
     saved_track_index: int = 0
     saved_time_pos: float = 0.0
+    media_type: str = "album"
+    stream_url: Optional[str] = None
+    stations: list[RadioStation] = field(default_factory=list)
+    tracks: list[TrackMetadata] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        """Ensure non-radio albums always expose derived TrackMetadata entries."""
+        if not self.is_radio and self.files and not self.tracks:
+            self.tracks = build_album_tracks(self.files)
+
+    @property
+    def is_radio(self) -> bool:
+        """Return True when this tile represents a live web radio stream."""
+        return self.media_type == "radio"
+
+    @property
+    def is_multi_station(self) -> bool:
+        """Return True when this radio tile holds more than one zappable station."""
+        return self.is_radio and len(self.stations) > 1
+
+    @property
+    def item_count(self) -> int:
+        """Return total selectable items (stations for radio, tracks for albums/audiobooks)."""
+        if self.is_radio:
+            return len(self.stations) if self.stations else (1 if self.stream_url else 0)
+        return len(self.tracks) if self.tracks else len(self.files)
+
+    @property
+    def has_track_list(self) -> bool:
+        """Return True when the tile contains more than one selectable track or station."""
+        return self.item_count > 1
 
     def __getitem__(self, key: str) -> Any:
         """Allow dictionary-style field access for backward compatibility."""
@@ -135,6 +317,35 @@ class LibraryScanner:
         folder_name = os.path.basename(album_dir)
         titel = str(data.get("titel") or folder_name).strip() or folder_name
         interpret = str(data.get("interpret") or "Unbekannter Künstler").strip() or "Unbekannter Künstler"
+        cover_path = self._find_cover_art(album_dir)
+
+        raw_type = str(data.get("type") or data.get("media_type") or "album").strip().lower()
+        if raw_type == "radio":
+            stations = parse_radio_stations(
+                data,
+                default_name=titel,
+                default_subtitle=interpret,
+            )
+            if not stations:
+                logger.warning(
+                    "Skipping radio tile %s with no valid http(s) stream_url.",
+                    album_dir,
+                )
+                return None
+            return Album(
+                tag_id=tag_id,
+                titel=titel,
+                interpret=interpret,
+                files=[],
+                cover=cover_path,
+                path=album_dir,
+                audiobook=False,
+                saved_track_index=0,
+                saved_time_pos=0.0,
+                media_type="radio",
+                stream_url=stations[0].stream_url,
+                stations=stations,
+            )
 
         audio_files = self._collect_audio_files(album_dir)
         if not audio_files:
@@ -166,7 +377,8 @@ class LibraryScanner:
                 saved_track_index = 0
                 saved_time_pos = 0.0
 
-        cover_path = self._find_cover_art(album_dir)
+        tracks = build_album_tracks(audio_files, data.get("tracks"))
+
         return Album(
             tag_id=tag_id,
             titel=titel,
@@ -177,6 +389,7 @@ class LibraryScanner:
             audiobook=audiobook,
             saved_track_index=saved_track_index,
             saved_time_pos=saved_time_pos,
+            tracks=tracks,
         )
 
     def _collect_audio_files(self, album_dir: str) -> list[str]:

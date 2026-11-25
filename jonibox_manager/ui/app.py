@@ -20,6 +20,12 @@ from jonibox_manager.models import (
     PreparedAlbumEntry,
     SpotifyAlbumMetadata,
 )
+from jonibox_manager.radio_browser import (
+    RadioStationPreset,
+    StreamCheckResult,
+    search_radio_browser,
+    test_radio_stream,
+)
 from jonibox_manager.spotify_importer import SpotifyImportError, SpotifyImporter
 from jonibox_manager.transport import (
     IBoxTransport,
@@ -218,6 +224,8 @@ class JoniBoxManagerApp(ctk.CTk):
             on_delete_prepared_album=self._on_delete_prepared_album_clicked,
             on_refresh_library=self._on_refresh_library_clicked,
             on_delete_album=self._on_delete_album_clicked,
+            on_search_radio=self._on_search_radio_clicked,
+            on_test_radio_stream=self._on_test_radio_stream_clicked,
         )
         self.spotify_importer_view.grid(row=0, column=0, sticky="nsew")
         self.spotify_importer_view.grid_remove()
@@ -707,6 +715,10 @@ class JoniBoxManagerApp(ctk.CTk):
         local_dir: Optional[str] = None,
         audiobook: Optional[bool] = None,
         excluded_track_numbers: Optional[set[int]] = None,
+        radio_stream_url: Optional[str] = None,
+        radio_stations: Optional[list[dict[str, Any]]] = None,
+        radio_cover_bytes: Optional[bytes] = None,
+        radio_cover_url: Optional[str] = None,
     ) -> dict[str, Any]:
         """Resolve importer parameters from explicit arguments or active UI widgets."""
         on_main = threading.current_thread() is threading.main_thread()
@@ -767,6 +779,26 @@ class JoniBoxManagerApp(ctk.CTk):
                     else set()
                 )
             ),
+            "radio_stream_url": (
+                radio_stream_url
+                if radio_stream_url is not None
+                else (self.spotify_importer_view.get_radio_stream_url() if on_main else "")
+            ),
+            "radio_stations": (
+                list(radio_stations)
+                if radio_stations is not None
+                else (self.spotify_importer_view.get_radio_stations() if on_main else [])
+            ),
+            "radio_cover_bytes": (
+                radio_cover_bytes
+                if radio_cover_bytes is not None
+                else (self.spotify_importer_view.get_radio_cover_bytes() if on_main else None)
+            ),
+            "radio_cover_url": (
+                radio_cover_url
+                if radio_cover_url is not None
+                else (self.spotify_importer_view.get_radio_cover_url() if on_main else None)
+            ),
             "cached_metadata": self.spotify_importer_view.get_current_metadata(),
         }
 
@@ -800,6 +832,105 @@ class JoniBoxManagerApp(ctk.CTk):
                 lambda: self.spotify_importer_view.set_importing_state(False)
             )
 
+    def search_radio_stations_now(
+        self,
+        query: Optional[str] = None,
+    ) -> list[RadioStationPreset]:
+        """Query radio-browser.info for web radio stations and populate search results."""
+        on_main = threading.current_thread() is threading.main_thread()
+        clean_query = (
+            query.strip()
+            if query is not None
+            else (self.spotify_importer_view.get_radio_search_query() if on_main else "")
+        )
+        if not clean_query:
+            self._run_on_ui_thread(
+                lambda: self.spotify_importer_view.set_radio_test_status(
+                    "Bitte einen Suchbegriff für die Sendersuche eingeben.",
+                    tone="warning",
+                )
+            )
+            return []
+
+        self._run_on_ui_thread(lambda: self.spotify_importer_view.set_radio_searching(True))
+        self._run_on_ui_thread(
+            lambda: self.spotify_importer_view.set_radio_test_status(
+                f"Suche Radiosender nach „{clean_query}“ …",
+                tone="info",
+            )
+        )
+        try:
+            results = search_radio_browser(clean_query)
+        except Exception as exc:
+            err_msg = str(exc)
+            self._run_on_ui_thread(
+                lambda: self.spotify_importer_view.set_radio_test_status(err_msg, tone="danger")
+            )
+            self._set_footer_status(err_msg, "danger")
+            return []
+        finally:
+            self._run_on_ui_thread(lambda: self.spotify_importer_view.set_radio_searching(False))
+
+        def _apply() -> None:
+            self.spotify_importer_view.display_radio_search_results(results)
+            if results:
+                self.spotify_importer_view.set_radio_test_status(
+                    f"✓ {len(results)} Sender gefunden. Oben auswählen und übernehmen.",
+                    tone="success",
+                )
+            else:
+                self.spotify_importer_view.set_radio_test_status(
+                    f"Keine Sender für „{clean_query}“ gefunden.",
+                    tone="warning",
+                )
+
+        self._run_on_ui_thread(_apply)
+        return results
+
+    def test_radio_stream_now(
+        self,
+        stream_url: Optional[str] = None,
+    ) -> StreamCheckResult:
+        """Test a web radio stream URL before deployment and show feedback in UI."""
+        on_main = threading.current_thread() is threading.main_thread()
+        target_url = (
+            stream_url.strip()
+            if stream_url is not None
+            else (self.spotify_importer_view.get_radio_stream_url() if on_main else "")
+        )
+        self._run_on_ui_thread(lambda: self.spotify_importer_view.set_radio_testing(True))
+        self._run_on_ui_thread(
+            lambda: self.spotify_importer_view.set_radio_test_status(
+                "Prüfe Stream-Erreichbarkeit …",
+                tone="info",
+            )
+        )
+        try:
+            result = test_radio_stream(target_url)
+        finally:
+            self._run_on_ui_thread(lambda: self.spotify_importer_view.set_radio_testing(False))
+
+        def _apply() -> None:
+            if result.reachable:
+                details = [p for p in (result.icy_name, result.content_type) if p]
+                if result.bitrate:
+                    details.append(f"{result.bitrate} kbps")
+                suffix = f" ({', '.join(details)})" if details else ""
+                if result.resolved_url and result.resolved_url != target_url:
+                    self.spotify_importer_view.set_radio_stream_url(result.resolved_url)
+                self.spotify_importer_view.set_radio_test_status(
+                    f"✓ Stream erreichbar{suffix}",
+                    tone="success",
+                )
+            else:
+                self.spotify_importer_view.set_radio_test_status(
+                    f"✖ {result.error_message or 'Stream nicht erreichbar.'}",
+                    tone="danger",
+                )
+
+        self._run_on_ui_thread(_apply)
+        return result
+
     def deploy_spotify_album_now(
         self,
         spotify_url: Optional[str] = None,
@@ -813,8 +944,12 @@ class JoniBoxManagerApp(ctk.CTk):
         local_dir: Optional[str] = None,
         audiobook: Optional[bool] = None,
         excluded_track_numbers: Optional[set[int]] = None,
+        radio_stream_url: Optional[str] = None,
+        radio_stations: Optional[list[dict[str, Any]]] = None,
+        radio_cover_bytes: Optional[bytes] = None,
+        radio_cover_url: Optional[str] = None,
     ) -> Optional[AlbumImportResult]:
-        """Run the Spotify or local-folder packaging and JoniBox deployment pipeline."""
+        """Run the Spotify, local-folder, or web radio packaging and deployment pipeline."""
         if self._import_in_flight:
             return None
         if threading.current_thread() is threading.main_thread():
@@ -831,6 +966,10 @@ class JoniBoxManagerApp(ctk.CTk):
             local_dir=local_dir,
             audiobook=audiobook,
             excluded_track_numbers=excluded_track_numbers,
+            radio_stream_url=radio_stream_url,
+            radio_stations=radio_stations,
+            radio_cover_bytes=radio_cover_bytes,
+            radio_cover_url=radio_cover_url,
         )
         self._run_on_ui_thread(self.spotify_importer_view.reset_track_statuses_for_import)
 
@@ -838,6 +977,20 @@ class JoniBoxManagerApp(ctk.CTk):
             progress_cb: Callable[[ImportProgressUpdate], None],
             cancel_event: threading.Event,
         ) -> AlbumImportResult:
+            if params["source_mode"] == "radio":
+                return self.importer.run_radio_import_pipeline(
+                    stream_url=params["radio_stream_url"],
+                    stations=params["radio_stations"],
+                    tag_id=params["tag_id"],
+                    title_override=params["title_override"],
+                    artist_override=params["artist_override"],
+                    cover_bytes=params["radio_cover_bytes"],
+                    cover_url=params["radio_cover_url"],
+                    deploy_mode=params["deploy_mode"],
+                    smb_share_root=params["smb_share_root"],
+                    on_progress=progress_cb,
+                    work_dir=work_dir,
+                )
             if params["source_mode"] == "local":
                 return self.importer.run_local_import_pipeline(
                     local_dir=params["local_dir"],
@@ -872,17 +1025,23 @@ class JoniBoxManagerApp(ctk.CTk):
             return None
 
         if result.success:
-            self._set_footer_status(
-                f"Album „{result.titel}“ ({result.track_count} Titel) auf JoniBox übertragen.",
-                "success",
-            )
+            if result.media_type == "radio":
+                self._set_footer_status(
+                    f"Radio-Kachel „{result.titel}“ ({result.station_count} Sender) auf JoniBox übertragen.",
+                    "success",
+                )
+            else:
+                self._set_footer_status(
+                    f"Album „{result.titel}“ ({result.track_count} Titel) auf JoniBox übertragen.",
+                    "success",
+                )
             self.refresh_status_now()
             self.refresh_library_now()
             self.refresh_statistics_now()
         else:
             tone = "warning" if self._import_cancel_event.is_set() else "danger"
             self._set_footer_status(
-                result.error_message or "Spotify-Import fehlgeschlagen.",
+                result.error_message or "Import fehlgeschlagen.",
                 tone,
             )
         return result
@@ -898,8 +1057,12 @@ class JoniBoxManagerApp(ctk.CTk):
         local_dir: Optional[str] = None,
         audiobook: Optional[bool] = None,
         excluded_track_numbers: Optional[set[int]] = None,
+        radio_stream_url: Optional[str] = None,
+        radio_stations: Optional[list[dict[str, Any]]] = None,
+        radio_cover_bytes: Optional[bytes] = None,
+        radio_cover_url: Optional[str] = None,
     ) -> Optional[AlbumImportResult]:
-        """Download or stage an album locally into prepared_albums without needing a JoniBox."""
+        """Download or stage an album or radio tile locally into prepared_albums."""
         if self._import_in_flight:
             return None
 
@@ -912,6 +1075,10 @@ class JoniBoxManagerApp(ctk.CTk):
             local_dir=local_dir,
             audiobook=audiobook,
             excluded_track_numbers=excluded_track_numbers,
+            radio_stream_url=radio_stream_url,
+            radio_stations=radio_stations,
+            radio_cover_bytes=radio_cover_bytes,
+            radio_cover_url=radio_cover_url,
         )
         self._run_on_ui_thread(self.spotify_importer_view.reset_track_statuses_for_import)
 
@@ -919,6 +1086,18 @@ class JoniBoxManagerApp(ctk.CTk):
             progress_cb: Callable[[ImportProgressUpdate], None],
             cancel_event: threading.Event,
         ) -> AlbumImportResult:
+            if params["source_mode"] == "radio":
+                return self.importer.prepare_radio_locally(
+                    stream_url=params["radio_stream_url"],
+                    stations=params["radio_stations"],
+                    tag_id=params["tag_id"],
+                    title_override=params["title_override"],
+                    artist_override=params["artist_override"],
+                    cover_bytes=params["radio_cover_bytes"],
+                    cover_url=params["radio_cover_url"],
+                    on_progress=progress_cb,
+                    work_dir=work_dir,
+                )
             if params["source_mode"] == "local":
                 return self.importer.prepare_local_folder_locally(
                     local_dir=params["local_dir"],
@@ -950,10 +1129,16 @@ class JoniBoxManagerApp(ctk.CTk):
 
         if result.success:
             self.refresh_prepared_albums_now()
-            self._set_footer_status(
-                f"Album „{result.titel}“ ({result.track_count} Titel) lokal vorbereitet.",
-                "success",
-            )
+            if result.media_type == "radio":
+                self._set_footer_status(
+                    f"Radio-Kachel „{result.titel}“ ({result.station_count} Sender) lokal vorbereitet.",
+                    "success",
+                )
+            else:
+                self._set_footer_status(
+                    f"Album „{result.titel}“ ({result.track_count} Titel) lokal vorbereitet.",
+                    "success",
+                )
         else:
             tone = "warning" if self._import_cancel_event.is_set() else "danger"
             self._set_footer_status(
@@ -1025,7 +1210,51 @@ class JoniBoxManagerApp(ctk.CTk):
     def load_prepared_album_into_preview_now(
         self, folder_path: str
     ) -> Optional[SpotifyAlbumMetadata]:
-        """Load a staged album folder into the preview and tag assignment inputs."""
+        """Load a staged album or radio folder into the preview and tag assignment inputs."""
+        import json
+        import os
+
+        manifest_path = os.path.join(folder_path, "album.json")
+        is_radio = False
+        if os.path.isfile(manifest_path):
+            try:
+                with open(manifest_path, "r", encoding="utf-8") as handle:
+                    manifest = json.load(handle)
+                if isinstance(manifest, dict):
+                    raw_type = str(manifest.get("type") or manifest.get("media_type") or "").strip().lower()
+                    is_radio = raw_type == "radio"
+            except (OSError, json.JSONDecodeError):
+                is_radio = False
+
+        if is_radio:
+            radio_meta = self.importer.fetch_prepared_radio_metadata(folder_path)
+
+            def _apply_radio_preview() -> None:
+                self.spotify_importer_view.set_source_mode("radio")
+                self.spotify_importer_view.title_entry.delete(0, "end")
+                self.spotify_importer_view.title_entry.insert(0, radio_meta["titel"])
+                self.spotify_importer_view.artist_entry.delete(0, "end")
+                self.spotify_importer_view.artist_entry.insert(0, radio_meta["interpret"])
+                self.spotify_importer_view.set_tag_id(radio_meta["tag_id"])
+                self.spotify_importer_view.set_radio_stream_url(radio_meta["stream_url"])
+                stations = radio_meta.get("stations") or []
+                self.spotify_importer_view.set_radio_stations(
+                    stations if len(stations) > 1 else []
+                )
+                self.spotify_importer_view.set_radio_cover_url(None)
+                self.spotify_importer_view.set_radio_cover_bytes(radio_meta.get("cover_bytes"))
+                self.spotify_importer_view.set_status_message(
+                    f"✓ Vorbereitetes Webradio „{radio_meta['titel']}“ geladen.",
+                    tone="success",
+                )
+
+            self._run_on_ui_thread(_apply_radio_preview)
+            self._set_footer_status(
+                f"Vorbereitetes Webradio geladen: {radio_meta['titel']}.",
+                "success",
+            )
+            return None
+
         self._run_on_ui_thread(
             lambda: self.spotify_importer_view.set_loading_metadata(True)
         )
@@ -1181,6 +1410,16 @@ class JoniBoxManagerApp(ctk.CTk):
         self._set_footer_status("Frage zuletzt erkannte Kachel von JoniBox ab …", "muted")
         self._run_async(self.adopt_last_unknown_tag_now)
 
+    def _on_search_radio_clicked(self) -> None:
+        query = self.spotify_importer_view.get_radio_search_query()
+        self._set_footer_status(f"Suche Webradio-Sender nach „{query}“ …", "muted")
+        self._run_async(lambda: self.search_radio_stations_now(query=query))
+
+    def _on_test_radio_stream_clicked(self) -> None:
+        stream_url = self.spotify_importer_view.get_radio_stream_url()
+        self._set_footer_status("Prüfe Webradio-Stream …", "muted")
+        self._run_async(lambda: self.test_radio_stream_now(stream_url=stream_url))
+
     def _collect_importer_ui_params(self) -> dict[str, Any]:
         """Collect current source, metadata override, tag, and transfer fields from UI."""
         title_override, artist_override = self.spotify_importer_view.get_album_overrides()
@@ -1195,6 +1434,10 @@ class JoniBoxManagerApp(ctk.CTk):
             "smb_share_root": self.spotify_importer_view.get_smb_share_path(),
             "audiobook": self.spotify_importer_view.is_audiobook(),
             "excluded_track_numbers": self.spotify_importer_view.get_excluded_track_numbers(),
+            "radio_stream_url": self.spotify_importer_view.get_radio_stream_url(),
+            "radio_stations": self.spotify_importer_view.get_radio_stations(),
+            "radio_cover_bytes": self.spotify_importer_view.get_radio_cover_bytes(),
+            "radio_cover_url": self.spotify_importer_view.get_radio_cover_url(),
         }
 
     def _on_deploy_album_clicked(self) -> None:
@@ -1202,24 +1445,26 @@ class JoniBoxManagerApp(ctk.CTk):
             return
         self._sync_transport_params_from_ui()
         params = self._collect_importer_ui_params()
-        self._set_footer_status(
-            "Bereite lokales Album vor und übertrage …"
-            if params["source_mode"] == "local"
-            else "Starte Spotify-Download und Übertragung …",
-            "muted",
-        )
+        if params["source_mode"] == "radio":
+            footer_msg = "Erstelle Radio-Kachel und übertrage auf JoniBox …"
+        elif params["source_mode"] == "local":
+            footer_msg = "Bereite lokales Album vor und übertrage …"
+        else:
+            footer_msg = "Starte Spotify-Download und Übertragung …"
+        self._set_footer_status(footer_msg, "muted")
         self._run_async(lambda: self.deploy_spotify_album_now(**params))
 
     def _on_prepare_album_clicked(self) -> None:
         if self._import_in_flight:
             return
         params = self._collect_importer_ui_params()
-        self._set_footer_status(
-            "Bereite lokales Album auf diesem PC vor …"
-            if params["source_mode"] == "local"
-            else "Lade Album herunter und bereite es lokal vor …",
-            "muted",
-        )
+        if params["source_mode"] == "radio":
+            footer_msg = "Bereite Radio-Kachel auf diesem PC vor …"
+        elif params["source_mode"] == "local":
+            footer_msg = "Bereite lokales Album auf diesem PC vor …"
+        else:
+            footer_msg = "Lade Album herunter und bereite es lokal vor …"
+        self._set_footer_status(footer_msg, "muted")
         self._run_async(
             lambda: self.prepare_album_locally_now(
                 spotify_url=params["spotify_url"],
@@ -1230,6 +1475,10 @@ class JoniBoxManagerApp(ctk.CTk):
                 local_dir=params["local_dir"],
                 audiobook=params["audiobook"],
                 excluded_track_numbers=params["excluded_track_numbers"],
+                radio_stream_url=params["radio_stream_url"],
+                radio_stations=params["radio_stations"],
+                radio_cover_bytes=params["radio_cover_bytes"],
+                radio_cover_url=params["radio_cover_url"],
             )
         )
 

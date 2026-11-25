@@ -65,6 +65,11 @@ class StatisticsDashboardView(ScrollablePanel):
         self._album_option_map: dict[str, AlbumStatisticsEntry] = {}
         self._selected_album_key: Optional[str] = None
 
+        self._font_11 = ctk.CTkFont(size=11)
+        self._font_12 = ctk.CTkFont(size=12)
+        self._font_12_bold = ctk.CTkFont(size=12, weight="bold")
+        self._font_13_bold = ctk.CTkFont(size=13, weight="bold")
+
         self.grid_columnconfigure(0, weight=1)
 
         self._build_overview_card()
@@ -86,7 +91,7 @@ class StatisticsDashboardView(ScrollablePanel):
             height=28,
             fg_color=ACCENT_SECONDARY,
             hover_color=ACCENT_SECONDARY_HOVER,
-            font=ctk.CTkFont(size=12),
+            font=self._font_12,
             command=self._handle_refresh,
         )
         self.refresh_stats_button.grid(row=0, column=0, sticky="e")
@@ -108,7 +113,7 @@ class StatisticsDashboardView(ScrollablePanel):
         self.completion_breakdown_label = ctk.CTkLabel(
             card,
             text="Durchhör-Quote: Noch keine Daten",
-            font=ctk.CTkFont(size=12),
+            font=self._font_12,
             text_color=TEXT_MUTED,
             anchor="w",
         )
@@ -134,7 +139,7 @@ class StatisticsDashboardView(ScrollablePanel):
         cap_lbl = ctk.CTkLabel(
             tile,
             text=caption,
-            font=ctk.CTkFont(size=11),
+            font=self._font_11,
             text_color=TEXT_MUTED,
             anchor="w",
         )
@@ -143,7 +148,7 @@ class StatisticsDashboardView(ScrollablePanel):
         val_lbl = ctk.CTkLabel(
             tile,
             text=initial_value,
-            font=ctk.CTkFont(size=13, weight="bold"),
+            font=self._font_13_bold,
             text_color=TEXT_PRIMARY,
             anchor="w",
         )
@@ -187,7 +192,7 @@ class StatisticsDashboardView(ScrollablePanel):
         selector_lbl = ctk.CTkLabel(
             selector_row,
             text="Album auswählen:",
-            font=ctk.CTkFont(size=12),
+            font=self._font_12,
             text_color=TEXT_MUTED,
         )
         selector_lbl.grid(row=0, column=0, sticky="w", padx=(0, 8))
@@ -207,7 +212,7 @@ class StatisticsDashboardView(ScrollablePanel):
         self.selected_album_summary_label = ctk.CTkLabel(
             card,
             text="Keine Album-Details geladen.",
-            font=ctk.CTkFont(size=12),
+            font=self._font_12,
             text_color=TEXT_MUTED,
             anchor="w",
         )
@@ -234,15 +239,20 @@ class StatisticsDashboardView(ScrollablePanel):
             child.destroy()
 
     @staticmethod
-    def _render_empty_placeholder(frame: ctk.CTkFrame, text: str) -> None:
+    def _render_empty_placeholder(
+        frame: ctk.CTkFrame,
+        text: str,
+        font: Optional[ctk.CTkFont] = None,
+    ) -> None:
         StatisticsDashboardView._clear_frame(frame)
-        lbl = ctk.CTkLabel(
-            frame,
-            text=text,
-            font=ctk.CTkFont(size=12),
-            text_color=TEXT_MUTED,
-            anchor="w",
-        )
+        lbl_kwargs: dict[str, Any] = {
+            "text": text,
+            "text_color": TEXT_MUTED,
+            "anchor": "w",
+        }
+        if font is not None:
+            lbl_kwargs["font"] = font
+        lbl = ctk.CTkLabel(frame, **lbl_kwargs)
         lbl.grid(row=0, column=0, sticky="ew", pady=4)
 
     @staticmethod
@@ -256,7 +266,16 @@ class StatisticsDashboardView(ScrollablePanel):
         return album.tag_id or album.id or album.titel
 
     @staticmethod
-    def _format_track_metrics_line(track: TrackStatisticsItem) -> str:
+    def _format_track_metrics_line(
+        track: TrackStatisticsItem,
+        is_radio: bool = False,
+    ) -> str:
+        if is_radio:
+            return (
+                f"▶ {track.play_count}x  •  "
+                f"✓ –  •  ⏭ –  •  "
+                f"⏱ {format_duration_mmss(track.total_listen_seconds)}"
+            )
         return (
             f"▶ {track.play_count}x  •  "
             f"✓ {track.completed_count} durchgehört  •  "
@@ -271,6 +290,7 @@ class StatisticsDashboardView(ScrollablePanel):
         row_idx: int,
         title_text: str,
         track: TrackStatisticsItem,
+        is_radio: bool = False,
     ) -> None:
         row_card = ctk.CTkFrame(parent, fg_color=BG_CARD_INNER, corner_radius=8)
         row_card.grid(row=row_idx, column=0, sticky="ew", pady=3)
@@ -279,7 +299,7 @@ class StatisticsDashboardView(ScrollablePanel):
         header_lbl = ctk.CTkLabel(
             row_card,
             text=title_text,
-            font=ctk.CTkFont(size=12, weight="bold"),
+            font=self._font_12_bold,
             text_color=TEXT_PRIMARY,
             anchor="w",
         )
@@ -287,9 +307,9 @@ class StatisticsDashboardView(ScrollablePanel):
 
         metrics_lbl = ctk.CTkLabel(
             row_card,
-            text=self._format_track_metrics_line(track),
-            font=ctk.CTkFont(size=11),
-            text_color=self._outcome_color(track),
+            text=self._format_track_metrics_line(track, is_radio=is_radio),
+            font=self._font_11,
+            text_color=STATUS_INFO if is_radio else self._outcome_color(track),
             anchor="w",
         )
         metrics_lbl.grid(row=1, column=0, sticky="ew", padx=10, pady=(0, 6))
@@ -390,7 +410,7 @@ class StatisticsDashboardView(ScrollablePanel):
             hint_lbl = ctk.CTkLabel(
                 self.top_albums_frame,
                 text="Noch keine Hörstatistiken vorhanden – alle Alben stehen auf 0 Starts.",
-                font=ctk.CTkFont(size=12),
+                font=self._font_12,
                 text_color=TEXT_MUTED,
                 anchor="w",
             )
@@ -407,11 +427,23 @@ class StatisticsDashboardView(ScrollablePanel):
             row_card.grid_columnconfigure(0, weight=1)
             row_idx += 1
 
-            badge = "📖 Hörbuch" if album.audiobook else "🎵 Album"
+            if album.is_radio:
+                badge = "📻 Radio"
+                stats_text = (
+                    f"▶ {album.album_stats.play_count}x gestartet  •  "
+                    f"⏱ {format_duration_mmss(album.album_stats.total_listen_seconds)}"
+                )
+            else:
+                badge = "📖 Hörbuch" if album.audiobook else "🎵 Album"
+                stats_text = (
+                    f"▶ {album.album_stats.play_count}x gestartet  •  "
+                    f"✓ {album.album_stats.completed_count}x komplett  •  "
+                    f"⏱ {format_duration_mmss(album.album_stats.total_listen_seconds)}"
+                )
             title_lbl = ctk.CTkLabel(
                 row_card,
                 text=f"#{rank}  {album.titel}  •  {album.interpret}  [{badge}]",
-                font=ctk.CTkFont(size=12, weight="bold"),
+                font=self._font_12_bold,
                 text_color=TEXT_PRIMARY,
                 anchor="w",
             )
@@ -419,12 +451,8 @@ class StatisticsDashboardView(ScrollablePanel):
 
             stats_lbl = ctk.CTkLabel(
                 row_card,
-                text=(
-                    f"▶ {album.album_stats.play_count}x gestartet  •  "
-                    f"✓ {album.album_stats.completed_count}x komplett  •  "
-                    f"⏱ {format_duration_mmss(album.album_stats.total_listen_seconds)}"
-                ),
-                font=ctk.CTkFont(size=11),
+                text=stats_text,
+                font=self._font_11,
                 text_color=STATUS_INFO if album.album_stats.play_count > 0 else TEXT_MUTED,
                 anchor="w",
             )
@@ -438,7 +466,7 @@ class StatisticsDashboardView(ScrollablePanel):
                 height=26,
                 fg_color=ACCENT_SECONDARY,
                 hover_color=ACCENT_SECONDARY_HOVER,
-                font=ctk.CTkFont(size=11),
+                font=self._font_11,
                 command=lambda target=album_key: self.select_album(target),
             )
             details_btn.grid(row=0, column=1, rowspan=2, padx=(6, 10), pady=6)
@@ -447,6 +475,8 @@ class StatisticsDashboardView(ScrollablePanel):
         self._clear_frame(self.top_tracks_frame)
         candidates: list[tuple[AlbumStatisticsEntry, TrackStatisticsItem]] = []
         for album in albums:
+            if album.is_radio:
+                continue
             for track in album.tracks:
                 if track.play_count > 0:
                     candidates.append((album, track))
@@ -546,19 +576,27 @@ class StatisticsDashboardView(ScrollablePanel):
 
     def _render_selected_album_details(self, album: AlbumStatisticsEntry) -> None:
         last_played = _format_last_played_de(album.album_stats.last_played_at)
-        self.selected_album_summary_label.configure(
-            text=(
+        if album.is_radio:
+            summary_text = (
+                f"📻 Webradio  •  {album.album_stats.play_count} Starts  •  "
+                f"Hörzeit: {_format_listen_time_de(album.album_stats.total_listen_seconds)}  •  "
+                f"Zuletzt: {last_played}"
+            )
+        else:
+            summary_text = (
                 f"{album.album_stats.play_count} Starts  •  "
                 f"{album.album_stats.completed_count}x komplett  •  "
                 f"Hörzeit: {_format_listen_time_de(album.album_stats.total_listen_seconds)}  •  "
                 f"Zuletzt: {last_played}"
             )
-        )
+        self.selected_album_summary_label.configure(text=summary_text)
         self._clear_frame(self.album_tracks_frame)
         if not album.tracks:
             self._render_empty_placeholder(
                 self.album_tracks_frame,
-                "Keine Tracks für dieses Album vorhanden.",
+                "Keine Sender für diese Radio-Kachel vorhanden."
+                if album.is_radio
+                else "Keine Tracks für dieses Album vorhanden.",
             )
             return
 
@@ -568,4 +606,5 @@ class StatisticsDashboardView(ScrollablePanel):
                 row_idx,
                 track.filename,
                 track,
+                is_radio=album.is_radio,
             )

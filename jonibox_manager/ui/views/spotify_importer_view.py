@@ -14,10 +14,17 @@ from jonibox_manager.models import (
     SpotifyAlbumMetadata,
     SpotifyTrackPreview,
 )
+from jonibox_manager.radio_browser import (
+    CURATED_KIDS_PRESETS,
+    RadioStationPreset,
+    StreamCheckResult,
+    generate_radio_fallback_cover,
+)
 from jonibox_manager.spotify_importer import (
     DEFAULT_SMB_SHARE_ROOT,
     generate_fallback_cover_image,
     is_nfc_tools_serial,
+    normalize_cover_image,
     normalize_tag_id,
 )
 from jonibox_manager.ui.theme import (
@@ -50,6 +57,7 @@ _TRANSFER_MODE_REVERSE: dict[str, str] = {v: k for k, v in _TRANSFER_MODE_LABELS
 _SOURCE_MODE_LABELS: dict[str, str] = {
     "🎵 Spotify-Link": "spotify",
     "📁 Lokales Verzeichnis": "local",
+    "📻 Webradio": "radio",
 }
 _SOURCE_MODE_REVERSE: dict[str, str] = {v: k for k, v in _SOURCE_MODE_LABELS.items()}
 
@@ -98,6 +106,8 @@ class SpotifyImporterView(ScrollablePanel):
         on_delete_prepared_album: Optional[Callable[[str], None]] = None,
         on_refresh_library: Optional[Callable[[], None]] = None,
         on_delete_album: Optional[Callable[[str], None]] = None,
+        on_search_radio: Optional[Callable[[], None]] = None,
+        on_test_radio_stream: Optional[Callable[[], None]] = None,
         default_smb_path: str = DEFAULT_SMB_SHARE_ROOT,
         **kwargs: Any,
     ) -> None:
@@ -115,6 +125,8 @@ class SpotifyImporterView(ScrollablePanel):
         self._on_delete_prepared_album = on_delete_prepared_album
         self._on_refresh_library = on_refresh_library
         self._on_delete_album = on_delete_album
+        self._on_search_radio = on_search_radio
+        self._on_test_radio_stream = on_test_radio_stream
 
         self._current_metadata: Optional[SpotifyAlbumMetadata] = None
         self._cover_ctk_image: Optional[ctk.CTkImage] = None
@@ -123,8 +135,23 @@ class SpotifyImporterView(ScrollablePanel):
         self._prepared_rows: list[ctk.CTkFrame] = []
         self._prepared_action_buttons: list[ctk.CTkButton] = []
         self._library_rows: list[ctk.CTkFrame] = []
+        self._radio_preset_map: dict[str, RadioStationPreset] = {
+            preset.display_label: preset for preset in CURATED_KIDS_PRESETS
+        }
+        self._radio_search_map: dict[str, RadioStationPreset] = {}
+        self._radio_stations_list: list[dict[str, str]] = []
+        self._radio_station_rows: list[ctk.CTkFrame] = []
+        self._radio_cover_bytes: Optional[bytes] = None
+        self._radio_cover_url: Optional[str] = None
         self._source_mode: str = "spotify"
         self._importing: bool = False
+
+        self._font_11 = ctk.CTkFont(size=11)
+        self._font_11_bold = ctk.CTkFont(size=11, weight="bold")
+        self._font_12 = ctk.CTkFont(size=12)
+        self._font_12_bold = ctk.CTkFont(size=12, weight="bold")
+        self._font_13_bold = ctk.CTkFont(size=13, weight="bold")
+        self._font_14_bold = ctk.CTkFont(size=14, weight="bold")
 
         self.grid_columnconfigure(0, weight=1)
 
@@ -210,6 +237,188 @@ class SpotifyImporterView(ScrollablePanel):
         self.load_local_metadata_button.grid(row=0, column=2)
         self.local_source_row.grid_remove()
 
+        self.radio_source_frame = ctk.CTkFrame(
+            card,
+            fg_color=BG_CARD_INNER,
+            corner_radius=10,
+            border_width=1,
+            border_color=BORDER_SUBTLE,
+        )
+        self.radio_source_frame.grid(row=2, column=0, sticky="ew", padx=16, pady=(0, 12))
+        self.radio_source_frame.grid_columnconfigure(1, weight=1)
+
+        ctk.CTkLabel(
+            self.radio_source_frame,
+            text="Kinder-Presets:",
+            font=self._font_12,
+            text_color=TEXT_MUTED,
+        ).grid(row=0, column=0, sticky="w", padx=(12, 8), pady=(10, 6))
+
+        preset_labels = list(self._radio_preset_map.keys()) or ["Keine Presets"]
+        self.radio_preset_menu = ctk.CTkOptionMenu(
+            self.radio_source_frame,
+            values=preset_labels,
+            fg_color=ACCENT_SECONDARY,
+            button_color=ACCENT_PRIMARY,
+            button_hover_color=ACCENT_HOVER,
+        )
+        self.radio_preset_menu.set(preset_labels[0])
+        self.radio_preset_menu.grid(row=0, column=1, sticky="ew", padx=(0, 8), pady=(10, 6))
+
+        self.apply_radio_preset_button = ctk.CTkButton(
+            self.radio_source_frame,
+            text="✓ Preset übernehmen",
+            width=165,
+            height=32,
+            fg_color=ACCENT_PRIMARY,
+            hover_color=ACCENT_HOVER,
+            command=self.apply_selected_radio_preset,
+        )
+        self.apply_radio_preset_button.grid(row=0, column=2, padx=(0, 12), pady=(10, 6))
+
+        ctk.CTkLabel(
+            self.radio_source_frame,
+            text="Sendersuche:",
+            font=self._font_12,
+            text_color=TEXT_MUTED,
+        ).grid(row=1, column=0, sticky="w", padx=(12, 8), pady=(0, 6))
+
+        self.radio_search_entry = ctk.CTkEntry(
+            self.radio_source_frame,
+            placeholder_text="Online-Suche via radio-browser.info (z. B. Maus, Teddy, Kiraka) …",
+            height=34,
+        )
+        self.radio_search_entry.grid(row=1, column=1, sticky="ew", padx=(0, 8), pady=(0, 6))
+        self.radio_search_entry.bind("<Return>", lambda _e: self._handle_search_radio())
+
+        self.radio_search_button = ctk.CTkButton(
+            self.radio_source_frame,
+            text="🔍 Sender suchen",
+            width=165,
+            height=34,
+            fg_color=ACCENT_SECONDARY,
+            hover_color=ACCENT_SECONDARY_HOVER,
+            command=self._handle_search_radio,
+        )
+        self.radio_search_button.grid(row=1, column=2, padx=(0, 12), pady=(0, 6))
+
+        ctk.CTkLabel(
+            self.radio_source_frame,
+            text="Suchergebnisse:",
+            font=self._font_12,
+            text_color=TEXT_MUTED,
+        ).grid(row=2, column=0, sticky="w", padx=(12, 8), pady=(0, 6))
+
+        self.radio_results_menu = ctk.CTkOptionMenu(
+            self.radio_source_frame,
+            values=["Noch keine Suchergebnisse"],
+            fg_color=ACCENT_SECONDARY,
+            button_color=ACCENT_PRIMARY,
+            button_hover_color=ACCENT_HOVER,
+        )
+        self.radio_results_menu.set("Noch keine Suchergebnisse")
+        self.radio_results_menu.grid(row=2, column=1, sticky="ew", padx=(0, 8), pady=(0, 6))
+
+        self.apply_radio_result_button = ctk.CTkButton(
+            self.radio_source_frame,
+            text="✓ Sender übernehmen",
+            width=165,
+            height=32,
+            state="disabled",
+            fg_color=ACCENT_SECONDARY,
+            hover_color=ACCENT_SECONDARY_HOVER,
+            command=self.apply_selected_radio_result,
+        )
+        self.apply_radio_result_button.grid(row=2, column=2, padx=(0, 12), pady=(0, 6))
+
+        ctk.CTkLabel(
+            self.radio_source_frame,
+            text="Stream-URL:",
+            font=self._font_12,
+            text_color=TEXT_MUTED,
+        ).grid(row=3, column=0, sticky="w", padx=(12, 8), pady=(0, 6))
+
+        self.radio_url_entry = ctk.CTkEntry(
+            self.radio_source_frame,
+            placeholder_text="https://.../stream.mp3 (oder .m3u / .pls)",
+            height=34,
+        )
+        self.radio_url_entry.grid(row=3, column=1, sticky="ew", padx=(0, 8), pady=(0, 6))
+
+        radio_url_btns = ctk.CTkFrame(self.radio_source_frame, fg_color="transparent")
+        radio_url_btns.grid(row=3, column=2, padx=(0, 12), pady=(0, 6), sticky="e")
+
+        self.test_radio_button = ctk.CTkButton(
+            radio_url_btns,
+            text="▶ Testen",
+            width=84,
+            height=34,
+            fg_color=ACCENT_PRIMARY,
+            hover_color=ACCENT_HOVER,
+            command=self._handle_test_radio_stream,
+        )
+        self.test_radio_button.grid(row=0, column=0, padx=(0, 6))
+
+        self.browse_radio_cover_button = ctk.CTkButton(
+            radio_url_btns,
+            text="🖼 Cover",
+            width=75,
+            height=34,
+            fg_color=ACCENT_SECONDARY,
+            hover_color=ACCENT_SECONDARY_HOVER,
+            command=self.browse_radio_cover,
+        )
+        self.browse_radio_cover_button.grid(row=0, column=1)
+
+        self.radio_test_status_label = ctk.CTkLabel(
+            self.radio_source_frame,
+            text="Hinweis: Preset wählen, Sender suchen oder Stream-URL direkt eingeben.",
+            font=self._font_11,
+            text_color=TEXT_MUTED,
+            anchor="w",
+        )
+        self.radio_test_status_label.grid(row=4, column=0, columnspan=3, sticky="ew", padx=12, pady=(0, 6))
+
+        multi_bar = ctk.CTkFrame(self.radio_source_frame, fg_color="transparent")
+        multi_bar.grid(row=5, column=0, columnspan=3, sticky="ew", padx=12, pady=(2, 6))
+        multi_bar.grid_columnconfigure(0, weight=1)
+
+        self.radio_stations_hint_label = ctk.CTkLabel(
+            multi_bar,
+            text="Modus: Einzelsender-Kachel (Vor/Zurück auf Box ausgeblendet)",
+            font=self._font_11_bold,
+            text_color=TEXT_MUTED,
+            anchor="w",
+        )
+        self.radio_stations_hint_label.grid(row=0, column=0, sticky="w")
+
+        self.add_radio_station_button = ctk.CTkButton(
+            multi_bar,
+            text="+ Weiteren Sender hinzufügen",
+            width=195,
+            height=28,
+            fg_color=ACCENT_SECONDARY,
+            hover_color=ACCENT_SECONDARY_HOVER,
+            command=self.add_current_station_to_list,
+        )
+        self.add_radio_station_button.grid(row=0, column=1, padx=(8, 6), sticky="e")
+
+        self.clear_radio_stations_button = ctk.CTkButton(
+            multi_bar,
+            text="Leeren",
+            width=70,
+            height=28,
+            fg_color=ACCENT_SECONDARY,
+            hover_color=ACCENT_SECONDARY_HOVER,
+            command=self.clear_radio_stations,
+        )
+        self.clear_radio_stations_button.grid(row=0, column=2, sticky="e")
+
+        self.radio_stations_list_frame = ctk.CTkFrame(self.radio_source_frame, fg_color="transparent")
+        self.radio_stations_list_frame.grid(row=6, column=0, columnspan=3, sticky="ew", padx=12, pady=(0, 10))
+        self.radio_stations_list_frame.grid_columnconfigure(0, weight=1)
+        self.radio_source_frame.grid_remove()
+
         preview_box = ctk.CTkFrame(
             card,
             fg_color=BG_CARD_INNER,
@@ -233,12 +442,13 @@ class SpotifyImporterView(ScrollablePanel):
         fields_box.grid(row=0, column=1, sticky="nsew", padx=(0, 14), pady=(14, 6))
         fields_box.grid_columnconfigure(1, weight=1)
 
-        ctk.CTkLabel(
+        self.fields_title_label = ctk.CTkLabel(
             fields_box,
             text="Album-Titel:",
-            font=ctk.CTkFont(size=12),
+            font=self._font_12,
             text_color=TEXT_MUTED,
-        ).grid(row=0, column=0, sticky="w", padx=(0, 10), pady=(0, 8))
+        )
+        self.fields_title_label.grid(row=0, column=0, sticky="w", padx=(0, 10), pady=(0, 8))
 
         self.title_entry = ctk.CTkEntry(
             fields_box,
@@ -246,12 +456,13 @@ class SpotifyImporterView(ScrollablePanel):
         )
         self.title_entry.grid(row=0, column=1, sticky="ew", pady=(0, 8))
 
-        ctk.CTkLabel(
+        self.fields_artist_label = ctk.CTkLabel(
             fields_box,
             text="Interpret:",
-            font=ctk.CTkFont(size=12),
+            font=self._font_12,
             text_color=TEXT_MUTED,
-        ).grid(row=1, column=0, sticky="w", padx=(0, 10), pady=(0, 8))
+        )
+        self.fields_artist_label.grid(row=1, column=0, sticky="w", padx=(0, 10), pady=(0, 8))
 
         self.artist_entry = ctk.CTkEntry(
             fields_box,
@@ -265,7 +476,7 @@ class SpotifyImporterView(ScrollablePanel):
             text="📖 Als Hörbuch markieren (Hörfortschritt speichern)",
             variable=self.audiobook_var,
             progress_color=ACCENT_PRIMARY,
-            font=ctk.CTkFont(size=12),
+            font=self._font_12,
             text_color=TEXT_PRIMARY,
         )
         self.audiobook_switch.grid(row=2, column=0, columnspan=2, sticky="w", pady=(2, 6))
@@ -273,26 +484,26 @@ class SpotifyImporterView(ScrollablePanel):
         self.track_summary_label = ctk.CTkLabel(
             fields_box,
             text="Noch keine Metadaten geladen.",
-            font=ctk.CTkFont(size=12, weight="bold"),
+            font=self._font_12_bold,
             text_color=TEXT_MUTED,
             anchor="w",
         )
         self.track_summary_label.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(2, 4))
 
-        track_section = ctk.CTkFrame(preview_box, fg_color="transparent")
-        track_section.grid(
+        self.track_section = ctk.CTkFrame(preview_box, fg_color="transparent")
+        self.track_section.grid(
             row=1, column=0, columnspan=2, sticky="nsew", padx=14, pady=(4, 14)
         )
-        track_section.grid_columnconfigure(0, weight=1)
+        self.track_section.grid_columnconfigure(0, weight=1)
 
-        track_toolbar = ctk.CTkFrame(track_section, fg_color="transparent")
+        track_toolbar = ctk.CTkFrame(self.track_section, fg_color="transparent")
         track_toolbar.grid(row=0, column=0, sticky="ew", pady=(0, 6))
         track_toolbar.grid_columnconfigure(0, weight=1)
 
         self.track_selection_label = ctk.CTkLabel(
             track_toolbar,
             text="Noch keine Titel geladen.",
-            font=ctk.CTkFont(size=12, weight="bold"),
+            font=self._font_12_bold,
             text_color=TEXT_MUTED,
             anchor="w",
         )
@@ -321,7 +532,7 @@ class SpotifyImporterView(ScrollablePanel):
         self.deselect_all_tracks_button.grid(row=0, column=2, sticky="e")
 
         self.track_list_frame = ScrollablePanel(
-            track_section,
+            self.track_section,
             height=230,
             fg_color="#181D27",
             corner_radius=8,
@@ -343,7 +554,7 @@ class SpotifyImporterView(ScrollablePanel):
         ctk.CTkLabel(
             row,
             text="Kachel-UID:",
-            font=ctk.CTkFont(size=12),
+            font=self._font_12,
             text_color=TEXT_MUTED,
         ).grid(row=0, column=0, padx=(0, 10), sticky="w")
 
@@ -370,7 +581,7 @@ class SpotifyImporterView(ScrollablePanel):
         self.last_unknown_tag_hint_label = ctk.CTkLabel(
             card,
             text=_DEFAULT_TAG_HINT,
-            font=ctk.CTkFont(size=12),
+            font=self._font_12,
             text_color=TEXT_MUTED,
             anchor="w",
         )
@@ -388,7 +599,7 @@ class SpotifyImporterView(ScrollablePanel):
         ctk.CTkLabel(
             options_box,
             text="Übertragungsweg:",
-            font=ctk.CTkFont(size=12),
+            font=self._font_12,
             text_color=TEXT_MUTED,
         ).grid(row=0, column=0, padx=(12, 8), pady=10, sticky="w")
 
@@ -405,7 +616,7 @@ class SpotifyImporterView(ScrollablePanel):
         ctk.CTkLabel(
             options_box,
             text="SMB-Freigabe:",
-            font=ctk.CTkFont(size=12),
+            font=self._font_12,
             text_color=TEXT_MUTED,
         ).grid(row=0, column=2, padx=(0, 8), pady=10, sticky="w")
 
@@ -425,7 +636,7 @@ class SpotifyImporterView(ScrollablePanel):
             action_row,
             text="🚀 Album herunterladen & auf JoniBox übertragen",
             height=40,
-            font=ctk.CTkFont(size=14, weight="bold"),
+            font=self._font_14_bold,
             fg_color=ACCENT_PRIMARY,
             hover_color=ACCENT_HOVER,
             command=self._handle_deploy_album,
@@ -436,7 +647,7 @@ class SpotifyImporterView(ScrollablePanel):
             action_row,
             text="💾 Lokal vorbereiten (ohne Box)",
             height=40,
-            font=ctk.CTkFont(size=14, weight="bold"),
+            font=self._font_14_bold,
             fg_color=ACCENT_SECONDARY,
             hover_color=ACCENT_SECONDARY_HOVER,
             command=self._handle_prepare_album,
@@ -471,7 +682,7 @@ class SpotifyImporterView(ScrollablePanel):
             progress_row,
             text="0%",
             width=44,
-            font=ctk.CTkFont(size=12, weight="bold"),
+            font=self._font_12_bold,
             text_color=TEXT_PRIMARY,
             anchor="e",
         )
@@ -480,7 +691,7 @@ class SpotifyImporterView(ScrollablePanel):
         self.progress_status_label = ctk.CTkLabel(
             card,
             text="Bereit für den Import.",
-            font=ctk.CTkFont(size=12),
+            font=self._font_12,
             text_color=TEXT_MUTED,
             anchor="w",
         )
@@ -499,7 +710,7 @@ class SpotifyImporterView(ScrollablePanel):
         self.prepared_count_label = ctk.CTkLabel(
             header_bar,
             text="0 vorbereitete Alben lokal verfügbar",
-            font=ctk.CTkFont(size=12),
+            font=self._font_12,
             text_color=TEXT_MUTED,
             anchor="w",
         )
@@ -532,7 +743,7 @@ class SpotifyImporterView(ScrollablePanel):
         self.library_count_label = ctk.CTkLabel(
             header_bar,
             text="0 Alben auf der JoniBox",
-            font=ctk.CTkFont(size=12),
+            font=self._font_12,
             text_color=TEXT_MUTED,
             anchor="w",
         )
@@ -582,6 +793,14 @@ class SpotifyImporterView(ScrollablePanel):
         if self._on_refresh_library is not None:
             self._on_refresh_library()
 
+    def _handle_search_radio(self) -> None:
+        if self._on_search_radio is not None:
+            self._on_search_radio()
+
+    def _handle_test_radio_stream(self) -> None:
+        if self._on_test_radio_stream is not None:
+            self._on_test_radio_stream()
+
     def _render_track_rows(self, tracks: list[SpotifyTrackPreview]) -> None:
         """Render interactive larger track rows with checkboxes and live status badges."""
         self._clear_rows(self._track_row_frames)
@@ -599,7 +818,7 @@ class SpotifyImporterView(ScrollablePanel):
             ctk.CTkLabel(
                 empty_row,
                 text="Hier erscheint die Titelliste nach dem Laden der Metadaten.",
-                font=ctk.CTkFont(size=12),
+                font=self._font_12,
                 text_color=TEXT_MUTED,
                 anchor="w",
             ).grid(row=0, column=0, padx=12, pady=12, sticky="w")
@@ -636,7 +855,7 @@ class SpotifyImporterView(ScrollablePanel):
                 width=64,
                 checkbox_width=20,
                 checkbox_height=20,
-                font=ctk.CTkFont(size=13, weight="bold"),
+                font=self._font_13_bold,
                 fg_color=ACCENT_PRIMARY,
                 hover_color=ACCENT_HOVER,
                 text_color=TEXT_PRIMARY,
@@ -652,7 +871,7 @@ class SpotifyImporterView(ScrollablePanel):
             title_label = ctk.CTkLabel(
                 info_box,
                 text=track.title or f"Titel {track_num}",
-                font=ctk.CTkFont(size=13, weight="bold"),
+                font=self._font_13_bold,
                 text_color=TEXT_PRIMARY,
                 anchor="w",
             )
@@ -666,7 +885,7 @@ class SpotifyImporterView(ScrollablePanel):
             meta_label = ctk.CTkLabel(
                 info_box,
                 text=" • ".join(meta_parts) if meta_parts else "",
-                font=ctk.CTkFont(size=11),
+                font=self._font_11,
                 text_color=TEXT_MUTED,
                 anchor="w",
             )
@@ -675,7 +894,7 @@ class SpotifyImporterView(ScrollablePanel):
             status_label = ctk.CTkLabel(
                 row_frame,
                 text="Bereit",
-                font=ctk.CTkFont(size=12, weight="bold"),
+                font=self._font_12_bold,
                 text_color=TEXT_MUTED,
                 anchor="e",
                 justify="right",
@@ -832,28 +1051,323 @@ class SpotifyImporterView(ScrollablePanel):
             self.url_entry.insert(0, str(url).strip())
 
     def get_source_mode(self) -> str:
-        """Return the active import source mode ('spotify' or 'local')."""
+        """Return the active import source mode ('spotify', 'local', or 'radio')."""
         return self._source_mode
 
     def _on_source_mode_selected(self, selected_label: str) -> None:
         self.set_source_mode(_SOURCE_MODE_LABELS.get(selected_label, "spotify"))
 
     def set_source_mode(self, mode: str) -> None:
-        """Switch the source input card between 'spotify' and 'local' directory mode."""
-        target = "local" if str(mode).strip().lower() == "local" else "spotify"
+        """Switch the source input card between 'spotify', 'local', and 'radio' mode."""
+        raw_mode = str(mode or "spotify").strip().lower()
+        target = raw_mode if raw_mode in ("spotify", "local", "radio") else "spotify"
         self._source_mode = target
         self.source_mode_switch.set(_SOURCE_MODE_REVERSE[target])
+
+        self.spotify_source_row.grid_remove()
+        self.local_source_row.grid_remove()
+        self.radio_source_frame.grid_remove()
+
         if target == "local":
-            self.spotify_source_row.grid_remove()
             self.local_source_row.grid()
+            self.fields_title_label.configure(text="Album-Titel:")
+            self.fields_artist_label.configure(text="Interpret:")
+            self.audiobook_switch.grid()
+            self.track_section.grid()
             self.deploy_button.configure(text="📦 Lokales Album auf JoniBox übertragen")
             self.prepare_local_button.configure(text="💾 Lokal vorbereiten (ohne Box)")
+        elif target == "radio":
+            self.radio_source_frame.grid()
+            self.fields_title_label.configure(text="Sender-Name:")
+            self.fields_artist_label.configure(text="Untertitel:")
+            self.audiobook_switch.grid_remove()
+            self.track_section.grid_remove()
+            self.deploy_button.configure(text="📻 Radio-Kachel auf JoniBox übertragen")
+            self.prepare_local_button.configure(text="💾 Radio-Kachel lokal vorbereiten")
+            self._update_radio_summary_and_cover()
         else:
-            self.local_source_row.grid_remove()
             self.spotify_source_row.grid()
+            self.fields_title_label.configure(text="Album-Titel:")
+            self.fields_artist_label.configure(text="Interpret:")
+            self.audiobook_switch.grid()
+            self.track_section.grid()
             self.deploy_button.configure(text="🚀 Album herunterladen & auf JoniBox übertragen")
             self.prepare_local_button.configure(text="💾 Lokal vorbereiten (ohne Box)")
         self._refresh_scroll_region()
+
+    def _update_radio_summary_and_cover(self) -> None:
+        stations = self.get_radio_stations()
+        if len(stations) > 1:
+            self.track_summary_label.configure(
+                text=f"Webradio • Multi-Sender-Kachel ({len(stations)} Sender zum Zappen)",
+                text_color=STATUS_INFO,
+            )
+        elif len(stations) == 1:
+            self.track_summary_label.configure(
+                text="Webradio • Einzelsender-Kachel (Live-Stream)",
+                text_color=STATUS_INFO,
+            )
+        else:
+            self.track_summary_label.configure(
+                text="Webradio • Stream-URL oder Preset auswählen",
+                text_color=TEXT_MUTED,
+            )
+        cover_bytes = self._radio_cover_bytes or generate_radio_fallback_cover(
+            self.title_entry.get().strip() or "Webradio",
+            self.artist_entry.get().strip(),
+        )
+        self._render_cover_bytes(cover_bytes)
+
+    def get_radio_search_query(self) -> str:
+        """Return the station search text entered by the user."""
+        return self.radio_search_entry.get().strip()
+
+    def get_radio_stream_url(self) -> str:
+        """Return the stream URL entered in the radio source panel."""
+        return self.radio_url_entry.get().strip()
+
+    def set_radio_stream_url(self, stream_url: str) -> None:
+        """Populate the stream URL input box."""
+        self.radio_url_entry.delete(0, "end")
+        if stream_url:
+            self.radio_url_entry.insert(0, str(stream_url).strip())
+        if self._source_mode == "radio":
+            self._update_radio_summary_and_cover()
+
+    def get_radio_cover_bytes(self) -> Optional[bytes]:
+        """Return manually selected cover image bytes for a radio tile, if any."""
+        return self._radio_cover_bytes
+
+    def set_radio_cover_bytes(self, image_bytes: Optional[bytes]) -> None:
+        """Store normalized cover image bytes for the radio tile and update preview."""
+        self._radio_cover_bytes = image_bytes
+        if image_bytes:
+            self._render_cover_bytes(image_bytes)
+        elif self._source_mode == "radio":
+            self._update_radio_summary_and_cover()
+
+    def get_radio_cover_url(self) -> Optional[str]:
+        """Return the remote favicon/logo URL from a selected radio preset/search result."""
+        return self._radio_cover_url
+
+    def set_radio_cover_url(self, cover_url: Optional[str]) -> None:
+        """Store a remote logo URL to fetch during radio packaging."""
+        clean = str(cover_url or "").strip()
+        self._radio_cover_url = clean if clean else None
+
+    def apply_radio_preset(self, preset: RadioStationPreset) -> None:
+        """Populate the radio form fields from a RadioStationPreset."""
+        self.set_source_mode("radio")
+        self.title_entry.delete(0, "end")
+        self.title_entry.insert(0, preset.name)
+        self.artist_entry.delete(0, "end")
+        if preset.subtitle:
+            self.artist_entry.insert(0, preset.subtitle)
+        self.set_radio_stream_url(preset.stream_url)
+        self.set_radio_cover_url(preset.logo_url)
+        self.set_radio_test_status(
+            f"✓ Sender „{preset.name}“ übernommen.",
+            tone="info",
+        )
+        self._update_radio_summary_and_cover()
+
+    def apply_selected_radio_preset(self) -> None:
+        """Apply the currently selected preset from CURATED_KIDS_PRESETS."""
+        selected = self.radio_preset_menu.get()
+        preset = self._radio_preset_map.get(selected)
+        if preset is not None:
+            self.apply_radio_preset(preset)
+
+    def display_radio_search_results(self, presets: list[RadioStationPreset]) -> None:
+        """Populate the search results menu with radio-browser.info matches."""
+        self._radio_search_map.clear()
+        if not presets:
+            self.radio_results_menu.configure(values=["Keine Treffer gefunden"])
+            self.radio_results_menu.set("Keine Treffer gefunden")
+            self.apply_radio_result_button.configure(state="disabled")
+            return
+
+        labels: list[str] = []
+        for idx, preset in enumerate(presets, start=1):
+            label = preset.display_label
+            if label in self._radio_search_map:
+                label = f"{label} #{idx}"
+            self._radio_search_map[label] = preset
+            labels.append(label)
+
+        self.radio_results_menu.configure(values=labels)
+        self.radio_results_menu.set(labels[0])
+        self.apply_radio_result_button.configure(state="normal")
+        self._refresh_scroll_region()
+
+    def apply_selected_radio_result(self) -> None:
+        """Apply the currently chosen station from the online search dropdown."""
+        selected = self.radio_results_menu.get()
+        preset = self._radio_search_map.get(selected)
+        if preset is not None:
+            self.apply_radio_preset(preset)
+
+    def browse_radio_cover(self) -> Optional[str]:
+        """Open a file picker for a custom station logo image."""
+        selected = filedialog.askopenfilename(
+            parent=self,
+            title="Sender-Logo / Cover-Bild auswählen",
+            filetypes=[("Bilder", "*.jpg *.jpeg *.png *.webp *.bmp")],
+        )
+        if not selected:
+            return None
+        try:
+            with open(selected, "rb") as handle:
+                raw_bytes = handle.read()
+            normalized = normalize_cover_image(raw_bytes)
+            self.set_radio_cover_url(None)
+            self.set_radio_cover_bytes(normalized)
+            self.set_radio_test_status("✓ Eigenes Sender-Logo geladen.", tone="success")
+        except Exception as exc:
+            self.set_radio_test_status(f"✖ Cover konnte nicht geladen werden: {exc}", tone="danger")
+        return selected
+
+    def add_current_station_to_list(self) -> None:
+        """Add the currently entered station to the optional multi-station tile list."""
+        url = self.get_radio_stream_url()
+        if not url:
+            self.set_radio_test_status(
+                "Bitte zuerst eine Stream-URL eingeben oder ein Preset wählen.",
+                tone="warning",
+            )
+            return
+        name = self.title_entry.get().strip() or f"Sender {len(self._radio_stations_list) + 1}"
+        subtitle = self.artist_entry.get().strip()
+        self._radio_stations_list.append(
+            {
+                "name": name,
+                "stream_url": url,
+                "subtitle": subtitle,
+            }
+        )
+        self._render_radio_stations_list()
+        if self._source_mode == "radio":
+            self._update_radio_summary_and_cover()
+
+    def remove_radio_station_at(self, index: int) -> None:
+        """Remove one station from the multi-station list by index."""
+        if 0 <= index < len(self._radio_stations_list):
+            self._radio_stations_list.pop(index)
+            self._render_radio_stations_list()
+            if self._source_mode == "radio":
+                self._update_radio_summary_and_cover()
+
+    def clear_radio_stations(self) -> None:
+        """Clear the optional multi-station list back to single-station mode."""
+        self._radio_stations_list.clear()
+        self._render_radio_stations_list()
+        if self._source_mode == "radio":
+            self._update_radio_summary_and_cover()
+
+    def set_radio_stations(self, stations: list[dict[str, Any]]) -> None:
+        """Set the station list programmatically (used when loading staged radio tiles)."""
+        self._radio_stations_list = []
+        for entry in stations or []:
+            if isinstance(entry, dict) and str(entry.get("stream_url") or "").strip():
+                self._radio_stations_list.append(
+                    {
+                        "name": str(entry.get("name") or "Webradio").strip(),
+                        "stream_url": str(entry.get("stream_url") or "").strip(),
+                        "subtitle": str(entry.get("subtitle") or "").strip(),
+                    }
+                )
+        self._render_radio_stations_list()
+        if self._source_mode == "radio":
+            self._update_radio_summary_and_cover()
+
+    def get_radio_stations(self) -> list[dict[str, str]]:
+        """Return configured stations (explicit multi-station list or single primary station)."""
+        if self._radio_stations_list:
+            return [dict(item) for item in self._radio_stations_list]
+        url = self.get_radio_stream_url()
+        if not url:
+            return []
+        return [
+            {
+                "name": self.title_entry.get().strip() or "Webradio",
+                "stream_url": url,
+                "subtitle": self.artist_entry.get().strip(),
+            }
+        ]
+
+    def _render_radio_stations_list(self) -> None:
+        self._clear_rows(self._radio_station_rows)
+        count = len(self._radio_stations_list)
+        if count > 1:
+            self.radio_stations_hint_label.configure(
+                text=f"Modus: Multi-Sender-Kachel ({count} Sender – Zappen mit Vor/Zurück)",
+                text_color=STATUS_INFO,
+            )
+        else:
+            self.radio_stations_hint_label.configure(
+                text="Modus: Einzelsender-Kachel (Vor/Zurück auf Box ausgeblendet)",
+                text_color=TEXT_MUTED,
+            )
+
+        for idx, station in enumerate(self._radio_stations_list):
+            row = ctk.CTkFrame(
+                self.radio_stations_list_frame,
+                fg_color=BG_CARD,
+                corner_radius=6,
+                border_width=1,
+                border_color=BORDER_SUBTLE,
+            )
+            row.grid(row=idx, column=0, sticky="ew", pady=(0, 4))
+            row.grid_columnconfigure(0, weight=1)
+
+            label_text = f"{idx + 1}. {station['name']}  •  {station['stream_url']}"
+            ctk.CTkLabel(
+                row,
+                text=label_text,
+                font=self._font_11,
+                text_color=TEXT_PRIMARY,
+                anchor="w",
+            ).grid(row=0, column=0, sticky="w", padx=10, pady=5)
+
+            ctk.CTkButton(
+                row,
+                text="✖",
+                width=28,
+                height=24,
+                fg_color=STATUS_DANGER,
+                hover_color=STATUS_DANGER_HOVER,
+                command=lambda i=idx: self.remove_radio_station_at(i),
+            ).grid(row=0, column=1, padx=(6, 8), pady=4, sticky="e")
+            self._radio_station_rows.append(row)
+        self._refresh_scroll_region()
+
+    def set_radio_test_status(self, message: str, tone: str = "muted") -> None:
+        """Display stream test or station search status below the stream URL input."""
+        color_map = {
+            "success": STATUS_SUCCESS,
+            "warning": STATUS_WARNING,
+            "danger": STATUS_DANGER,
+            "info": STATUS_INFO,
+            "muted": TEXT_MUTED,
+        }
+        self.radio_test_status_label.configure(
+            text=message,
+            text_color=color_map.get(tone, TEXT_MUTED),
+        )
+
+    def set_radio_searching(self, searching: bool) -> None:
+        """Toggle search button state while querying radio-browser.info."""
+        self.radio_search_button.configure(
+            state="disabled" if searching else "normal",
+            text="⏳ Suche …" if searching else "🔍 Sender suchen",
+        )
+
+    def set_radio_testing(self, testing: bool) -> None:
+        """Toggle test button state while verifying a stream URL."""
+        self.test_radio_button.configure(
+            state="disabled" if testing else "normal",
+            text="⏳ …" if testing else "▶ Testen",
+        )
 
     def get_local_directory(self) -> str:
         """Return the selected local album or audiobook directory path."""
@@ -1032,6 +1546,14 @@ class SpotifyImporterView(ScrollablePanel):
         self.adopt_tag_button.configure(state=normal_or_disabled)
         self.url_entry.configure(state=normal_or_disabled)
         self.local_dir_entry.configure(state=normal_or_disabled)
+        self.radio_url_entry.configure(state=normal_or_disabled)
+        self.radio_search_entry.configure(state=normal_or_disabled)
+        self.radio_search_button.configure(state=normal_or_disabled)
+        self.test_radio_button.configure(state=normal_or_disabled)
+        self.apply_radio_preset_button.configure(state=normal_or_disabled)
+        self.browse_radio_cover_button.configure(state=normal_or_disabled)
+        self.add_radio_station_button.configure(state=normal_or_disabled)
+        self.clear_radio_stations_button.configure(state=normal_or_disabled)
         self.tag_id_entry.configure(state=normal_or_disabled)
         self.audiobook_switch.configure(state=normal_or_disabled)
         self.refresh_prepared_button.configure(state=normal_or_disabled)
@@ -1138,7 +1660,7 @@ class SpotifyImporterView(ScrollablePanel):
                     "Noch keine lokal vorbereiteten Alben vorhanden. "
                     "Nutze „💾 Lokal vorbereiten (ohne Box)“, um Alben vorab herunterzuladen."
                 ),
-                font=ctk.CTkFont(size=12),
+                font=self._font_12,
                 text_color=TEXT_MUTED,
             ).grid(row=0, column=0, padx=12, pady=10, sticky="w")
             self._prepared_rows.append(empty_row)
@@ -1158,15 +1680,24 @@ class SpotifyImporterView(ScrollablePanel):
                 if entry.has_tag
                 else "Kachel: noch nicht zugewiesen"
             )
-            audiobook_suffix = "  •  📖 Hörbuch" if entry.audiobook else ""
+            if entry.is_radio:
+                station_label = (
+                    f"{entry.station_count} Sender"
+                    if entry.station_count > 1
+                    else "LIVE"
+                )
+                badge_part = f"📻 Radio ({station_label})"
+            else:
+                audiobook_suffix = "  •  📖 Hörbuch" if entry.audiobook else ""
+                badge_part = f"{entry.track_count} Titel{audiobook_suffix}"
             info_text = (
                 f"{entry.titel or entry.folder_name}  •  {entry.interpret}\n"
-                f"{tag_text}  •  {entry.track_count} Titel{audiobook_suffix}"
+                f"{tag_text}  •  {badge_part}"
             )
             ctk.CTkLabel(
                 row,
                 text=info_text,
-                font=ctk.CTkFont(size=12),
+                font=self._font_12,
                 text_color=TEXT_PRIMARY,
                 justify="left",
                 anchor="w",
@@ -1239,7 +1770,7 @@ class SpotifyImporterView(ScrollablePanel):
             ctk.CTkLabel(
                 empty_row,
                 text="Noch keine Alben geladen oder keine Verbindung zur JoniBox.",
-                font=ctk.CTkFont(size=12),
+                font=self._font_12,
                 text_color=TEXT_MUTED,
             ).grid(row=0, column=0, padx=12, pady=10, sticky="w")
             self._library_rows.append(empty_row)
@@ -1251,18 +1782,28 @@ class SpotifyImporterView(ScrollablePanel):
             interpret = str(album.get("interpret") or "Unbekannter Künstler")
             tag_id = str(album.get("tag_id") or "–")
             track_count = int(album.get("track_count") or 0)
+            media_type = str(album.get("media_type") or album.get("type") or "album").strip().lower()
+            station_count = int(album.get("station_count") or 0)
             album_id = str(album.get("id") or album.get("tag_id") or album.get("folder") or "")
 
             row = ctk.CTkFrame(self.library_list_frame, fg_color=BG_CARD_INNER, corner_radius=8)
             row.grid(row=idx, column=0, sticky="ew", pady=(0, 6))
             row.grid_columnconfigure(0, weight=1)
 
-            audiobook_suffix = "  •  📖 Hörbuch" if album.get("audiobook") else ""
-            info_text = f"{titel}  •  {interpret}\nKachel: {tag_id}  •  {track_count} Titel{audiobook_suffix}"
+            if media_type == "radio":
+                radio_detail = f"{station_count} Sender" if station_count > 1 else "LIVE"
+                info_text = f"📻 {titel}  •  {interpret}\nKachel: {tag_id}  •  📻 Radio ({radio_detail})"
+            else:
+                type_icon = "📖" if album.get("audiobook") else "🎵"
+                audiobook_suffix = "  •  📖 Hörbuch" if album.get("audiobook") else ""
+                info_text = (
+                    f"{type_icon} {titel}  •  {interpret}\n"
+                    f"Kachel: {tag_id}  •  {track_count} Titel{audiobook_suffix}"
+                )
             ctk.CTkLabel(
                 row,
                 text=info_text,
-                font=ctk.CTkFont(size=12),
+                font=self._font_12,
                 text_color=TEXT_PRIMARY,
                 justify="left",
                 anchor="w",

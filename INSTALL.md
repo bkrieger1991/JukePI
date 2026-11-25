@@ -369,13 +369,12 @@ Or specify target host, port, and optional API token explicitly:
 python jonibox_manager/main.py --host 192.168.178.50 --port 8080 --token "<api-token>"
 ```
 
-#### "All-in-One" Spotify Importer Workflow (Milestone 5)
+#### "All-in-One" Album, Local Folder & Web Radio Importer Workflow (Milestones 5 & 7)
 
-Switch to the **„🎵 Spotify-Album-Importer“** tab in `JoniBox Manager` (or click **„🎵 Spotify-Album importieren“** on the dashboard):
+Switch to the **„🎵 Alben-Upload“** tab in `JoniBox Manager` (or click **„🎵 Spotify-Album importieren“** on the dashboard):
 
-1. **Spotify-Quelle & Vorschau:** Paste a Spotify album or playlist URL (`https://open.spotify.com/album/...` or `playlist/...`) and click **„🔍 Metadaten laden“** to inspect the cover artwork, title, artist, and track list.
-2. **NFC-Kachel zuweisen:** Place a new unassigned resin tile on the JoniBox and click **„⚡ Letzte gescannte Kachel von Box übernehmen“** (`GET /api/status/last-unknown-tag`) or type the UID manually.
-3. **Download & Bereitstellung:** Choose the transfer mode (**Automatisch**, **REST-API Upload (HTTP ZIP)** via `POST /api/library/upload`, or **Direkter SMB-Transfer** to `\\jonibox\Musik`) and click **„🚀 Album herunterladen & auf JoniBox übertragen“**. The app downloads MP3 tracks via `spotdl` with a live progress bar, normalizes `cover.jpg` (>= 500x500 px) and `album.json`, deploys the folder, and triggers `POST /api/library/rescan`.
+1. **Spotify / Lokale Ordner:** Choose **„🎵 Spotify-Link“** (URL + `spotdl`) or **„📁 Lokales Verzeichnis“** (existing `.mp3`/`.ogg`/`.flac`/`.wav`/`.m4a` folder), inspect cover/metadata/tracks, optionally enable **„📖 Als Hörbuch markieren“**, assign or adopt the NFC tag, and deploy or stage locally.
+2. **Webradio-Kacheln (Milestone 7):** Switch the source selector to **„📻 Webradio“**. Select a curated German kids' preset, search stations via `radio-browser.info`, or enter a direct `http://`/`https://` stream URL (`.mp3`, `.aac`, `.m3u`, `.pls`, `.m3u8`), test reachability via **„▶ Testen“**, optionally add additional stations for Prev/Next zapping, and deploy or stage locally. No additional Raspberry Pi OS or Windows pip dependencies are required beyond `mpv`, `requests`, and `Pillow`.
 
 #### Building the Self-Contained All-in-One Windows Executable (`build_windows.ps1`)
 

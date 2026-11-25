@@ -82,3 +82,34 @@ class ProgressBar:
         t_dur = font_small.render(format_time(duration), True, (130, 145, 165))
         screen.blit(t_cur, (400, 232))
         screen.blit(t_dur, (715, 232))
+
+    def draw_live(
+        self,
+        screen: pygame.Surface,
+        font_small: pygame.font.Font,
+        elapsed_seconds: float,
+        tag_present: bool,
+        radio_state: Optional[str] = None,
+    ) -> None:
+        """Render a non-scrubbable live web radio indicator bar and elapsed listen time."""
+        pygame.draw.rect(screen, (35, 45, 60), self.bar_rect, border_radius=8)
+
+        if not tag_present or radio_state == "paused":
+            bar_color = (100, 120, 140)
+            label_text = "PAUSIERT"
+            label_color = (180, 190, 205)
+        elif radio_state in ("connecting", "buffering"):
+            bar_color = (245, 165, 40)
+            label_text = "VERBINDE …"
+            label_color = (255, 195, 90)
+        else:
+            bar_color = (230, 65, 80)
+            label_text = "● LIVE"
+            label_color = (255, 110, 120)
+
+        pygame.draw.rect(screen, bar_color, self.bar_rect, border_radius=8)
+
+        t_live = font_small.render(label_text, True, label_color)
+        t_elapsed = font_small.render(format_time(elapsed_seconds), True, (200, 210, 225))
+        screen.blit(t_live, (400, 232))
+        screen.blit(t_elapsed, (715, 232))
