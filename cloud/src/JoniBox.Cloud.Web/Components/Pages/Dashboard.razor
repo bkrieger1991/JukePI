@@ -5,6 +5,10 @@
 @inject AppDbContext Db
 @inject IHouseholdContext HouseholdContext
 @inject IQuotaService Quota
+@inject IPairingService PairingService
+@inject IDeviceEventBus EventBus
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
 
 <PageTitle>Übersicht – JoniBox Cloud</PageTitle>
 
@@ -33,7 +37,7 @@
                 <CardHeaderContent>
                     <MudText Typo="Typo.h6">Gekoppelte Boxen</MudText>
                     <MudText Typo="Typo.caption" Color="Color.Secondary">
-                        @_deviceCount Box(en) in diesem Haushalt
+                        @_devices.Count Box(en) in diesem Haushalt
                     </MudText>
                 </CardHeaderContent>
             </MudCardHeader>
@@ -55,11 +59,26 @@
                                              Size="Size.Small"
                                              Color="@(device.IsOnline ? Color.Success : Color.Default)"
                                              Style="font-size: 10px;" />
-                                    <MudText Typo="Typo.body1">@device.Name</MudText>
+                                    <div>
+                                        <MudText Typo="Typo.body1">@device.Name</MudText>
+                                        @if (!string.IsNullOrWhiteSpace(device.SoftwareVersion))
+                                        {
+                                            <MudText Typo="Typo.caption" Color="Color.Secondary">v@device.SoftwareVersion</MudText>
+                                        }
+                                    </div>
                                 </div>
-                                <MudChip T="string" Size="Size.Small" Color="@(device.IsOnline ? Color.Success : Color.Default)" Variant="Variant.Outlined">
-                                    @(device.IsOnline ? "Online" : "Offline")
-                                </MudChip>
+                                <div class="d-flex align-center gap-1">
+                                    <MudChip T="string" Size="Size.Small" Color="@(device.IsOnline ? Color.Success : Color.Default)" Variant="Variant.Outlined">
+                                        @(device.IsOnline ? "Online" : "Offline")
+                                    </MudChip>
+                                    <MudTooltip Text="Box entkoppeln">
+                                        <MudIconButton Icon="@Icons.Material.Rounded.LinkOff"
+                                                       Size="Size.Small"
+                                                       Color="Color.Error"
+                                                       aria-label="Box entkoppeln"
+                                                       OnClick="@(() => ConfirmUnpairAsync(device))" />
+                                    </MudTooltip>
+                                </div>
                             </div>
                         }
                     </MudStack>
@@ -75,7 +94,7 @@
                     <MudIcon Icon="@Icons.Material.Rounded.CloudDone" Color="Color.Info" />
                 </CardHeaderAvatar>
                 <CardHeaderContent>
-                    <MudText Typo="Typo.h6">Cloud-Mediathek & Speicher</MudText>
+                    <MudText Typo="Typo.h6">Cloud-Mediathek &amp; Speicher</MudText>
                     <MudText Typo="Typo.caption" Color="Color.Secondary">
                         @_albumCount Album/Alben gespeichert
                     </MudText>
@@ -96,9 +115,10 @@
 
 @code {
     private List<Device> _devices = new();
-    private int _deviceCount;
     private int _albumCount;
     private QuotaSnapshot? _quota;
+    private IDisposable? _eventSubscription;
+    private Guid? _subscribedHouseholdId;
 
     protected override async Task OnInitializedAsync()
     {
@@ -111,8 +131,11 @@
         var scope = await HouseholdContext.ResolveAsync();
         if (scope is null)
         {
+            ResetEventSubscription(null);
             return;
         }
+
+        ResetEventSubscription(scope.HouseholdId);
 
         _devices = await Db.Devices
             .AsNoTracking()
@@ -120,12 +143,68 @@
             .OrderBy(d => d.Name)
             .ToListAsync();
 
-        _deviceCount = _devices.Count;
         _albumCount = await Db.Albums
             .AsNoTracking()
             .CountAsync(a => a.HouseholdId == scope.HouseholdId);
 
         _quota = await Quota.GetUsageAsync(scope.HouseholdId);
+    }
+
+    private async Task ConfirmUnpairAsync(Device device)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "JoniBox entkoppeln?",
+            $"Möchtest du „{device.Name}“ wirklich entkoppeln? Die Box trennt sofort die Verbindung und zeigt wieder den Kopplungsbildschirm an.",
+            yesText: "Entkoppeln",
+            cancelText: "Abbrechen");
+
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null)
+        {
+            return;
+        }
+
+        var removed = await PairingService.UnpairDeviceAsync(scope.HouseholdId, device.Id);
+        if (removed)
+        {
+            HouseholdContext.NotifyStateChanged();
+            await LoadDataAsync();
+            Snackbar.Add($"JoniBox „{device.Name}“ wurde entkoppelt.", Severity.Info);
+        }
+    }
+
+    private void ResetEventSubscription(Guid? householdId)
+    {
+        if (_subscribedHouseholdId == householdId)
+        {
+            return;
+        }
+
+        _eventSubscription?.Dispose();
+        _eventSubscription = null;
+        _subscribedHouseholdId = householdId;
+
+        if (householdId.HasValue)
+        {
+            _eventSubscription = EventBus.Subscribe(householdId.Value, OnDeviceEvent);
+        }
+    }
+
+    private void OnDeviceEvent(DeviceRealtimeEvent realtimeEvent)
+    {
+        if (realtimeEvent is DevicePresenceChangedEvent or DevicePairedEvent or DeviceUnpairedEvent)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                await LoadDataAsync();
+                StateHasChanged();
+            });
+        }
     }
 
     private async void OnContextChanged()
@@ -140,5 +219,6 @@
     public void Dispose()
     {
         HouseholdContext.StateChanged -= OnContextChanged;
+        _eventSubscription?.Dispose();
     }
 }

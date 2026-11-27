@@ -2,6 +2,7 @@
 @using Microsoft.EntityFrameworkCore
 @inject AppDbContext Db
 @inject IHouseholdContext HouseholdContext
+@inject IDeviceEventBus EventBus
 
 @if (_devices.Count == 0)
 {
@@ -57,6 +58,8 @@ else
 
 @code {
     private List<DeviceSummary> _devices = new();
+    private IDisposable? _eventSubscription;
+    private Guid? _subscribedHouseholdId;
 
     private DeviceSummary? SelectedDevice =>
         _devices.FirstOrDefault(d => d.Id == HouseholdContext.SelectedDeviceId)
@@ -74,8 +77,11 @@ else
         if (scope is null)
         {
             _devices = new();
+            ResetEventSubscription(null);
             return;
         }
+
+        ResetEventSubscription(scope.HouseholdId);
 
         _devices = await Db.Devices
             .AsNoTracking()
@@ -84,9 +90,54 @@ else
             .Select(d => new DeviceSummary(d.Id, d.Name, d.IsOnline))
             .ToListAsync();
 
-        if (_devices.Count > 0 && (!_devices.Any(d => d.Id == HouseholdContext.SelectedDeviceId)))
+        if (_devices.Count > 0 && !_devices.Any(d => d.Id == HouseholdContext.SelectedDeviceId))
         {
             HouseholdContext.SelectDevice(_devices[0].Id);
+        }
+        else if (_devices.Count == 0 && HouseholdContext.SelectedDeviceId is not null)
+        {
+            HouseholdContext.SelectDevice(null);
+        }
+    }
+
+    private void ResetEventSubscription(Guid? householdId)
+    {
+        if (_subscribedHouseholdId == householdId)
+        {
+            return;
+        }
+
+        _eventSubscription?.Dispose();
+        _eventSubscription = null;
+        _subscribedHouseholdId = householdId;
+
+        if (householdId.HasValue)
+        {
+            _eventSubscription = EventBus.Subscribe(householdId.Value, OnDeviceEvent);
+        }
+    }
+
+    private void OnDeviceEvent(DeviceRealtimeEvent realtimeEvent)
+    {
+        if (realtimeEvent is DevicePresenceChangedEvent presence)
+        {
+            _ = InvokeAsync(() =>
+            {
+                var idx = _devices.FindIndex(d => d.Id == presence.DeviceId);
+                if (idx >= 0)
+                {
+                    _devices[idx] = _devices[idx] with { IsOnline = presence.IsOnline };
+                    StateHasChanged();
+                }
+            });
+        }
+        else if (realtimeEvent is DevicePairedEvent or DeviceUnpairedEvent)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                await LoadDevicesAsync();
+                StateHasChanged();
+            });
         }
     }
 
@@ -107,6 +158,7 @@ else
     public void Dispose()
     {
         HouseholdContext.StateChanged -= OnContextChanged;
+        _eventSubscription?.Dispose();
     }
 
     private sealed record DeviceSummary(Guid Id, string Name, bool IsOnline);

@@ -1,14 +1,18 @@
+using System.Threading.RateLimiting;
 using Auth0.AspNetCore.Authentication;
 using JoniBox.Cloud.Web.Auth;
 using JoniBox.Cloud.Web.Components;
 using JoniBox.Cloud.Web.Data;
 using JoniBox.Cloud.Web.Endpoints;
 using JoniBox.Cloud.Web.Options;
+using JoniBox.Cloud.Web.Realtime;
 using JoniBox.Cloud.Web.Services;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using MudBlazor.Services;
 
@@ -55,10 +59,29 @@ builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(connectionString));
 
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<IDeviceEventBus, DeviceEventBus>();
+builder.Services.AddSingleton<IDeviceConnectionManager, DeviceConnectionManager>();
+builder.Services.AddSingleton<DeviceWebSocketHandler>();
 builder.Services.AddScoped<IUserProvisioningService, UserProvisioningService>();
 builder.Services.AddScoped<IHouseholdContext, HouseholdContext>();
 builder.Services.AddScoped<IHouseholdInviteService, HouseholdInviteService>();
 builder.Services.AddScoped<IQuotaService, QuotaService>();
+builder.Services.AddScoped<IPairingService, PairingService>();
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy(DevicePairingEndpoints.PairingRateLimitPolicy, httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 60,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+});
 
 var auth0Options = builder.Configuration.GetSection(Auth0Options.SectionName).Get<Auth0Options>() ?? new Auth0Options();
 if (auth0Options.IsConfigured)
@@ -111,6 +134,11 @@ builder.Services.Configure<CookieAuthenticationOptions>(
         options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
     });
 
+builder.Services.AddAuthentication()
+    .AddScheme<AuthenticationSchemeOptions, DeviceTokenAuthHandler>(
+        DeviceAuthClaims.SchemeName,
+        _ => { });
+
 builder.Services.AddAuthorization();
 builder.Services.AddCascadingAuthenticationState();
 
@@ -141,11 +169,17 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseStaticFiles();
+app.UseWebSockets(new WebSocketOptions
+{
+    KeepAliveInterval = TimeSpan.FromSeconds(20)
+});
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseAntiforgery();
 
 app.MapAuthEndpoints();
+app.MapDeviceGatewayEndpoints();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 
