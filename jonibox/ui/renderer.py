@@ -3,7 +3,7 @@
 import logging
 import os
 import time
-from typing import Optional
+from typing import Callable, Optional
 
 # Must be set before importing pygame to prevent PipeWire / ALSA audio stream conflicts.
 os.environ["SDL_AUDIODRIVER"] = "dummy"
@@ -14,6 +14,7 @@ from jonibox.state_machine import ScreenMode, StateMachine
 from jonibox.ui.emoji_text import ColorEmojiRenderer, EmojiFont
 from jonibox.ui.screens.error_screen import ErrorScreen
 from jonibox.ui.screens.idle_screen import IdleScreen
+from jonibox.ui.screens.pairing_screen import PairingScreen
 from jonibox.ui.screens.player_screen import PlayerScreen
 from jonibox.ui.screens.unknown_tag_screen import UnknownTagScreen
 from jonibox.ui.widgets.alarm_overlay import AlarmOverlay
@@ -54,6 +55,7 @@ class UIRenderer:
         fullscreen: bool = True,
         fps: int = 30,
         splash_path: Optional[str] = None,
+        on_request_new_pairing_code: Optional[Callable[[], None]] = None,
     ) -> None:
         self.state_machine: StateMachine = state_machine
         self.fullscreen: bool = fullscreen
@@ -66,6 +68,9 @@ class UIRenderer:
             bedtime_mascot_paths=bedtime_mascot_paths,
             day_mascot_paths=day_mascot_paths,
             evening_mascot_paths=evening_mascot_paths,
+        )
+        self.pairing_screen: PairingScreen = PairingScreen(
+            on_request_new_code=on_request_new_pairing_code,
         )
         self.unknown_tag_screen: UnknownTagScreen = UnknownTagScreen()
         self.error_screen: ErrorScreen = ErrorScreen()
@@ -185,7 +190,9 @@ class UIRenderer:
                 self.alarm_overlay.handle_event(event, self.state_machine)
                 continue
 
-            if mode in (ScreenMode.PLAYING, ScreenMode.TAG_REMOVED_GRACE):
+            if mode == ScreenMode.PAIRING:
+                self.pairing_screen.handle_event(event)
+            elif mode in (ScreenMode.PLAYING, ScreenMode.TAG_REMOVED_GRACE):
                 self.player_screen.handle_event(event, self.state_machine)
 
     def _render_frame(self, mode: ScreenMode, now: float) -> None:
@@ -204,7 +211,13 @@ class UIRenderer:
 
         self._screen.fill(self.BACKGROUND_COLOR)
 
-        if mode in (ScreenMode.PLAYING, ScreenMode.TAG_REMOVED_GRACE):
+        if mode == ScreenMode.PAIRING:
+            self.pairing_screen.draw(
+                self._screen,
+                self._fonts,
+                self.state_machine.get_pairing_state(),
+            )
+        elif mode in (ScreenMode.PLAYING, ScreenMode.TAG_REMOVED_GRACE):
             self.player_screen.draw(self._screen, self._fonts, self.state_machine, now)
         elif mode == ScreenMode.ERROR:
             self.error_screen.draw(

@@ -36,6 +36,7 @@ class ScreenMode(Enum):
     TAG_REMOVED_GRACE = "tag_removed_grace"
     UNKNOWN_TAG = "unknown_tag"
     BEDTIME = "bedtime"
+    PAIRING = "pairing"
     ERROR = "error"
 
 
@@ -165,6 +166,7 @@ class StateMachine:
         self.unknown_tag_display: Optional[str] = None
         self.last_unknown_tag: Optional[str] = None
         self.error_message: Optional[str] = None
+        self.pairing_state: Optional[Any] = None
 
         self._grace_expired_committed: bool = False
         self.committed_resume_state: Optional[tuple[str, int, float]] = None
@@ -1114,10 +1116,28 @@ class StateMachine:
                 return False
             return self.tag_present or (self.get_time_since_removal(current_time) < grace_period)
 
+    def set_pairing_state(self, pairing_state: Optional[Any]) -> None:
+        """Enter, update, or exit cloud pairing mode on the display."""
+        with self._lock:
+            entering_pairing = self.pairing_state is None and pairing_state is not None
+            self.pairing_state = pairing_state
+            if entering_pairing:
+                self.display_manager.wake()
+                if self.is_playing:
+                    self.audio_engine.stop()
+                    self.is_playing = False
+
+    def get_pairing_state(self) -> Optional[Any]:
+        """Return the current cloud pairing state, or None when paired."""
+        with self._lock:
+            return self.pairing_state
+
     def get_screen_mode(self, now: Optional[float] = None) -> ScreenMode:
         """Determine the active UI screen mode from current device state."""
         current_time = time.time() if now is None else float(now)
         with self._lock:
+            if self.pairing_state is not None:
+                return ScreenMode.PAIRING
             if self.error_message:
                 return ScreenMode.ERROR
             if self.is_bedtime(current_time):

@@ -19,14 +19,15 @@ if _PROJECT_ROOT not in sys.path:
 
 from jonibox.alarm_manager import AlarmManager
 from jonibox.announcement_manager import AnnouncementManager
-from jonibox.api.server import APIServer
 from jonibox.audio_engine import AudioEngine
+from jonibox.cloud.cloud_client import CloudClient
+from jonibox.cloud.credentials import CredentialsStore
 from jonibox.config_manager import (
     ConfigManager,
     resolve_alarms_dir,
     resolve_alarms_file,
     resolve_bedtime_mascot_paths,
-    resolve_ca_cert_path,
+    resolve_credentials_path,
     resolve_day_mascot_paths,
     resolve_evening_mascot_paths,
     resolve_mpv_socket,
@@ -98,6 +99,14 @@ def main() -> int:
         announcement_manager=announcement_manager,
     )
 
+    credentials_store = CredentialsStore(path=resolve_credentials_path())
+    cloud_client = CloudClient(
+        config_manager=config_manager,
+        credentials_store=credentials_store,
+        state_machine=state_machine,
+        alarm_manager=alarm_manager,
+    )
+
     rfid_service = RFIDService(
         on_tag_placed=state_machine.on_tag_placed,
         on_tag_removed=state_machine.on_tag_removed,
@@ -111,19 +120,11 @@ def main() -> int:
         bedtime_mascot_paths=resolve_bedtime_mascot_paths(),
         day_mascot_paths=resolve_day_mascot_paths(),
         evening_mascot_paths=evening_paths,
+        on_request_new_pairing_code=cloud_client.request_new_pairing_code,
     )
 
-    api_server = APIServer(
-        config_manager=config_manager,
-        state_machine=state_machine,
-        library_scanner=library_scanner,
-        on_restart_player=renderer.stop,
-        announcement_manager=announcement_manager,
-        alarm_manager=alarm_manager,
-        ca_cert_path=resolve_ca_cert_path(),
-    )
-    if not api_server.start():
-        logger.warning("REST API server could not be started cleanly.")
+    if not cloud_client.start():
+        logger.warning("Cloud device agent could not be started cleanly.")
 
     def _handle_shutdown_signal(signum: int, _frame: Optional[FrameType]) -> None:
         logger.info("Received signal %d; shutting down JoniBox.", signum)
@@ -136,8 +137,8 @@ def main() -> int:
     try:
         renderer.run()
     finally:
-        logger.info("Cleaning up API server, display, RFID service, and MPV audio engine.")
-        api_server.stop()
+        logger.info("Cleaning up cloud agent, display, RFID service, and MPV audio engine.")
+        cloud_client.stop()
         state_machine.shutdown()
         display_manager.wake()
         rfid_service.stop()
