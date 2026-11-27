@@ -42,15 +42,6 @@ public enum SyncJobStatus
     Cancelled
 }
 
-public enum MediaJobStatus
-{
-    Queued,
-    Running,
-    Completed,
-    Failed,
-    Cancelled
-}
-
 public enum UploadSessionStatus
 {
     Open,

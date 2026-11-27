@@ -24,7 +24,7 @@ public sealed class Household
     public ICollection<HouseholdInvite> Invites { get; set; } = new List<HouseholdInvite>();
     public ICollection<Device> Devices { get; set; } = new List<Device>();
     public ICollection<Album> Albums { get; set; } = new List<Album>();
-    public ICollection<MediaJob> MediaJobs { get; set; } = new List<MediaJob>();
+    public ICollection<CompanionToken> CompanionTokens { get; set; } = new List<CompanionToken>();
     public ICollection<UploadSession> UploadSessions { get; set; } = new List<UploadSession>();
 }
 
@@ -51,4 +51,19 @@ public sealed class HouseholdInvite
 
     public Household Household { get; set; } = null!;
     public User? UsedByUser { get; set; }
+}
+
+public sealed class CompanionToken
+{
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+    public Guid HouseholdId { get; set; }
+    public Guid? CreatedByUserId { get; set; }
+    public required string Name { get; set; }
+    public required string TokenHash { get; set; }
+    public DateTimeOffset? LastUsedAt { get; set; }
+    public DateTimeOffset? RevokedAt { get; set; }
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    public Household Household { get; set; } = null!;
+    public User? CreatedByUser { get; set; }
 }

@@ -46,13 +46,6 @@ public sealed class MediaOptions
 {
     public const string SectionName = "Media";
 
-    public string YtDlpPath { get; set; } = "yt-dlp";
     public string FfmpegPath { get; set; } = "ffmpeg";
     public string FfprobePath { get; set; } = "ffprobe";
-    public string PotProviderUrl { get; set; } = string.Empty;
-    public string YtDlpCookiesPath { get; set; } = string.Empty;
-    public string YtDlpProxy { get; set; } = string.Empty;
-    public int MusicBitrateKbps { get; set; } = 192;
-    public int AudiobookBitrateKbps { get; set; } = 128;
-    public int MaxConcurrentJobs { get; set; } = 2;
 }

@@ -62,27 +62,6 @@ public sealed class SyncJob
     public Album? Album { get; set; }
 }
 
-public sealed class MediaJob
-{
-    public Guid Id { get; set; } = Guid.CreateVersion7();
-    public Guid HouseholdId { get; set; }
-    public string TargetDeviceIdsJson { get; set; } = "[]";
-    public required string ProviderId { get; set; }
-    public string RequestJson { get; set; } = "{}";
-    public long ReservedBytes { get; set; }
-    public MediaJobStatus Status { get; set; } = MediaJobStatus.Queued;
-    public string Stage { get; set; } = string.Empty;
-    public int ProgressPercent { get; set; }
-    public string Message { get; set; } = string.Empty;
-    public Guid? ResultAlbumId { get; set; }
-    public string? ErrorMessage { get; set; }
-    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
-    public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
-
-    public Household Household { get; set; } = null!;
-    public Album? ResultAlbum { get; set; }
-}
-
 public sealed class UploadSession
 {
     public Guid Id { get; set; } = Guid.CreateVersion7();

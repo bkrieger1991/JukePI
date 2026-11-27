@@ -1,0 +1,22 @@
+@page "/upload"
+@attribute [Authorize]
+
+<PageTitle>Upload &amp; Webradio – JoniBox Cloud</PageTitle>
+
+<MudText Typo="Typo.h4" Style="font-weight: 700;" Class="mb-2">Upload &amp; Webradio</MudText>
+<MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
+    Lade eigene lokale MP3-/M4B-Alben hoch oder lege Webradio-Kacheln für deine JoniBox an.
+</MudText>
+
+<MudPaper Class="pa-4 mb-4" Elevation="1" Style="border: 1px solid #2E374A;">
+    <QuotaBar />
+</MudPaper>
+
+<MudStack Spacing="3">
+    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+        Der lokale Chunked-Upload (MP3/M4B mit ReplayGain 2.0 &amp; Kapitel-Split) sowie der Webradio-Builder werden in Phase C6 freigeschaltet.
+    </MudAlert>
+    <MudAlert Severity="Severity.Normal" Variant="Variant.Outlined" Icon="@Icons.Material.Rounded.Computer">
+        Online-Quellen (YouTube Music, ARD Audiothek, Podcasts, LibriVox, Direkt-Links) laufen über den gekoppelten <strong>JoniBox Desktop Media-Importer</strong> (Phase C7).
+    </MudAlert>
+</MudStack>

@@ -10,7 +10,7 @@ public sealed class QuotaServiceTests
     private const long OneGiB = 1024L * 1024 * 1024;
 
     [Fact]
-    public async Task GetUsage_ComputesUsedReservedAndAvailableAccurately_IgnoringInactiveRecords()
+    public async Task GetUsage_ComputesUsedReservedAndAvailableAccurately_IgnoringInactiveSessions()
     {
         using var fixture = new SqliteDbFixture();
         await using var db = fixture.CreateContext();
@@ -25,19 +25,20 @@ public sealed class QuotaServiceTests
             new Album { Household = household, FolderSlug = "a2", Title = "A2", TotalBytes = 500 * 1024 * 1024L },
             new Album { Household = otherHousehold, FolderSlug = "b1", Title = "B1", TotalBytes = 3 * OneGiB });
 
-        // Active vs inactive media jobs
-        db.MediaJobs.AddRange(
-            new MediaJob { Household = household, ProviderId = "ytmusic", Status = MediaJobStatus.Queued, ReservedBytes = 256 * 1024 * 1024L },
-            new MediaJob { Household = household, ProviderId = "ard", Status = MediaJobStatus.Running, ReservedBytes = 128 * 1024 * 1024L },
-            new MediaJob { Household = household, ProviderId = "ard", Status = MediaJobStatus.Completed, ReservedBytes = 999 * 1024 * 1024L },
-            new MediaJob { Household = household, ProviderId = "ard", Status = MediaJobStatus.Failed, ReservedBytes = 999 * 1024 * 1024L });
-
         // Active vs expired/closed upload sessions
         db.UploadSessions.AddRange(
             new UploadSession
             {
                 Household = household,
-                TempPath = "/tmp/active",
+                TempPath = "/tmp/active-1",
+                Status = UploadSessionStatus.Open,
+                TotalExpectedBytes = 256 * 1024 * 1024L,
+                ExpiresAt = DateTimeOffset.UtcNow.AddHours(1)
+            },
+            new UploadSession
+            {
+                Household = household,
+                TempPath = "/tmp/active-2",
                 Status = UploadSessionStatus.Open,
                 TotalExpectedBytes = 128 * 1024 * 1024L,
                 ExpiresAt = DateTimeOffset.UtcNow.AddHours(1)
@@ -49,6 +50,14 @@ public sealed class QuotaServiceTests
                 Status = UploadSessionStatus.Open,
                 TotalExpectedBytes = OneGiB,
                 ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1)
+            },
+            new UploadSession
+            {
+                Household = household,
+                TempPath = "/tmp/completed",
+                Status = UploadSessionStatus.Completed,
+                TotalExpectedBytes = OneGiB,
+                ExpiresAt = DateTimeOffset.UtcNow.AddHours(1)
             },
             new UploadSession
             {
@@ -65,7 +74,7 @@ public sealed class QuotaServiceTests
         var snapshot = await quota.GetUsageAsync(household.Id);
 
         var expectedUsed = OneGiB + 500 * 1024 * 1024L;
-        var expectedReserved = (256 + 128 + 128) * 1024 * 1024L;
+        var expectedReserved = (256 + 128) * 1024 * 1024L;
 
         Assert.Equal(StorageOptions.DefaultQuota5GiB, snapshot.QuotaBytes);
         Assert.Equal(expectedUsed, snapshot.UsedBytes);
@@ -85,30 +94,30 @@ public sealed class QuotaServiceTests
 
         var quota = new QuotaService(db, NullLogger<QuotaService>.Instance);
 
-        // Reserve 800 MiB for a MediaJob.
-        var job = new MediaJob
+        // Reserve 800 MiB for an UploadSession.
+        var session1 = new UploadSession
         {
             HouseholdId = household.Id,
-            ProviderId = "ytmusic",
-            Status = MediaJobStatus.Queued,
-            ReservedBytes = 800 * 1024 * 1024L
+            TempPath = "/tmp/upload-1",
+            TotalExpectedBytes = 800 * 1024 * 1024L,
+            ExpiresAt = DateTimeOffset.UtcNow.AddHours(1)
         };
-        var reserve1 = await quota.ReserveForMediaJobAsync(job);
+        var reserve1 = await quota.ReserveForUploadSessionAsync(session1);
         Assert.True(reserve1.Succeeded);
 
         // Attempting to reserve another 300 MiB exceeds the 1 GiB quota.
-        var upload = new UploadSession
+        var session2 = new UploadSession
         {
             HouseholdId = household.Id,
             TempPath = "/tmp/upload-too-big",
             TotalExpectedBytes = 300 * 1024 * 1024L,
             ExpiresAt = DateTimeOffset.UtcNow.AddHours(1)
         };
-        var reserve2 = await quota.ReserveForUploadSessionAsync(upload);
+        var reserve2 = await quota.ReserveForUploadSessionAsync(session2);
         Assert.False(reserve2.Succeeded);
         Assert.Contains("Speicherlimit erreicht", reserve2.ErrorMessage);
 
-        // Committing the 800 MiB album while releasing the MediaJob reservation succeeds cleanly.
+        // Committing the 800 MiB album while releasing the UploadSession reservation succeeds cleanly.
         var album = new Album
         {
             HouseholdId = household.Id,
@@ -116,7 +125,7 @@ public sealed class QuotaServiceTests
             Title = "Hörspiel 1",
             TotalBytes = 800 * 1024 * 1024L
         };
-        var committed = await quota.CommitAlbumAsync(album, releaseMediaJobId: job.Id);
+        var committed = await quota.CommitAlbumAsync(album, releaseUploadSessionId: session1.Id);
         Assert.True(committed.Succeeded);
         Assert.Equal(800 * 1024 * 1024L, committed.Snapshot.UsedBytes);
         Assert.Equal(0L, committed.Snapshot.ReservedBytes);

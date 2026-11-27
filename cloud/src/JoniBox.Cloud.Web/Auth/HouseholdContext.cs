@@ -44,7 +44,7 @@ public interface IHouseholdContext
     Task<Device?> FindOwnedDeviceAsync(Guid deviceId, CancellationToken cancellationToken = default);
     Task<Album?> FindOwnedAlbumAsync(Guid albumId, CancellationToken cancellationToken = default);
     Task<Alarm?> FindOwnedAlarmAsync(Guid alarmId, CancellationToken cancellationToken = default);
-    Task<MediaJob?> FindOwnedMediaJobAsync(Guid jobId, CancellationToken cancellationToken = default);
+    Task<CompanionToken?> FindOwnedCompanionTokenAsync(Guid tokenId, CancellationToken cancellationToken = default);
     Task<UploadSession?> FindOwnedUploadSessionAsync(Guid sessionId, CancellationToken cancellationToken = default);
 }
 
@@ -182,12 +182,12 @@ public sealed class HouseholdContext : IHouseholdContext
                 cancellationToken);
     }
 
-    public async Task<MediaJob?> FindOwnedMediaJobAsync(Guid jobId, CancellationToken cancellationToken = default)
+    public async Task<CompanionToken?> FindOwnedCompanionTokenAsync(Guid tokenId, CancellationToken cancellationToken = default)
     {
         var scope = await RequireHouseholdAsync(cancellationToken);
-        return await _db.MediaJobs
+        return await _db.CompanionTokens
             .FirstOrDefaultAsync(
-                j => j.Id == jobId && j.HouseholdId == scope.HouseholdId,
+                t => t.Id == tokenId && t.HouseholdId == scope.HouseholdId,
                 cancellationToken);
     }
 

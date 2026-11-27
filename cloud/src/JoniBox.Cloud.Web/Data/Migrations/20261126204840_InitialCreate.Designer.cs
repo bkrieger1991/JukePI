@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace JoniBox.Cloud.Web.Data.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261126200652_InitialCreate")]
+    [Migration("20261126204840_InitialCreate")]
     partial class InitialCreate
     {
         /// <inheritdoc />
@@ -159,6 +159,49 @@ namespace JoniBox.Cloud.Web.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("Albums");
+                });
+
+            modelBuilder.Entity("JoniBox.Cloud.Web.Data.Entities.CompanionToken", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("HouseholdId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("LastUsedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("HouseholdId");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.ToTable("CompanionTokens");
                 });
 
             modelBuilder.Entity("JoniBox.Cloud.Web.Data.Entities.Device", b =>
@@ -423,74 +466,6 @@ namespace JoniBox.Cloud.Web.Data.Migrations
                     b.ToTable("HouseholdMembers");
                 });
 
-            modelBuilder.Entity("JoniBox.Cloud.Web.Data.Entities.MediaJob", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("ErrorMessage")
-                        .HasColumnType("text");
-
-                    b.Property<Guid>("HouseholdId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Message")
-                        .IsRequired()
-                        .HasMaxLength(512)
-                        .HasColumnType("character varying(512)");
-
-                    b.Property<int>("ProgressPercent")
-                        .HasColumnType("integer");
-
-                    b.Property<string>("ProviderId")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)");
-
-                    b.Property<string>("RequestJson")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("jsonb")
-                        .HasDefaultValue("{}");
-
-                    b.Property<long>("ReservedBytes")
-                        .HasColumnType("bigint");
-
-                    b.Property<Guid?>("ResultAlbumId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Stage")
-                        .IsRequired()
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)");
-
-                    b.Property<string>("TargetDeviceIdsJson")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("jsonb")
-                        .HasDefaultValue("[]");
-
-                    b.Property<DateTimeOffset>("UpdatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ResultAlbumId");
-
-                    b.HasIndex("HouseholdId", "Status");
-
-                    b.ToTable("MediaJobs");
-                });
-
             modelBuilder.Entity("JoniBox.Cloud.Web.Data.Entities.PairingSession", b =>
                 {
                     b.Property<Guid>("Id")
@@ -701,6 +676,24 @@ namespace JoniBox.Cloud.Web.Data.Migrations
                     b.Navigation("Household");
                 });
 
+            modelBuilder.Entity("JoniBox.Cloud.Web.Data.Entities.CompanionToken", b =>
+                {
+                    b.HasOne("JoniBox.Cloud.Web.Data.Entities.User", "CreatedByUser")
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("JoniBox.Cloud.Web.Data.Entities.Household", "Household")
+                        .WithMany("CompanionTokens")
+                        .HasForeignKey("HouseholdId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("Household");
+                });
+
             modelBuilder.Entity("JoniBox.Cloud.Web.Data.Entities.Device", b =>
                 {
                     b.HasOne("JoniBox.Cloud.Web.Data.Entities.Household", "Household")
@@ -779,24 +772,6 @@ namespace JoniBox.Cloud.Web.Data.Migrations
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("JoniBox.Cloud.Web.Data.Entities.MediaJob", b =>
-                {
-                    b.HasOne("JoniBox.Cloud.Web.Data.Entities.Household", "Household")
-                        .WithMany("MediaJobs")
-                        .HasForeignKey("HouseholdId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.HasOne("JoniBox.Cloud.Web.Data.Entities.Album", "ResultAlbum")
-                        .WithMany()
-                        .HasForeignKey("ResultAlbumId")
-                        .OnDelete(DeleteBehavior.SetNull);
-
-                    b.Navigation("Household");
-
-                    b.Navigation("ResultAlbum");
-                });
-
             modelBuilder.Entity("JoniBox.Cloud.Web.Data.Entities.PairingSession", b =>
                 {
                     b.HasOne("JoniBox.Cloud.Web.Data.Entities.User", "ClaimedByUser")
@@ -870,11 +845,11 @@ namespace JoniBox.Cloud.Web.Data.Migrations
                 {
                     b.Navigation("Albums");
 
+                    b.Navigation("CompanionTokens");
+
                     b.Navigation("Devices");
 
                     b.Navigation("Invites");
-
-                    b.Navigation("MediaJobs");
 
                     b.Navigation("Members");
 

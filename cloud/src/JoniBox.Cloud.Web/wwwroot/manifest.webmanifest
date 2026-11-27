@@ -1,7 +1,7 @@
 {
   "name": "JoniBox Cloud – Eltern-App",
   "short_name": "JoniBox",
-  "description": "Cloud-Steuerung für deine JoniBox: Mediathek, Entdecken, Durchsagen, Wecker und Einstellungen.",
+  "description": "Cloud-Steuerung für deine JoniBox: Mediathek, Upload & Webradio, Durchsagen, Wecker und Einstellungen.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

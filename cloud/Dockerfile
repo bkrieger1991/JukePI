@@ -12,9 +12,8 @@ RUN dotnet publish src/JoniBox.Cloud.Web/JoniBox.Cloud.Web.csproj \
     --no-restore \
     /p:UseAppHost=false
 
-# Stage 2: Runtime image with ffmpeg, yt-dlp, deno, and SkiaSharp fonts pre-installed
+# Stage 2: Minimal runtime image (ffmpeg/ffprobe + SkiaSharp fonts; no yt-dlp/deno/python3)
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
-ARG TARGETARCH
 WORKDIR /app
 
 USER root
@@ -25,31 +24,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ffmpeg \
         fonts-dejavu-core \
         libfontconfig1 \
-        python3 \
-        unzip \
     && rm -rf /var/lib/apt/lists/*
-
-# Install standalone yt-dlp binary
-RUN set -eux; \
-    if [ "${TARGETARCH}" = "arm64" ]; then \
-        YTDLP_BIN="yt-dlp_linux_aarch64"; \
-    else \
-        YTDLP_BIN="yt-dlp_linux"; \
-    fi; \
-    curl -fsSL "https://github.com/yt-dlp/yt-dlp/releases/latest/download/${YTDLP_BIN}" -o /usr/local/bin/yt-dlp; \
-    chmod +x /usr/local/bin/yt-dlp
-
-# Install Deno JS runtime (required by yt-dlp for YouTube JS challenges)
-RUN set -eux; \
-    if [ "${TARGETARCH}" = "arm64" ]; then \
-        DENO_ZIP="deno-aarch64-unknown-linux-gnu.zip"; \
-    else \
-        DENO_ZIP="deno-x86_64-unknown-linux-gnu.zip"; \
-    fi; \
-    curl -fsSL "https://github.com/denoland/deno/releases/latest/download/${DENO_ZIP}" -o /tmp/deno.zip; \
-    unzip -q /tmp/deno.zip -d /usr/local/bin; \
-    chmod +x /usr/local/bin/deno; \
-    rm -f /tmp/deno.zip
 
 # Prepare persistent writable directories for non-root app user
 RUN mkdir -p /data/storage /data/dpkeys \

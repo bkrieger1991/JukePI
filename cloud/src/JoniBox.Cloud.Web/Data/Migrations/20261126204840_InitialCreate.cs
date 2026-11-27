@@ -129,6 +129,36 @@ namespace JoniBox.Cloud.Web.Data.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "CompanionTokens",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uuid", nullable: false),
+                    HouseholdId = table.Column<Guid>(type: "uuid", nullable: false),
+                    CreatedByUserId = table.Column<Guid>(type: "uuid", nullable: true),
+                    Name = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false),
+                    TokenHash = table.Column<string>(type: "character varying(128)", maxLength: 128, nullable: false),
+                    LastUsedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    RevokedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    CreatedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_CompanionTokens", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_CompanionTokens_Households_HouseholdId",
+                        column: x => x.HouseholdId,
+                        principalTable: "Households",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Cascade);
+                    table.ForeignKey(
+                        name: "FK_CompanionTokens_Users_CreatedByUserId",
+                        column: x => x.CreatedByUserId,
+                        principalTable: "Users",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.SetNull);
+                });
+
+            migrationBuilder.CreateTable(
                 name: "HouseholdInvites",
                 columns: table => new
                 {
@@ -179,42 +209,6 @@ namespace JoniBox.Cloud.Web.Data.Migrations
                         name: "FK_HouseholdMembers_Users_UserId",
                         column: x => x.UserId,
                         principalTable: "Users",
-                        principalColumn: "Id",
-                        onDelete: ReferentialAction.Cascade);
-                });
-
-            migrationBuilder.CreateTable(
-                name: "MediaJobs",
-                columns: table => new
-                {
-                    Id = table.Column<Guid>(type: "uuid", nullable: false),
-                    HouseholdId = table.Column<Guid>(type: "uuid", nullable: false),
-                    TargetDeviceIdsJson = table.Column<string>(type: "jsonb", nullable: false, defaultValue: "[]"),
-                    ProviderId = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
-                    RequestJson = table.Column<string>(type: "jsonb", nullable: false, defaultValue: "{}"),
-                    ReservedBytes = table.Column<long>(type: "bigint", nullable: false),
-                    Status = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: false),
-                    Stage = table.Column<string>(type: "character varying(128)", maxLength: 128, nullable: false),
-                    ProgressPercent = table.Column<int>(type: "integer", nullable: false),
-                    Message = table.Column<string>(type: "character varying(512)", maxLength: 512, nullable: false),
-                    ResultAlbumId = table.Column<Guid>(type: "uuid", nullable: true),
-                    ErrorMessage = table.Column<string>(type: "text", nullable: true),
-                    CreatedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
-                    UpdatedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_MediaJobs", x => x.Id);
-                    table.ForeignKey(
-                        name: "FK_MediaJobs_Albums_ResultAlbumId",
-                        column: x => x.ResultAlbumId,
-                        principalTable: "Albums",
-                        principalColumn: "Id",
-                        onDelete: ReferentialAction.SetNull);
-                    table.ForeignKey(
-                        name: "FK_MediaJobs_Households_HouseholdId",
-                        column: x => x.HouseholdId,
-                        principalTable: "Households",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
                 });
@@ -390,6 +384,22 @@ namespace JoniBox.Cloud.Web.Data.Migrations
                 unique: true);
 
             migrationBuilder.CreateIndex(
+                name: "IX_CompanionTokens_CreatedByUserId",
+                table: "CompanionTokens",
+                column: "CreatedByUserId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_CompanionTokens_HouseholdId",
+                table: "CompanionTokens",
+                column: "HouseholdId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_CompanionTokens_TokenHash",
+                table: "CompanionTokens",
+                column: "TokenHash",
+                unique: true);
+
+            migrationBuilder.CreateIndex(
                 name: "IX_DeviceAlbums_AlbumId",
                 table: "DeviceAlbums",
                 column: "AlbumId");
@@ -447,16 +457,6 @@ namespace JoniBox.Cloud.Web.Data.Migrations
                 name: "IX_HouseholdMembers_UserId",
                 table: "HouseholdMembers",
                 column: "UserId");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_MediaJobs_HouseholdId_Status",
-                table: "MediaJobs",
-                columns: new[] { "HouseholdId", "Status" });
-
-            migrationBuilder.CreateIndex(
-                name: "IX_MediaJobs_ResultAlbumId",
-                table: "MediaJobs",
-                column: "ResultAlbumId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_PairingSessions_ClaimedByUserId",
@@ -519,6 +519,9 @@ namespace JoniBox.Cloud.Web.Data.Migrations
                 name: "Alarms");
 
             migrationBuilder.DropTable(
+                name: "CompanionTokens");
+
+            migrationBuilder.DropTable(
                 name: "DeviceAlbums");
 
             migrationBuilder.DropTable(
@@ -529,9 +532,6 @@ namespace JoniBox.Cloud.Web.Data.Migrations
 
             migrationBuilder.DropTable(
                 name: "HouseholdMembers");
-
-            migrationBuilder.DropTable(
-                name: "MediaJobs");
 
             migrationBuilder.DropTable(
                 name: "PairingSessions");

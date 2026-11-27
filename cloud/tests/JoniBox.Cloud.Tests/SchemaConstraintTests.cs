@@ -104,4 +104,19 @@ public sealed class SchemaConstraintTests
 
         await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
     }
+
+    [Fact]
+    public async Task CompanionToken_TokenHash_MustBeUnique()
+    {
+        using var fixture = new SqliteDbFixture();
+        await using var db = fixture.CreateContext();
+
+        var household = new Household { Name = "Familie Test" };
+        db.Households.Add(household);
+        db.CompanionTokens.AddRange(
+            new CompanionToken { Household = household, Name = "PC Wohnzimmer", TokenHash = "dup-hash" },
+            new CompanionToken { Household = household, Name = "Laptop", TokenHash = "dup-hash" });
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+    }
 }

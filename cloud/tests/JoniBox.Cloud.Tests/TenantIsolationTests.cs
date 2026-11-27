@@ -41,7 +41,7 @@ public sealed class TenantIsolationTests
         ], "TestAuth"));
 
     [Fact]
-    public async Task HouseholdContext_StrictlyIsolatesDevicesAlbumsAlarmsJobsAndUploadsAcrossTenants()
+    public async Task HouseholdContext_StrictlyIsolatesDevicesAlbumsAlarmsTokensAndUploadsAcrossTenants()
     {
         using var fixture = new SqliteDbFixture();
         await using var db = fixture.CreateContext();
@@ -59,26 +59,26 @@ public sealed class TenantIsolationTests
         var albumB = new Album { HouseholdId = scopeB.HouseholdId, FolderSlug = "b1", Title = "Album B", TotalBytes = 2000 };
         var alarmA = new Alarm { Device = deviceA, Time = "07:00", Label = "Aufstehen A" };
         var alarmB = new Alarm { Device = deviceB, Time = "07:30", Label = "Aufstehen B" };
-        var jobA = new MediaJob { HouseholdId = scopeA.HouseholdId, ProviderId = "ard" };
-        var jobB = new MediaJob { HouseholdId = scopeB.HouseholdId, ProviderId = "ard" };
+        var tokenA = new CompanionToken { HouseholdId = scopeA.HouseholdId, CreatedByUserId = scopeA.UserId, Name = "Importer A", TokenHash = "imp-a" };
+        var tokenB = new CompanionToken { HouseholdId = scopeB.HouseholdId, CreatedByUserId = scopeB.UserId, Name = "Importer B", TokenHash = "imp-b" };
         var uploadA = new UploadSession { HouseholdId = scopeA.HouseholdId, TempPath = "/tmp/a", ExpiresAt = DateTimeOffset.UtcNow.AddHours(1) };
         var uploadB = new UploadSession { HouseholdId = scopeB.HouseholdId, TempPath = "/tmp/b", ExpiresAt = DateTimeOffset.UtcNow.AddHours(1) };
 
-        db.AddRange(deviceA, deviceB, albumA, albumB, alarmA, alarmB, jobA, jobB, uploadA, uploadB);
+        db.AddRange(deviceA, deviceB, albumA, albumB, alarmA, alarmB, tokenA, tokenB, uploadA, uploadB);
         await db.SaveChangesAsync();
 
         // Tenant A can access all its own resources.
         Assert.NotNull(await ctxA.FindOwnedDeviceAsync(deviceA.Id));
         Assert.NotNull(await ctxA.FindOwnedAlbumAsync(albumA.Id));
         Assert.NotNull(await ctxA.FindOwnedAlarmAsync(alarmA.Id));
-        Assert.NotNull(await ctxA.FindOwnedMediaJobAsync(jobA.Id));
+        Assert.NotNull(await ctxA.FindOwnedCompanionTokenAsync(tokenA.Id));
         Assert.NotNull(await ctxA.FindOwnedUploadSessionAsync(uploadA.Id));
 
         // Tenant A CANNOT access any resource belonging to Tenant B.
         Assert.Null(await ctxA.FindOwnedDeviceAsync(deviceB.Id));
         Assert.Null(await ctxA.FindOwnedAlbumAsync(albumB.Id));
         Assert.Null(await ctxA.FindOwnedAlarmAsync(alarmB.Id));
-        Assert.Null(await ctxA.FindOwnedMediaJobAsync(jobB.Id));
+        Assert.Null(await ctxA.FindOwnedCompanionTokenAsync(tokenB.Id));
         Assert.Null(await ctxA.FindOwnedUploadSessionAsync(uploadB.Id));
 
         // Tenant A cannot switch into Tenant B's household.

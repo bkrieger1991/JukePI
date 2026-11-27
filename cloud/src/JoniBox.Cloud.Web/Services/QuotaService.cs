@@ -39,17 +39,12 @@ public interface IQuotaService
         long requestedBytes,
         CancellationToken cancellationToken = default);
 
-    Task<QuotaReservationResult<MediaJob>> ReserveForMediaJobAsync(
-        MediaJob mediaJob,
-        CancellationToken cancellationToken = default);
-
     Task<QuotaReservationResult<UploadSession>> ReserveForUploadSessionAsync(
         UploadSession uploadSession,
         CancellationToken cancellationToken = default);
 
     Task<QuotaReservationResult<Album>> CommitAlbumAsync(
         Album album,
-        Guid? releaseMediaJobId = null,
         Guid? releaseUploadSessionId = null,
         CancellationToken cancellationToken = default);
 }
@@ -70,7 +65,7 @@ public sealed class QuotaService : IQuotaService
 
     public async Task<QuotaSnapshot> GetUsageAsync(Guid householdId, CancellationToken cancellationToken = default)
     {
-        return await ComputeSnapshotAsync(householdId, excludeMediaJobId: null, excludeUploadSessionId: null, cancellationToken);
+        return await ComputeSnapshotAsync(householdId, excludeUploadSessionId: null, cancellationToken);
     }
 
     public async Task<QuotaCheckResult> CheckAvailableAsync(
@@ -83,48 +78,13 @@ public sealed class QuotaService : IQuotaService
             throw new ArgumentOutOfRangeException(nameof(requestedBytes), "Requested bytes cannot be negative.");
         }
 
-        var snapshot = await ComputeSnapshotAsync(householdId, null, null, cancellationToken);
+        var snapshot = await ComputeSnapshotAsync(householdId, excludeUploadSessionId: null, cancellationToken);
         if (requestedBytes <= snapshot.AvailableBytes)
         {
             return new QuotaCheckResult(true, snapshot);
         }
 
         return new QuotaCheckResult(false, snapshot, BuildExceededMessage(requestedBytes, snapshot));
-    }
-
-    public async Task<QuotaReservationResult<MediaJob>> ReserveForMediaJobAsync(
-        MediaJob mediaJob,
-        CancellationToken cancellationToken = default)
-    {
-        if (mediaJob.ReservedBytes < 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(mediaJob), "ReservedBytes cannot be negative.");
-        }
-
-        return await ExecuteAtomicallyAsync(mediaJob.HouseholdId, async ct =>
-        {
-            var snapshot = await ComputeSnapshotAsync(mediaJob.HouseholdId, null, null, ct);
-            if (mediaJob.ReservedBytes > snapshot.AvailableBytes)
-            {
-                _logger.LogWarning(
-                    "Quota exceeded for household {HouseholdId} when reserving media job ({RequestedBytes} requested, {AvailableBytes} available)",
-                    mediaJob.HouseholdId,
-                    mediaJob.ReservedBytes,
-                    snapshot.AvailableBytes);
-
-                return new QuotaReservationResult<MediaJob>(
-                    false,
-                    null,
-                    snapshot,
-                    BuildExceededMessage(mediaJob.ReservedBytes, snapshot));
-            }
-
-            _db.MediaJobs.Add(mediaJob);
-            await _db.SaveChangesAsync(ct);
-
-            var updatedSnapshot = await ComputeSnapshotAsync(mediaJob.HouseholdId, null, null, ct);
-            return new QuotaReservationResult<MediaJob>(true, mediaJob, updatedSnapshot);
-        }, cancellationToken);
     }
 
     public async Task<QuotaReservationResult<UploadSession>> ReserveForUploadSessionAsync(
@@ -138,7 +98,7 @@ public sealed class QuotaService : IQuotaService
 
         return await ExecuteAtomicallyAsync(uploadSession.HouseholdId, async ct =>
         {
-            var snapshot = await ComputeSnapshotAsync(uploadSession.HouseholdId, null, null, ct);
+            var snapshot = await ComputeSnapshotAsync(uploadSession.HouseholdId, excludeUploadSessionId: null, ct);
             if (uploadSession.TotalExpectedBytes > snapshot.AvailableBytes)
             {
                 _logger.LogWarning(
@@ -157,14 +117,13 @@ public sealed class QuotaService : IQuotaService
             _db.UploadSessions.Add(uploadSession);
             await _db.SaveChangesAsync(ct);
 
-            var updatedSnapshot = await ComputeSnapshotAsync(uploadSession.HouseholdId, null, null, ct);
+            var updatedSnapshot = await ComputeSnapshotAsync(uploadSession.HouseholdId, excludeUploadSessionId: null, ct);
             return new QuotaReservationResult<UploadSession>(true, uploadSession, updatedSnapshot);
         }, cancellationToken);
     }
 
     public async Task<QuotaReservationResult<Album>> CommitAlbumAsync(
         Album album,
-        Guid? releaseMediaJobId = null,
         Guid? releaseUploadSessionId = null,
         CancellationToken cancellationToken = default)
     {
@@ -177,7 +136,6 @@ public sealed class QuotaService : IQuotaService
         {
             var snapshot = await ComputeSnapshotAsync(
                 album.HouseholdId,
-                releaseMediaJobId,
                 releaseUploadSessionId,
                 ct);
 
@@ -191,21 +149,6 @@ public sealed class QuotaService : IQuotaService
             }
 
             _db.Albums.Add(album);
-
-            if (releaseMediaJobId.HasValue)
-            {
-                var job = await _db.MediaJobs
-                    .FirstOrDefaultAsync(
-                        j => j.Id == releaseMediaJobId.Value && j.HouseholdId == album.HouseholdId,
-                        ct);
-                if (job is not null)
-                {
-                    job.Status = MediaJobStatus.Completed;
-                    job.ResultAlbumId = album.Id;
-                    job.ReservedBytes = 0;
-                    job.UpdatedAt = DateTimeOffset.UtcNow;
-                }
-            }
 
             if (releaseUploadSessionId.HasValue)
             {
@@ -221,7 +164,7 @@ public sealed class QuotaService : IQuotaService
 
             await _db.SaveChangesAsync(ct);
 
-            var updatedSnapshot = await ComputeSnapshotAsync(album.HouseholdId, null, null, ct);
+            var updatedSnapshot = await ComputeSnapshotAsync(album.HouseholdId, excludeUploadSessionId: null, ct);
             return new QuotaReservationResult<Album>(true, album, updatedSnapshot);
         }, cancellationToken);
     }
@@ -257,7 +200,6 @@ public sealed class QuotaService : IQuotaService
 
     private async Task<QuotaSnapshot> ComputeSnapshotAsync(
         Guid householdId,
-        Guid? excludeMediaJobId,
         Guid? excludeUploadSessionId,
         CancellationToken cancellationToken)
     {
@@ -273,13 +215,6 @@ public sealed class QuotaService : IQuotaService
             .Where(a => a.HouseholdId == householdId)
             .SumAsync(a => (long?)a.TotalBytes, cancellationToken) ?? 0L;
 
-        var activeMediaJobBytes = await _db.MediaJobs
-            .AsNoTracking()
-            .Where(j => j.HouseholdId == householdId
-                && (j.Status == MediaJobStatus.Queued || j.Status == MediaJobStatus.Running)
-                && (!excludeMediaJobId.HasValue || j.Id != excludeMediaJobId.Value))
-            .SumAsync(j => (long?)j.ReservedBytes, cancellationToken) ?? 0L;
-
         var now = DateTimeOffset.UtcNow;
         var openUploads = await _db.UploadSessions
             .AsNoTracking()
@@ -289,11 +224,10 @@ public sealed class QuotaService : IQuotaService
             .Select(u => new { u.TotalExpectedBytes, u.ExpiresAt })
             .ToListAsync(cancellationToken);
 
-        var activeUploadBytes = openUploads
+        var reservedBytes = openUploads
             .Where(u => u.ExpiresAt > now)
             .Sum(u => u.TotalExpectedBytes);
 
-        var reservedBytes = activeMediaJobBytes + activeUploadBytes;
         var availableBytes = Math.Max(0L, household.StorageQuotaBytes - usedBytes - reservedBytes);
 
         return new QuotaSnapshot(

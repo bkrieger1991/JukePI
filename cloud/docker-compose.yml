@@ -19,13 +19,6 @@ services:
       timeout: 5s
       retries: 5
 
-  # Optional YouTube PO-Token provider sidecar for yt-dlp on VPS IPs (--profile pot-provider).
-  pot-provider:
-    image: brainicism/bgutil-ytdlp-pot-provider:latest
-    profiles: ["pot-provider"]
-    restart: unless-stopped
-    init: true
-
   web:
     build:
       context: .
@@ -42,12 +35,8 @@ services:
       Storage__RootPath: /data/storage
       Storage__DataProtectionKeysPath: /data/dpkeys
       Storage__DefaultQuotaBytes: ${Storage__DefaultQuotaBytes:-5368709120}
-      Media__PotProviderUrl: ${Media__PotProviderUrl:-}
-      Media__YtDlpCookiesPath: ${Media__YtDlpCookiesPath:-}
-      Media__YtDlpProxy: ${Media__YtDlpProxy:-}
-      Media__MusicBitrateKbps: ${Media__MusicBitrateKbps:-192}
-      Media__AudiobookBitrateKbps: ${Media__AudiobookBitrateKbps:-128}
-      Media__MaxConcurrentJobs: ${Media__MaxConcurrentJobs:-2}
+      Media__FfmpegPath: ${Media__FfmpegPath:-ffmpeg}
+      Media__FfprobePath: ${Media__FfprobePath:-ffprobe}
     volumes:
       - storage_data:/data/storage
       - dp_keys:/data/dpkeys

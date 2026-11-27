@@ -85,7 +85,7 @@ public sealed class WebAppIntegrationTests : IClassFixture<WebAppIntegrationTest
         var html = await response.Content.ReadAsStringAsync();
 
         Assert.Contains("Übersicht", html);
-        Assert.Contains("Entdecken", html);
+        Assert.Contains("Upload &amp; Radio", html);
         Assert.Contains("Mediathek", html);
         Assert.Contains("Durchsagen", html);
         Assert.Contains("Wecker", html);

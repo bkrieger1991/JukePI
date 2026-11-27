@@ -22,7 +22,7 @@ public sealed class AppDbContext : DbContext
     public DbSet<Album> Albums => Set<Album>();
     public DbSet<DeviceAlbum> DeviceAlbums => Set<DeviceAlbum>();
     public DbSet<SyncJob> SyncJobs => Set<SyncJob>();
-    public DbSet<MediaJob> MediaJobs => Set<MediaJob>();
+    public DbSet<CompanionToken> CompanionTokens => Set<CompanionToken>();
     public DbSet<UploadSession> UploadSessions => Set<UploadSession>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -42,7 +42,7 @@ public sealed class AppDbContext : DbContext
         ConfigureAlbum(modelBuilder.Entity<Album>(), isPostgres);
         ConfigureDeviceAlbum(modelBuilder.Entity<DeviceAlbum>(), isPostgres);
         ConfigureSyncJob(modelBuilder.Entity<SyncJob>(), isPostgres);
-        ConfigureMediaJob(modelBuilder.Entity<MediaJob>(), isPostgres);
+        ConfigureCompanionToken(modelBuilder.Entity<CompanionToken>());
         ConfigureUploadSession(modelBuilder.Entity<UploadSession>());
     }
 
@@ -249,26 +249,22 @@ public sealed class AppDbContext : DbContext
             .OnDelete(DeleteBehavior.SetNull);
     }
 
-    private static void ConfigureMediaJob(EntityTypeBuilder<MediaJob> entity, bool isPostgres)
+    private static void ConfigureCompanionToken(EntityTypeBuilder<CompanionToken> entity)
     {
         entity.HasKey(e => e.Id);
-        entity.Property(e => e.ProviderId).IsRequired().HasMaxLength(64);
-        entity.Property(e => e.Status).HasConversion<string>().HasMaxLength(32);
-        entity.Property(e => e.Stage).IsRequired().HasMaxLength(128);
-        entity.Property(e => e.Message).IsRequired().HasMaxLength(512);
-        ConfigureJsonColumn(entity.Property(e => e.TargetDeviceIdsJson), isPostgres, "[]");
-        ConfigureJsonColumn(entity.Property(e => e.RequestJson), isPostgres, "{}");
-
-        entity.HasIndex(e => new { e.HouseholdId, e.Status });
+        entity.Property(e => e.Name).IsRequired().HasMaxLength(200);
+        entity.Property(e => e.TokenHash).IsRequired().HasMaxLength(128);
+        entity.HasIndex(e => e.TokenHash).IsUnique();
+        entity.HasIndex(e => e.HouseholdId);
 
         entity.HasOne(e => e.Household)
-            .WithMany(h => h.MediaJobs)
+            .WithMany(h => h.CompanionTokens)
             .HasForeignKey(e => e.HouseholdId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        entity.HasOne(e => e.ResultAlbum)
+        entity.HasOne(e => e.CreatedByUser)
             .WithMany()
-            .HasForeignKey(e => e.ResultAlbumId)
+            .HasForeignKey(e => e.CreatedByUserId)
             .OnDelete(DeleteBehavior.SetNull);
     }
 
