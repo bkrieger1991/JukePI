@@ -1,0 +1,255 @@
+using System.Net;
+using System.Security.Claims;
+using System.Text.Encodings.Web;
+using JoniBox.Cloud.Web.Data;
+using JoniBox.Cloud.Web.Endpoints;
+using JoniBox.Cloud.Web.Options;
+using JoniBox.Cloud.Web.Services;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace JoniBox.Cloud.Tests;
+
+public sealed class WebAppIntegrationTests : IClassFixture<WebAppIntegrationTests.TestWebApplicationFactory>
+{
+    private readonly TestWebApplicationFactory _factory;
+
+    public WebAppIntegrationTests(TestWebApplicationFactory factory)
+    {
+        _factory = factory;
+    }
+
+    [Fact]
+    public async Task HealthAndPwaAssets_ReturnSuccessAnonymously()
+    {
+        using var client = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var health = await client.GetAsync("/health");
+        Assert.Equal(HttpStatusCode.OK, health.StatusCode);
+
+        var manifest = await client.GetAsync("/manifest.webmanifest");
+        Assert.Equal(HttpStatusCode.OK, manifest.StatusCode);
+        var manifestBody = await manifest.Content.ReadAsStringAsync();
+        Assert.Contains("JoniBox", manifestBody);
+
+        var sw = await client.GetAsync("/sw.js");
+        Assert.Equal(HttpStatusCode.OK, sw.StatusCode);
+        var swBody = await sw.Content.ReadAsStringAsync();
+        Assert.Contains("/_blazor", swBody);
+        Assert.Contains("/offline.html", swBody);
+
+        var offline = await client.GetAsync("/offline.html");
+        Assert.Equal(HttpStatusCode.OK, offline.StatusCode);
+        var offlineBody = await offline.Content.ReadAsStringAsync();
+        Assert.Contains("Du bist momentan offline", offlineBody);
+    }
+
+    [Fact]
+    public async Task HomePage_Unauthenticated_TriggersAuthenticationChallenge()
+    {
+        using var client = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var response = await client.GetAsync("/");
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AccountLogin_WhenAuth0Unconfigured_ReturnsGermanServiceUnavailableProblem()
+    {
+        using var client = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var response = await client.GetAsync("/account/login");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Contains("Anmeldung nicht konfiguriert", body);
+    }
+
+    [Fact]
+    public async Task HomePage_Authenticated_RendersMudBlazorShellAndProvisions5GiBHousehold()
+    {
+        using var client = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        client.DefaultRequestHeaders.Add("X-Test-User-Sub", "auth0|integration-parent");
+        client.DefaultRequestHeaders.Add("X-Test-User-Name", "Laura");
+
+        var response = await client.GetAsync("/");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var html = await response.Content.ReadAsStringAsync();
+
+        Assert.Contains("Übersicht", html);
+        Assert.Contains("Entdecken", html);
+        Assert.Contains("Mediathek", html);
+        Assert.Contains("Durchsagen", html);
+        Assert.Contains("Wecker", html);
+        Assert.Contains("Einstellungen", html);
+        Assert.Contains("5,00 GiB", html);
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var user = await db.Users
+            .Include(u => u.HouseholdMemberships)
+            .ThenInclude(m => m.Household)
+            .FirstOrDefaultAsync(u => u.Auth0Sub == "auth0|integration-parent");
+
+        Assert.NotNull(user);
+        Assert.Single(user.HouseholdMemberships);
+        Assert.Equal(StorageOptions.DefaultQuota5GiB, user.HouseholdMemberships.First().Household.StorageQuotaBytes);
+    }
+
+    [Fact]
+    public async Task InvitePage_RendersHouseholdNameForValidInvite()
+    {
+        string rawToken;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var inviteService = scope.ServiceProvider.GetRequiredService<IHouseholdInviteService>();
+
+            var ownerUser = new Web.Data.Entities.User
+            {
+                Auth0Sub = "auth0|invite-owner",
+                Email = "owner@test.de",
+                DisplayName = "Elternteil 1"
+            };
+            var household = new Web.Data.Entities.Household { Name = "Familie Sonnenschein" };
+            db.Users.Add(ownerUser);
+            db.Households.Add(household);
+            db.HouseholdMembers.Add(new Web.Data.Entities.HouseholdMember
+            {
+                Household = household,
+                User = ownerUser,
+                Role = Web.Data.Entities.HouseholdRole.Owner
+            });
+            await db.SaveChangesAsync();
+
+            var created = await inviteService.CreateInviteAsync(household.Id, ownerUser.Id);
+            rawToken = created.RawToken;
+        }
+
+        using var client = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var response = await client.GetAsync($"/invite/{rawToken}");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var html = await response.Content.ReadAsStringAsync();
+        Assert.Contains("Familie Sonnenschein", html);
+        Assert.Contains("Mit Auth0 anmelden", html);
+        Assert.Contains("components-reconnect-modal", html);
+    }
+
+    [Theory]
+    [InlineData(null, "/")]
+    [InlineData("", "/")]
+    [InlineData("/settings", "/settings")]
+    [InlineData("/invite/abc123", "/invite/abc123")]
+    [InlineData("//evil.example/phish", "/")]
+    [InlineData("https://evil.example/phish", "/")]
+    [InlineData("/\\evil.example", "/")]
+    public void SanitizeReturnUrl_PreventsOpenRedirects(string? input, string expected)
+    {
+        Assert.Equal(expected, AuthEndpoints.SanitizeReturnUrl(input));
+    }
+
+    public sealed class TestWebApplicationFactory : WebApplicationFactory<Program>
+    {
+        private readonly SqliteConnection _sqliteConnection;
+
+        public TestWebApplicationFactory()
+        {
+            _sqliteConnection = new SqliteConnection("DataSource=:memory:");
+            _sqliteConnection.Open();
+        }
+
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            builder.UseEnvironment("Development");
+            builder.ConfigureAppConfiguration((_, config) =>
+            {
+                config.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Database:AutoMigrate"] = "false",
+                    ["Auth0:Domain"] = "",
+                    ["Auth0:ClientId"] = "",
+                    ["Auth0:ClientSecret"] = "",
+                    ["Storage:DataProtectionKeysPath"] = Path.Combine(Path.GetTempPath(), $"jb-test-dpkeys-{Guid.NewGuid():N}")
+                });
+            });
+
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<DbContextOptions<AppDbContext>>();
+                services.RemoveAll<IDbContextOptionsConfiguration<AppDbContext>>();
+                services.RemoveAll<AppDbContext>();
+
+                services.AddDbContext<AppDbContext>(options =>
+                    options.UseSqlite(_sqliteConnection));
+
+                services.AddAuthentication(options =>
+                {
+                    options.DefaultAuthenticateScheme = TestAuthHandler.SchemeName;
+                    options.DefaultChallengeScheme = TestAuthHandler.SchemeName;
+                    options.DefaultScheme = TestAuthHandler.SchemeName;
+                }).AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(TestAuthHandler.SchemeName, _ => { });
+
+                using var sp = services.BuildServiceProvider();
+                using var scope = sp.CreateScope();
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                db.Database.EnsureCreated();
+            });
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            if (disposing)
+            {
+                _sqliteConnection.Dispose();
+            }
+        }
+    }
+
+    private sealed class TestAuthHandler : AuthenticationHandler<AuthenticationSchemeOptions>
+    {
+        public const string SchemeName = "TestScheme";
+
+        public TestAuthHandler(
+            IOptionsMonitor<AuthenticationSchemeOptions> options,
+            ILoggerFactory logger,
+            UrlEncoder encoder)
+            : base(options, logger, encoder)
+        {
+        }
+
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+        {
+            if (!Request.Headers.TryGetValue("X-Test-User-Sub", out var subValues) ||
+                string.IsNullOrWhiteSpace(subValues.ToString()))
+            {
+                return Task.FromResult(AuthenticateResult.NoResult());
+            }
+
+            var sub = subValues.ToString();
+            var name = Request.Headers.TryGetValue("X-Test-User-Name", out var nameValues)
+                ? nameValues.ToString()
+                : "TestUser";
+
+            var claims = new[]
+            {
+                new Claim("sub", sub),
+                new Claim("name", name),
+                new Claim(ClaimTypes.Email, $"{name.ToLowerInvariant()}@test.local")
+            };
+
+            var identity = new ClaimsIdentity(claims, SchemeName);
+            var principal = new ClaimsPrincipal(identity);
+            var ticket = new AuthenticationTicket(principal, SchemeName);
+            return Task.FromResult(AuthenticateResult.Success(ticket));
+        }
+    }
+}
