@@ -1,79 +1,77 @@
 /* JoniBox Parent PWA Service Worker (root scope '/') */
 
-const CACHE_NAME = "jonibox-pwa-v3";
+const CACHE_NAME = 'jonibox-pwa-v5'
 const APP_SHELL_URLS = [
-  "/",
-  "/manifest.webmanifest",
-  "/web/styles.css",
-  "/web/api.js",
-  "/web/app.js",
-  "/web/views/home.js",
-  "/web/views/announce.js",
-  "/web/views/alarms.js",
-  "/web/views/library.js",
-  "/web/views/settings.js",
-  "/web/icons/icon-192.png",
-  "/web/icons/icon-512.png"
-];
+  '/',
+  '/manifest.webmanifest',
+  '/web/icons/icon-192.png',
+  '/web/icons/icon-512.png'
+]
 
-self.addEventListener("install", (event) => {
+self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL_URLS)).catch(() => undefined)
-  );
-  self.skipWaiting();
-});
+  )
+  self.skipWaiting()
+})
 
-self.addEventListener("activate", (event) => {
+self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((key) => key !== CACHE_NAME)
-          .map((key) => caches.delete(key))
-      )
+      Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)))
     )
-  );
-  self.clients.claim();
-});
+  )
+  self.clients.claim()
+})
 
-self.addEventListener("fetch", (event) => {
-  const req = event.request;
-  if (req.method !== "GET") {
-    return;
+self.addEventListener('fetch', (event) => {
+  const req = event.request
+  if (req.method !== 'GET') {
+    return
   }
 
-  const url = new URL(req.url);
+  const url = new URL(req.url)
   if (url.origin !== self.location.origin) {
-    return;
+    return
   }
 
   // Never cache live API telemetry, mutations, or certificate onboarding endpoints.
-  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/setup")) {
-    return;
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/setup')) {
+    return
   }
 
-  // App shell: cache-first with background revalidation; fall back to cached '/' on offline navigations.
+  // Network-first for HTML navigation & root shell so new deployments take effect immediately.
+  if (req.mode === 'navigate' || url.pathname === '/' || url.pathname === '/manifest.webmanifest') {
+    event.respondWith(
+      fetch(req)
+        .then((response) => {
+          if (response && response.ok && response.type === 'basic') {
+            const copy = response.clone()
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => undefined)
+          }
+          return response
+        })
+        .catch(() =>
+          caches.match(req).then((cached) => cached || caches.match('/'))
+        )
+    )
+    return
+  }
+
+  // Hashed Vite assets & icons: cache-first with background revalidation.
   event.respondWith(
     caches.match(req).then((cached) => {
       const networkFetch = fetch(req)
         .then((response) => {
-          if (response && response.ok && response.type === "basic") {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => undefined);
+          if (response && response.ok && response.type === 'basic') {
+            const copy = response.clone()
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => undefined)
           }
-          return response;
+          return response
         })
-        .catch(() => {
-          if (cached) {
-            return cached;
-          }
-          if (req.mode === "navigate") {
-            return caches.match("/");
-          }
-          return new Response("Offline", { status: 503, statusText: "Offline" });
-        });
+        .catch(() => cached || new Response('Offline', { status: 503, statusText: 'Offline' }))
 
-      return cached || networkFetch;
+      return cached || networkFetch
     })
-  );
-});
+  )
+})

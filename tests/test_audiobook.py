@@ -1,40 +1,23 @@
-"""Unit and integration tests for audiobook progress persistence, 10s resume rewind, and UI toggle."""
+"""Unit and integration tests for audiobook progress persistence and 10s resume rewind."""
 
-import gc
-import io
 import json
 import os
 import tempfile
 import unittest
 from unittest.mock import MagicMock
 
-import customtkinter as ctk
 from fastapi.testclient import TestClient
-from PIL import Image
 
-from jonibox.api.server import APIServer, create_app
+from jonibox.api.server import create_app
 from jonibox.audio_engine import AudioEngine, PlaybackStatus
 from jonibox.config_manager import ConfigManager
 from jonibox.library_scanner import LibraryScanner
 from jonibox.state_machine import ScreenMode, StateMachine
-from jonibox_manager.models import SpotifyAlbumMetadata, SpotifyTrackPreview
-from jonibox_manager.spotify_importer import SpotifyImporter
-from jonibox_manager.transport import LocalNetworkTransport
-from jonibox_manager.ui.app import JoniBoxManagerApp
-from jonibox_manager.ui.views.spotify_importer_view import SpotifyImporterView
 
 
 def _make_minimal_mp3_bytes() -> bytes:
     """Return valid minimal MPEG-1 Layer III frames for mutagen and scanner tests."""
     return (b"\xff\xfb\x90\x00" + b"\x00" * 413) * 3
-
-
-def _make_png_bytes(width: int = 400, height: int = 400) -> bytes:
-    """Create in-memory RGB PNG bytes."""
-    img = Image.new("RGB", (width, height), (43, 125, 233))
-    buf = io.BytesIO()
-    img.save(buf, format="PNG")
-    return buf.getvalue()
 
 
 def _create_album_dir(
@@ -52,44 +35,6 @@ def _create_album_dir(
         with open(os.path.join(album_dir, track), "wb") as handle:
             handle.write(_make_minimal_mp3_bytes())
     return album_dir
-
-
-def _destroy_ctk_safely(window: ctk.CTk) -> None:
-    """Cancel pending after-callbacks and tear down CustomTkinter cleanly."""
-    try:
-        for after_id in window.tk.call("after", "info"):
-            try:
-                window.after_cancel(after_id)
-            except Exception:
-                pass
-    except Exception:
-        pass
-    try:
-        window.destroy()
-    finally:
-        gc.collect()
-
-
-class _FakeSpotDLProcess:
-    """Minimal spotdl CLI process stub emitting completion lines."""
-
-    def __init__(self, stdout_lines: list[str], returncode: int = 0) -> None:
-        self._lines = stdout_lines
-        self._returncode = returncode
-        self._done = False
-        self.stdout = self._iter_lines()
-
-    def _iter_lines(self):
-        for line in self._lines:
-            yield f"{line}\n"
-        self._done = True
-
-    def poll(self):
-        return self._returncode if self._done else None
-
-    def wait(self, timeout=None):
-        self._done = True
-        return self._returncode
 
 
 class TestLibraryScannerAudiobook(unittest.TestCase):
@@ -364,52 +309,10 @@ class TestStateMachineAudiobookResume(unittest.TestCase):
         )
 
 
-class TestManagerAudiobookToggleAndDeployment(unittest.TestCase):
-    """Tests for the manager GUI audiobook toggle, REST API, and Spotify/local deployment."""
+class TestAudiobookUploadAPI(unittest.TestCase):
+    """Tests for uploading audiobooks with audiobook=true via the REST API."""
 
-    def test_importer_view_toggle_and_library_badge(self) -> None:
-        root = ctk.CTk()
-        root.withdraw()
-        self.addCleanup(lambda: _destroy_ctk_safely(root))
-
-        view = SpotifyImporterView(root)
-        self.assertFalse(view.is_audiobook())
-        self.assertFalse(view.get_audiobook())
-
-        self.assertTrue(view.toggle_audiobook())
-        self.assertTrue(view.is_audiobook())
-        view.set_audiobook(False)
-        self.assertFalse(view.is_audiobook())
-
-        # display_metadata with audiobook=True flips toggle on
-        meta = SpotifyAlbumMetadata(
-            source_url="https://open.spotify.com/album/4xK1abcDEF9876543210",
-            canonical_url="https://open.spotify.com/album/4xK1abcDEF9876543210",
-            spotify_id="4xK1abcDEF9876543210",
-            title="Hörbuch",
-            artist="Sprecher",
-            track_count=1,
-            tracks=[SpotifyTrackPreview(1, "Kapitel 1", "Sprecher", 60)],
-            audiobook=True,
-        )
-        view.display_metadata(meta)
-        self.assertTrue(view.is_audiobook())
-
-        view.update_library_list(
-            [
-                {
-                    "id": "Hoerbuch",
-                    "tag_id": "BOOK_7",
-                    "titel": "Der kleine Hobbit",
-                    "interpret": "Tolkien",
-                    "track_count": 3,
-                    "audiobook": True,
-                }
-            ]
-        )
-        self.assertIn("1 Album", view.library_count_label.cget("text"))
-
-    def test_api_upload_and_manager_end_to_end_spotify_and_local_audiobook(self) -> None:
+    def test_api_upload_audiobook_flag(self) -> None:
         tmpdir = tempfile.TemporaryDirectory()
         self.addCleanup(tmpdir.cleanup)
 
@@ -444,109 +347,6 @@ class TestManagerAudiobookToggleAndDeployment(unittest.TestCase):
         )
         self.assertEqual(upload_resp.status_code, 200)
         self.assertTrue(upload_resp.json()["album"]["audiobook"])
-
-        # Live server for JoniBoxManagerApp end-to-end tests
-        server = APIServer(
-            config_manager=config_manager,
-            state_machine=sm,
-            library_scanner=scanner,
-            host="127.0.0.1",
-            port=0,
-        )
-        self.assertTrue(server.start(startup_timeout=3.0))
-        self.addCleanup(lambda: server.stop(timeout=3.0))
-
-        transport = LocalNetworkTransport(host="127.0.0.1", port=server.bound_port, timeout=3.0)
-        self.addCleanup(transport.close)
-
-        mock_http = MagicMock()
-        mock_http.get.return_value = MagicMock(ok=True, content=_make_png_bytes())
-
-        def _fake_meta(_canonical_url: str) -> dict:
-            return {
-                "title": "Spotify Hörbuch",
-                "artist": "Erzähler",
-                "cover_url": "https://i.scdn.co/image/fake",
-                "tracks": [
-                    {
-                        "track_number": 1,
-                        "title": "Kapitel 1",
-                        "artist": "Erzähler",
-                        "duration_seconds": 90,
-                        "track_url": "https://open.spotify.com/track/1234567890",
-                    }
-                ],
-            }
-
-        def _fake_popen(cmd, **_kwargs):
-            out_dir = os.path.dirname(cmd[cmd.index("--output") + 1])
-            os.makedirs(out_dir, exist_ok=True)
-            with open(os.path.join(out_dir, "1 - Kapitel 1.mp3"), "wb") as handle:
-                handle.write(_make_minimal_mp3_bytes())
-            return _FakeSpotDLProcess(["Found 1 songs in Spotify Hörbuch (Album)", "1/1 complete"])
-
-        importer = SpotifyImporter(
-            transport=transport,
-            metadata_fetcher=_fake_meta,
-            subprocess_factory=_fake_popen,
-            spotdl_executable="spotdl",
-            http_session=mock_http,
-        )
-        gui = JoniBoxManagerApp(
-            transport=transport,
-            importer=importer,
-            auto_connect=False,
-            confirm_actions=False,
-        )
-        gui.withdraw()
-        self.addCleanup(lambda: _destroy_ctk_safely(gui))
-        gui.connect_manual_now()
-        gui.switch_view("importer")
-
-        # 1) Spotify album marked as audiobook via GUI toggle
-        gui.spotify_importer_view.set_source_mode("spotify")
-        gui.spotify_importer_view.set_spotify_url("https://open.spotify.com/album/4xK1abcDEF9876543210")
-        gui.spotify_importer_view.set_tag_id("SPOT_BOOK")
-        gui.spotify_importer_view.set_audiobook(True)
-        gui.spotify_importer_view.set_transfer_mode("rest")
-        spot_res = gui.deploy_spotify_album_now()
-        self.assertIsNotNone(spot_res)
-        assert spot_res is not None
-        self.assertTrue(spot_res.success, spot_res.error_message)
-        self.assertTrue(spot_res.audiobook)
-
-        indexed_spot = scanner.get_album("SPOT_BOOK")
-        self.assertIsNotNone(indexed_spot)
-        assert indexed_spot is not None
-        self.assertTrue(indexed_spot.audiobook)
-        with open(os.path.join(indexed_spot.path, "album.json"), "r", encoding="utf-8") as handle:
-            self.assertTrue(json.load(handle)["audiobook"])
-
-        # 2) Local directory marked as audiobook via GUI toggle
-        local_src = os.path.join(tmpdir.name, "local_src")
-        os.makedirs(local_src, exist_ok=True)
-        for idx in (1, 2):
-            with open(os.path.join(local_src, f"{idx:02d} - Teil {idx}.mp3"), "wb") as handle:
-                handle.write(_make_minimal_mp3_bytes())
-
-        gui.spotify_importer_view.set_source_mode("local")
-        gui.spotify_importer_view.set_local_directory(local_src)
-        gui.load_spotify_metadata_now()
-        gui.spotify_importer_view.set_tag_id("LOCAL_BOOK")
-        gui.spotify_importer_view.set_audiobook(True)
-        gui.spotify_importer_view.set_transfer_mode("rest")
-        local_res = gui.deploy_spotify_album_now()
-        self.assertIsNotNone(local_res)
-        assert local_res is not None
-        self.assertTrue(local_res.success, local_res.error_message)
-        self.assertTrue(local_res.audiobook)
-
-        indexed_local = scanner.get_album("LOCAL_BOOK")
-        self.assertIsNotNone(indexed_local)
-        assert indexed_local is not None
-        self.assertTrue(indexed_local.audiobook)
-        with open(os.path.join(indexed_local.path, "album.json"), "r", encoding="utf-8") as handle:
-            self.assertTrue(json.load(handle)["audiobook"])
 
 
 if __name__ == "__main__":

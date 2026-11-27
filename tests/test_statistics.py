@@ -1,24 +1,19 @@
 """Unit and integration tests for per-album and per-track playback statistics."""
 
-import gc
 import json
 import os
 import tempfile
 import unittest
 from unittest.mock import MagicMock
 
-import customtkinter as ctk
 from fastapi.testclient import TestClient
 
-from jonibox.api.server import APIServer, create_app
+from jonibox.api.server import create_app
 from jonibox.audio_engine import AudioEngine, PlaybackStatus
 from jonibox.config_manager import ConfigManager
 from jonibox.library_scanner import LibraryScanner
 from jonibox.state_machine import ScreenMode, StateMachine
 from jonibox.statistics_manager import STATISTICS_FILENAME, StatisticsManager
-from jonibox_manager.transport import LocalNetworkTransport
-from jonibox_manager.ui.app import JoniBoxManagerApp
-from jonibox_manager.ui.theme import ACCENT_PRIMARY, ACCENT_SECONDARY
 
 
 def _create_album_dir(
@@ -410,189 +405,6 @@ class TestPlaybackStatistics(unittest.TestCase):
         self.assertEqual(data["tracks"]["02 - Hauptteil.mp3"]["play_count"], 2)
         self.assertEqual(data["tracks"]["02 - Hauptteil.mp3"]["skipped_count"], 1)
         self.assertEqual(data["tracks"]["02 - Hauptteil.mp3"]["aborted_count"], 1)
-
-
-def _destroy_ctk_safely(window: ctk.CTk) -> None:
-    """Cancel pending CustomTkinter callbacks and destroy the window cleanly."""
-    try:
-        for after_id in window.tk.call("after", "info"):
-            try:
-                window.after_cancel(after_id)
-            except Exception:
-                pass
-    except Exception:
-        pass
-    try:
-        window.destroy()
-    finally:
-        gc.collect()
-
-
-class TestManagerStatisticsIntegration(unittest.TestCase):
-    """Tests for /api/library/statistics, 3-area navigation, and StatisticsDashboardView."""
-
-    def setUp(self) -> None:
-        self.tmpdir = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmpdir.cleanup)
-        self.music_dir = os.path.join(self.tmpdir.name, "music")
-        os.makedirs(self.music_dir, exist_ok=True)
-
-        _create_album_dir(
-            self.music_dir,
-            "Album_A",
-            "TAG_A",
-            "Die drei ??? - Gespensterschloss",
-            "Die drei ???",
-        )
-        _create_album_dir(
-            self.music_dir,
-            "Album_B",
-            "TAG_B",
-            "Kinderlieder",
-            "Chor",
-            tracks=("01 - Lied 1.mp3", "02 - Lied 2.mp3"),
-            audiobook=True,
-        )
-
-        self.config_manager = ConfigManager(
-            config_path=os.path.join(self.tmpdir.name, "config.json")
-        )
-        self.config_manager.save()
-        self.scanner = LibraryScanner(music_dir=self.music_dir)
-        self.scanner.scan()
-
-        self.driver = _MockAudioDriver(track_count=3, duration=100.0)
-        self.stats_manager = StatisticsManager()
-        self.sm = StateMachine(
-            config_manager=self.config_manager,
-            library_scanner=self.scanner,
-            audio_engine=self.driver.engine,
-            statistics_manager=self.stats_manager,
-        )
-
-        # Record realistic statistics across Album A (1 completed + 1 skipped) and Album B (1 aborted)
-        self.sm.on_tag_placed("TAG_A", now=1000.0)
-        self.driver.time_pos = 95.0
-        self.sm.update(now=1095.0)
-        self.sm.next_track(now=1095.0)
-        self.driver.time_pos = 15.0
-        self.sm.update(now=1110.0)
-        self.sm.next_track(now=1110.0)
-        self.sm.on_tag_removed("TAG_A", now=1110.0)
-        self.sm.update(now=1122.0)
-
-        self.sm.on_tag_placed("TAG_B", now=1200.0)
-        self.driver.time_pos = 20.0
-        self.sm.update(now=1220.0)
-        self.sm.on_tag_removed("TAG_B", now=1220.0)
-        self.sm.update(now=1232.0)
-
-        self.server = APIServer(
-            config_manager=self.config_manager,
-            state_machine=self.sm,
-            library_scanner=self.scanner,
-            host="127.0.0.1",
-            port=0,
-        )
-        self.assertTrue(self.server.start(startup_timeout=3.0))
-        self.addCleanup(lambda: self.server.stop(timeout=3.0))
-
-        self.transport = LocalNetworkTransport(
-            host="127.0.0.1",
-            port=self.server.bound_port,
-            timeout=3.0,
-        )
-        self.addCleanup(self.transport.close)
-
-    def test_aggregated_endpoint_and_transport_methods(self) -> None:
-        raw = self.transport.get_statistics()
-        self.assertEqual(raw["status"], "ok")
-        self.assertEqual(raw["summary"]["total_albums"], 2)
-        self.assertEqual(raw["summary"]["albums_played"], 2)
-        self.assertEqual(raw["summary"]["total_album_plays"], 2)
-        self.assertEqual(raw["summary"]["total_track_plays"], 3)
-        self.assertEqual(raw["summary"]["total_track_completions"], 1)
-        self.assertEqual(raw["summary"]["total_track_skips"], 1)
-        self.assertEqual(raw["summary"]["total_track_aborts"], 1)
-        self.assertAlmostEqual(raw["summary"]["total_listen_seconds"], 130.0)
-
-        overview = self.transport.get_library_statistics()
-        self.assertEqual(len(overview.albums), 2)
-        self.assertEqual(overview.total_track_completions, 1)
-
-        single = self.transport.get_album_statistics("TAG_A")
-        self.assertEqual(single["tag_id"], "TAG_A")
-        self.assertEqual(single["track_count"], 3)
-        self.assertEqual(single["tracks"]["01 - Intro.mp3"]["completed_count"], 1)
-        self.assertEqual(single["tracks"]["02 - Hauptteil.mp3"]["skipped_count"], 1)
-
-    def test_manager_three_area_navigation_and_statistics_dashboard(self) -> None:
-        app = JoniBoxManagerApp(
-            transport=self.transport,
-            auto_connect=False,
-            confirm_actions=False,
-        )
-        app.withdraw()
-        self.addCleanup(lambda: _destroy_ctk_safely(app))
-
-        # Verify 3-tab navigation switching & button highlights
-        app.update()
-        self.assertEqual(app._active_view, "dashboard")
-        self.assertEqual(app.dashboard_tab_button.cget("fg_color"), ACCENT_PRIMARY)
-        self.assertEqual(app.settings_tab_button.cget("fg_color"), ACCENT_SECONDARY)
-        self.assertEqual(app.importer_tab_button.cget("fg_color"), ACCENT_SECONDARY)
-        self.assertTrue(bool(app.dashboard_container.grid_info()))
-        self.assertFalse(bool(app.settings_view._parent_frame.grid_info()))
-        self.assertFalse(bool(app.spotify_importer_view._parent_frame.grid_info()))
-
-        app.settings_tab_button.invoke()
-        app.update()
-        self.assertEqual(app._active_view, "settings")
-        self.assertEqual(app.settings_tab_button.cget("fg_color"), ACCENT_PRIMARY)
-        self.assertEqual(app.dashboard_tab_button.cget("fg_color"), ACCENT_SECONDARY)
-        self.assertFalse(bool(app.dashboard_container.grid_info()))
-        self.assertTrue(bool(app.settings_view._parent_frame.grid_info()))
-        self.assertFalse(bool(app.spotify_importer_view._parent_frame.grid_info()))
-
-        app.importer_tab_button.invoke()
-        app.update()
-        self.assertEqual(app._active_view, "importer")
-        self.assertEqual(app.importer_tab_button.cget("fg_color"), ACCENT_PRIMARY)
-        self.assertFalse(bool(app.dashboard_container.grid_info()))
-        self.assertFalse(bool(app.settings_view._parent_frame.grid_info()))
-        self.assertTrue(bool(app.spotify_importer_view._parent_frame.grid_info()))
-
-        app.dashboard_tab_button.invoke()
-        app.update()
-        self.assertEqual(app._active_view, "dashboard")
-
-        # Connect to live server -> statistics dashboard renders KPIs, albums, and tracks
-        health = app.connect_manual_now()
-        self.assertTrue(health.connected)
-        app.update()
-
-        self.assertIsNotNone(app.last_statistics)
-        self.assertIn("2 Min. 10 Sek.", app.statistics_view.total_listen_time_label.cget("text"))
-        self.assertIn("2 Starts", app.statistics_view.album_plays_label.cget("text"))
-        self.assertIn("3 Lieder gehört", app.statistics_view.track_plays_label.cget("text"))
-        breakdown = app.statistics_view.completion_breakdown_label.cget("text")
-        self.assertIn("1 durchgehört", breakdown)
-        self.assertIn("1 geskippt", breakdown)
-        self.assertIn("1 abgebrochen", breakdown)
-
-        # Select Album B and verify per-album track breakdown updates
-        app.statistics_view.select_album("TAG_B")
-        app.update()
-        self.assertIn("1 Starts", app.statistics_view.selected_album_summary_label.cget("text"))
-        detail_labels = [
-            w.cget("text")
-            for row in app.statistics_view.album_tracks_frame.winfo_children()
-            for w in row.winfo_children()
-            if isinstance(w, ctk.CTkLabel)
-        ]
-        self.assertTrue(any("01 - Lied 1.mp3" in text for text in detail_labels))
-        self.assertTrue(any("1 abgebrochen" in text for text in detail_labels))
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -11,12 +11,11 @@ import zipfile
 from fastapi.testclient import TestClient
 
 from jonibox.alarm_manager import AlarmEntry, AlarmManager
-from jonibox.api.server import APIServer, create_app
+from jonibox.api.server import create_app
 from jonibox.backup_manager import BackupManager
 from jonibox.config_manager import ConfigManager
 from jonibox.library_scanner import LibraryScanner
 from jonibox.state_machine import StateMachine
-from jonibox_manager.transport import LocalNetworkTransport
 
 
 def _make_minimal_mp3_bytes() -> bytes:
@@ -286,34 +285,6 @@ class TestBackupManagerAndAPI(unittest.TestCase):
         )
         self.assertEqual(apply_resp.status_code, 200)
         self.assertFalse(os.path.exists(self.album_dir))
-
-    def test_local_network_transport_backup_roundtrip(self) -> None:
-        server = APIServer(
-            config_manager=self.config_manager,
-            state_machine=self.state_machine,
-            library_scanner=self.scanner,
-            host="127.0.0.1",
-            port=0,
-            alarm_manager=self.alarm_manager,
-        )
-        self.assertTrue(server.start())
-        try:
-            transport = LocalNetworkTransport(
-                host="127.0.0.1",
-                port=server.bound_port,
-                api_token="super-secret-token-123",
-            )
-            zip_bytes, filename = transport.download_backup_snapshot()
-            self.assertTrue(filename.startswith("jonibox-snapshot-"))
-            self.assertTrue(filename.endswith(".zip"))
-            self.assertGreater(len(zip_bytes), 100)
-
-            preview = transport.restore_backup_snapshot(zip_bytes, dry_run=True)
-            self.assertTrue(preview["dry_run"])
-            self.assertEqual(len(preview["matched_albums"]), 1)
-            transport.close()
-        finally:
-            server.stop()
 
 
 if __name__ == "__main__":

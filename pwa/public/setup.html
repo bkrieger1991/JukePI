@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>JoniBox HTTPS & Zertifikat-Einrichtung</title>
+  <link rel="stylesheet" href="/web/styles.css" />
+</head>
+<body>
+  <div class="app-shell" style="padding-bottom: 32px;">
+    <header class="mini-player">
+      <div class="mini-player-left">
+        <span class="brand-mark">🔒</span>
+        <div class="mini-player-text">
+          <strong id="setupTitle">JoniBox HTTPS-Einrichtung</strong>
+          <div class="mini-track">Einmaliges Vertrauen für App-Installation & Mikrofon</div>
+        </div>
+      </div>
+      <a href="/" class="btn btn-secondary btn-sm">Zur App</a>
+    </header>
+
+    <main class="view-container">
+      <div class="card">
+        <h2>1. Lokales Stammzertifikat laden</h2>
+        <p class="hint">
+          Damit iPhone, Android und Windows die JoniBox als sichere HTTPS-App ohne Warnung
+          öffnen (inkl. Home-Bildschirm-Installation, Mikrofon-Aufnahme & Android Web-NFC),
+          einmal das lokale JoniBox-Zertifikat installieren.
+        </p>
+        <div id="certStatusBox" class="feedback">Prüfe Zertifikat-Status …</div>
+        <div class="row">
+          <a id="downloadCertBtn" href="/setup/ca.crt" class="btn btn-primary">📜 JoniBox Zertifikat laden (.crt)</a>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>2. Anleitung nach Gerät</h2>
+
+        <h3>📱 iPhone / iPad (iOS & iPadOS)</h3>
+        <ol class="hint" style="padding-left: 18px; display: flex; flex-direction: column; gap: 6px;">
+          <li>Auf <strong>„JoniBox Zertifikat laden“</strong> tippen und <em>„Zulassen“</em> wählen.</li>
+          <li><strong>Einstellungen → Allgemein → VPN & Geräteverwaltung</strong> öffnen und das Profil <em>JoniBox Local Root CA</em> installieren.</li>
+          <li><strong>Einstellungen → Allgemein → Info → Zertifikatsvertrauenseinstellungen</strong> öffnen und <strong>vollständiges Vertrauen</strong> für JoniBox aktivieren.</li>
+          <li>Anschließend in Safari <strong id="httpsLinkHint">https://jonibox/</strong> öffnen und über <em>Teilen → Zum Home-Bildschirm</em> speichern.</li>
+        </ol>
+
+        <h3 style="margin-top: 14px;">🤖 Android (Chrome)</h3>
+        <ol class="hint" style="padding-left: 18px; display: flex; flex-direction: column; gap: 6px;">
+          <li>Zertifikat <code>jonibox-rootCA.crt</code> herunterladen.</li>
+          <li><strong>Einstellungen → Sicherheit → Verschlüsselung & Anmeldedaten → Zertifikat installieren → CA-Zertifikat</strong> wählen (Warnung bestätigen) und die Datei auswählen.</li>
+          <li>Danach <strong id="httpsLinkHintAndroid">https://jonibox/</strong> in Chrome öffnen und <em>„App installieren“</em> wählen.</li>
+        </ol>
+
+        <h3 style="margin-top: 14px;">💻 Windows</h3>
+        <ol class="hint" style="padding-left: 18px; display: flex; flex-direction: column; gap: 6px;">
+          <li><code>jonibox-rootCA.crt</code> öffnen → <em>Zertifikat installieren…</em> → <strong>Lokaler Computer</strong>.</li>
+          <li><strong>Vertrauenswürdige Stammzertifizierungsstellen</strong> auswählen und bestätigen.</li>
+        </ol>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    (async function () {
+      const box = document.getElementById("certStatusBox");
+      const btn = document.getElementById("downloadCertBtn");
+      try {
+        const resp = await fetch("/setup/status");
+        const data = await resp.json();
+        if (data.device_name) {
+          document.getElementById("setupTitle").textContent = data.device_name + " HTTPS-Einrichtung";
+        }
+        if (data.ca_available) {
+          box.textContent = "✓ Stammzertifikat auf der JoniBox bereit zum Download.";
+          box.className = "feedback ok";
+        } else {
+          box.textContent = "⚠️ Noch kein Root-CA-Zertifikat auf dem Pi erzeugt. Bitte auf dem Pi setup_https.sh ausführen.";
+          box.className = "feedback err";
+          btn.classList.add("hidden");
+        }
+      } catch (err) {
+        box.textContent = "Status konnte nicht geprüft werden.";
+        box.className = "feedback err";
+      }
+    })();
+  </script>
+</body>
+</html>

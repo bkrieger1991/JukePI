@@ -419,7 +419,13 @@ def create_library_router(
                 if safe_name.lower().endswith(".zip"):
                     zip_path = os.path.join(tmpdir, safe_name)
                     _write_upload_file(upload, zip_path)
-                    extracted_root = _safe_extract_zip(zip_path, stage_dir)
+                    try:
+                        extracted_root = _safe_extract_zip(zip_path, stage_dir)
+                    finally:
+                        try:
+                            os.unlink(zip_path)
+                        except OSError:
+                            pass
                     if extracted_root and not zip_root_folder:
                         zip_root_folder = extracted_root
                 else:

@@ -1,6 +1,5 @@
 """Automated unit tests for Milestone 15: Natural Announcement Voice (Piper TTS)."""
 
-import gc
 import json
 import os
 import shutil
@@ -11,7 +10,6 @@ import types
 import unittest
 from unittest.mock import MagicMock, patch
 
-import customtkinter as ctk
 from fastapi.testclient import TestClient
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -29,23 +27,6 @@ from jonibox.config_manager import (
 )
 from jonibox.library_scanner import LibraryScanner
 from jonibox.state_machine import StateMachine
-from jonibox_manager.ui.views.settings_view import SettingsView
-
-
-def _destroy_ctk_safely(window: ctk.CTk) -> None:
-    """Cancel pending after-callbacks and tear down CustomTkinter cleanly."""
-    try:
-        for after_id in window.tk.call("after", "info"):
-            try:
-                window.after_cancel(after_id)
-            except Exception:
-                pass
-    except Exception:
-        pass
-    try:
-        window.destroy()
-    finally:
-        gc.collect()
 
 
 def _find_posix_bash() -> str | None:
@@ -505,26 +486,6 @@ class TestPiperAPIAndUI(unittest.TestCase):
             self.assertEqual(chime_resp.status_code, 200)
             self.assertEqual(chime_resp.json()["tts_backend"], "chime_only")
             sm.dismiss_announcement()
-
-    def test_settings_view_piper_controls_roundtrip(self) -> None:
-        root = ctk.CTk()
-        root.withdraw()
-        self.addCleanup(lambda: _destroy_ctk_safely(root))
-        view = SettingsView(root)
-        cfg = JoniBoxConfig.from_dict(
-            {
-                "announcement": {
-                    "tts_engine": "piper",
-                    "piper_model": "/home/jonibox/assets/piper/de_DE-kerstin-low.onnx",
-                    "piper_length_scale": 1.15,
-                }
-            }
-        )
-        view.load_from_config(cfg)
-        payload = view.build_settings_payload()["announcement"]
-        self.assertEqual(payload["tts_engine"], "piper")
-        self.assertEqual(payload["piper_model"], "/home/jonibox/assets/piper/de_DE-kerstin-low.onnx")
-        self.assertAlmostEqual(payload["piper_length_scale"], 1.15, places=2)
 
     def test_setup_piper_script_uses_lf_and_valid_bash_syntax(self) -> None:
         script_path = os.path.join(_PROJECT_ROOT, "scripts", "setup_piper.sh")

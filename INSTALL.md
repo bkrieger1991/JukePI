@@ -228,6 +228,7 @@ journalctl -u jonibox.service -f
 JoniBox automatically starts an asynchronous FastAPI/Uvicorn REST server in a background thread alongside the Pygame kiosk and `mpv` player (default port `8080` configured via `network.api_port` in `/home/jonibox/config.json`).
 
 - **Optional API Token Authentication:** By default, `network.api_token` is `""` (open LAN access). If you configure a non-empty token string in `config.json`, clients must send either `Authorization: Bearer <token>` or `X-API-Token: <token>`.
+- **Windows 10/11 SMB Music Share (`\\jonibox\Musik` / `\\<Pi-IP>\Musik`):** Modern Windows 10/11 blocks unauthenticated SMB2/3 guest logons (`AllowInsecureGuestAuth=0`) and Debian `/home/jonibox` defaults to `0700` permissions, causing Windows Explorer to prompt for credentials even when `guest ok = yes` is set. `jonibox-install.sh` and `scripts/setup_smb.sh` (`.\deploy.ps1 -FixSmb` from Windows, or `sudo /home/jonibox/scripts/setup_smb.sh` on the Pi) fix `/home/jonibox` (`0755`), configure `[global]` (`map to guest = Bad User`, `server min protocol = SMB2`) and `[Musik]`, and provision Samba account `jonibox` (default LAN password `jonibox`, override via `JONIBOX_SMB_PASSWORD`). When Windows Explorer prompts, enter username `jonibox` / password `jonibox` with **"Remember my credentials"**; `JoniBox Manager` connects automatically using these credentials.
 - **Passwordless System Maintenance (`sudoers`):** To allow `POST /api/system/reboot`, `POST /api/system/shutdown`, and `POST /api/system/restart-player` to run `systemctl` as the `jonibox` user without a password prompt, create `/etc/sudoers.d/jonibox`:
 
 ```bash
@@ -430,6 +431,9 @@ $env:JONIBOX_SSH_USER = "jonibox"
 
 # Deploy AND quickly apply Milestone 6 kiosk/boot polish (skipping apt/pip checks)
 .\deploy.ps1 -Provision -KioskOnly
+
+# Repair/configure Samba [Musik] share & Windows 10/11 SMB credentials on an existing Pi
+.\deploy.ps1 -FixSmb
 
 # Also overwrite the Pi's config.json with the local template
 .\deploy.ps1 -OverwriteConfig

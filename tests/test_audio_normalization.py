@@ -2,13 +2,12 @@
 
 import json
 import os
-import subprocess
+import re
 import sys
 import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-import customtkinter as ctk
 from fastapi.testclient import TestClient
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -20,18 +19,6 @@ from jonibox.audio_engine import AudioEngine
 from jonibox.config_manager import AudioNormalizationConfig, ConfigManager, JoniBoxConfig
 from jonibox.library_scanner import LibraryScanner
 from jonibox.state_machine import StateMachine
-from jonibox_manager.audio_normalizer import (
-    analyze_track_loudness,
-    compute_album_loudness,
-    compute_replaygain_db,
-    dbtp_to_linear_peak,
-    has_replaygain_tags,
-    normalize_album_directory,
-    normalize_smb_library,
-    parse_ffmpeg_ebur128_output,
-    write_replaygain_tags,
-)
-from jonibox_manager.ui.views.settings_view import SettingsView
 
 
 _SAMPLE_EBUR128_STDERR = """\
@@ -258,168 +245,13 @@ class TestSettingsRESTAndWebApp(unittest.TestCase):
             self.assertEqual(body["audio_normalization"]["mode"], "track")
             self.assertFalse(body["audio_normalization"]["radio_leveling_enabled"])
 
-            js_resp = client.get("/web/views/settings.js")
-            self.assertEqual(js_resp.status_code, 200)
-            self.assertIn("setNormEnabled", js_resp.text)
-            self.assertIn("setNormMode", js_resp.text)
-            self.assertIn("setNormRadioLeveling", js_resp.text)
-
-
-class TestAudioNormalizerAndReplayGainTags(unittest.TestCase):
-    """Tests for EBU R128 parsing, lossless mutagen tagging, and SMB library scan."""
-
-    def test_parse_ebur128_and_gain_math(self) -> None:
-        parsed = parse_ffmpeg_ebur128_output(_SAMPLE_EBUR128_STDERR)
-        self.assertIsNotNone(parsed)
-        assert parsed is not None
-        lufs, peak_db = parsed
-        self.assertAlmostEqual(lufs, -14.2)
-        self.assertAlmostEqual(peak_db, -0.3)
-        self.assertAlmostEqual(compute_replaygain_db(lufs, -18.0), -3.8)
-        self.assertAlmostEqual(dbtp_to_linear_peak(0.0), 1.0)
-        self.assertIsNone(parse_ffmpeg_ebur128_output("Integrated loudness:\n  I: -inf LUFS"))
-
-    def test_write_and_detect_mp3_replaygain_tags(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir:
-            mp3_path = os.path.join(tmpdir, "01 - Lied.mp3")
-            _write_minimal_mp3(mp3_path)
-            self.assertFalse(has_replaygain_tags(mp3_path))
-
-            ok = write_replaygain_tags(
-                file_path=mp3_path,
-                track_gain_db=-3.8,
-                track_peak=0.966051,
-                album_gain_db=-3.5,
-                album_peak=0.966051,
-            )
-            self.assertTrue(ok)
-            self.assertTrue(has_replaygain_tags(mp3_path))
-
-            from mutagen.id3 import ID3
-
-            tags = ID3(mp3_path)
-            txxx_map = {frame.desc: frame.text[0] for frame in tags.getall("TXXX")}
-            self.assertEqual(txxx_map["REPLAYGAIN_TRACK_GAIN"], "-3.80 dB")
-            self.assertEqual(txxx_map["REPLAYGAIN_ALBUM_GAIN"], "-3.50 dB")
-            self.assertEqual(txxx_map["REPLAYGAIN_TRACK_PEAK"], "0.966051")
-
-    def test_normalize_album_directory_and_smb_library(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir:
-            album_untagged = os.path.join(tmpdir, "Album_Untagged")
-            album_tagged = os.path.join(tmpdir, "Album_Tagged")
-            album_radio = os.path.join(tmpdir, "Radio_Teddy")
-            os.makedirs(album_untagged)
-            os.makedirs(album_tagged)
-            os.makedirs(album_radio)
-
-            t1 = os.path.join(album_untagged, "01 - Track One.mp3")
-            t2 = os.path.join(album_untagged, "02 - Track Two.mp3")
-            _write_minimal_mp3(t1)
-            _write_minimal_mp3(t2)
-
-            t_already = os.path.join(album_tagged, "01 - Done.mp3")
-            _write_minimal_mp3(t_already)
-            write_replaygain_tags(t_already, -2.0, 0.8, -2.0, 0.8)
-
-            with open(os.path.join(album_radio, "album.json"), "w", encoding="utf-8") as handle:
-                json.dump({"tag_id": "R1", "type": "radio", "titel": "Radio"}, handle)
-
-            def fake_runner(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
-                return subprocess.CompletedProcess(
-                    args=cmd,
-                    returncode=0,
-                    stdout="",
-                    stderr=_SAMPLE_EBUR128_STDERR,
-                )
-
-            single = normalize_album_directory(
-                album_dir=album_untagged,
-                ffmpeg_executable="ffmpeg",
-                skip_if_tagged=False,
-                runner=fake_runner,
-            )
-            self.assertEqual(single.tagged_files, 2)
-            self.assertEqual(single.failed_files, 0)
-            self.assertAlmostEqual(single.album_gain_db or 0.0, -3.8)
-            self.assertTrue(has_replaygain_tags(t1))
-            self.assertTrue(has_replaygain_tags(t2))
-
-            summary = normalize_smb_library(
-                library_root=tmpdir,
-                ffmpeg_executable="ffmpeg",
-                skip_if_tagged=True,
-                runner=fake_runner,
-            )
-            self.assertEqual(summary.total_albums, 2)
-            self.assertEqual(summary.processed_albums, 2)
-            self.assertEqual(summary.skipped_files, 3)
-            self.assertEqual(summary.tagged_files, 0)
-
-    def test_analyze_track_loudness_handles_failure(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir:
-            mp3_path = os.path.join(tmpdir, "01.mp3")
-            _write_minimal_mp3(mp3_path)
-
-            def failing_runner(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
-                return subprocess.CompletedProcess(args=cmd, returncode=1, stdout="", stderr="err")
-
-            self.assertIsNone(analyze_track_loudness(mp3_path, "ffmpeg", runner=failing_runner))
-
-        m1 = analyze_track_loudness
-        self.assertIsNotNone(m1)
-        lufs, peak = compute_album_loudness(
-            [
-                analyze_track_loudness_sample(-14.0, 0.9),
-                analyze_track_loudness_sample(-18.0, 0.7),
-            ]
-        )
-        self.assertLess(lufs, -14.0)
-        self.assertGreater(lufs, -18.0)
-        self.assertAlmostEqual(peak, 0.9)
-
-
-def analyze_track_loudness_sample(lufs: float, peak_linear: float):
-    from jonibox_manager.audio_normalizer import TrackLoudnessMeasurement
-
-    return TrackLoudnessMeasurement(
-        file_path="dummy.mp3",
-        integrated_lufs=lufs,
-        true_peak_dbtp=-1.0,
-        peak_linear=peak_linear,
-        track_gain_db=compute_replaygain_db(lufs, -18.0),
-    )
-
-
-class TestSettingsViewNormalizationControls(unittest.TestCase):
-    """Tests for JoniBox Manager SettingsView audio_normalization round-trip."""
-
-    def test_settings_view_load_and_build_payload(self) -> None:
-        root = ctk.CTk()
-        root.withdraw()
-        try:
-            view = SettingsView(root)
-            cfg = JoniBoxConfig.from_dict(
-                {
-                    "audio_normalization": {
-                        "enabled": True,
-                        "mode": "track",
-                        "target_lufs": -18.0,
-                        "preamp_db": 1.0,
-                        "untagged_fallback_db": -3.0,
-                        "radio_leveling_enabled": False,
-                        "radio_gain_db": -4.0,
-                        "prevent_clipping": True,
-                    }
-                }
-            )
-            view.load_from_config(cfg)
-            payload = view.build_settings_payload()
-            self.assertTrue(payload["audio_normalization"]["enabled"])
-            self.assertEqual(payload["audio_normalization"]["mode"], "track")
-            self.assertFalse(payload["audio_normalization"]["radio_leveling_enabled"])
-            self.assertEqual(payload["audio_normalization"]["preamp_db"], 1.0)
-        finally:
-            root.destroy()
+            idx_resp = client.get("/")
+            self.assertEqual(idx_resp.status_code, 200)
+            js_assets = [a for a in re.findall(r'src="(/web/assets/[^"]+\.js)"', idx_resp.text)]
+            self.assertTrue(js_assets)
+            bundle_resp = client.get(js_assets[0])
+            self.assertEqual(bundle_resp.status_code, 200)
+            self.assertIn("ReplayGain", bundle_resp.text)
 
 
 if __name__ == "__main__":

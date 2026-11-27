@@ -1,7 +1,6 @@
 """Comprehensive unit tests for Milestone 11: Alarm Clock (Weckerfunktion)."""
 
 from datetime import datetime
-import gc
 import importlib
 import json
 import os
@@ -11,7 +10,6 @@ import types
 import unittest
 from unittest.mock import MagicMock, patch
 
-import customtkinter as ctk
 from fastapi.testclient import TestClient
 
 from jonibox.alarm_manager import (
@@ -27,27 +25,7 @@ from jonibox.config_manager import ConfigManager
 from jonibox.display_manager import DisplayManager
 from jonibox.library_scanner import LibraryScanner
 from jonibox.state_machine import ScreenMode, StateMachine
-from jonibox_manager.models import DeviceStatus
-from jonibox_manager.transport import LocalNetworkTransport
-from jonibox_manager.ui.views.alarms_view import AlarmsView
-from jonibox_manager.ui.views.status_dashboard import StatusDashboardView
 from tests.test_milestone2 import _build_fake_pygame
-
-
-def _destroy_ctk_safely(window: ctk.CTk) -> None:
-    """Cancel pending after-callbacks and tear down CustomTkinter cleanly."""
-    try:
-        for after_id in window.tk.call("after", "info"):
-            try:
-                window.after_cancel(after_id)
-            except Exception:
-                pass
-    except Exception:
-        pass
-    try:
-        window.destroy()
-    finally:
-        gc.collect()
 
 
 class TestAlarmManagerCore(unittest.TestCase):
@@ -448,47 +426,11 @@ class TestAlarmOverlayAPIAndManager(unittest.TestCase):
             )
             status_json = client.get("/api/status", headers=headers).json()
             self.assertEqual(status_json["alarm"]["state"], "ringing")
-
-            # Verify Manager telemetry model & views.
-            parsed_status = DeviceStatus.from_dict(status_json)
-            self.assertEqual(parsed_status.alarm.state, "ringing")
-            self.assertEqual(parsed_status.alarm.label, "Schultag")
-
-            root = ctk.CTk()
-            root.withdraw()
-            self.addCleanup(lambda: _destroy_ctk_safely(root))
-
-            dash = StatusDashboardView(root)
-            dash.update_status(parsed_status)
-            self.assertIn("Schultag", dash.alarm_status_label.cget("text"))
-            self.assertEqual(str(dash.alarm_dismiss_button.cget("state")), "normal")
-
-            alarms_view = AlarmsView(root)
-            alarms_view.update_sounds(sounds_resp.json()["sounds"])
-            alarms_view.update_alarms([create_resp.json()["alarm"]])
-            payload = alarms_view.build_alarm_payload()
-            self.assertEqual(payload["time"], "07:00")
+            self.assertEqual(status_json["alarm"]["label"], "Schultag")
 
             # Dismiss via API.
             self.assertEqual(client.post("/api/alarms/dismiss", headers=headers).status_code, 200)
             self.assertFalse(sm.is_alarm_active())
-
-            # Transport alarm methods.
-            transport = LocalNetworkTransport(host="192.168.178.50", port=8080, api_token="tok")
-            mock_sess = MagicMock()
-            ok_resp = MagicMock(status_code=200, ok=True)
-            ok_resp.json.return_value = {"status": "ok", "alarms": [], "sounds": []}
-            mock_sess.request.return_value = ok_resp
-            transport._session = mock_sess
-            transport.get_alarms()
-            self.assertTrue(mock_sess.request.call_args.kwargs["url"].endswith("/api/alarms"))
-            transport.get_alarm_sounds()
-            self.assertTrue(mock_sess.request.call_args.kwargs["url"].endswith("/api/alarms/sounds"))
-            transport.snooze_alarm()
-            self.assertTrue(mock_sess.request.call_args.kwargs["url"].endswith("/api/alarms/snooze"))
-            transport.dismiss_alarm()
-            self.assertTrue(mock_sess.request.call_args.kwargs["url"].endswith("/api/alarms/dismiss"))
-            transport.close()
 
 
 if __name__ == "__main__":

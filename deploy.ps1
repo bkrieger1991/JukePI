@@ -18,9 +18,11 @@ param(
     [string]$ServiceName = "jonibox.service",
     [switch]$OverwriteConfig,
     [switch]$SkipRestart,
+    [switch]$SkipWebBuild,
     [Alias("RunInstall")]
     [switch]$Provision,
-    [switch]$KioskOnly
+    [switch]$KioskOnly,
+    [switch]$FixSmb
 )
 
 $ErrorActionPreference = "Stop"
@@ -53,7 +55,27 @@ $tarExe = Assert-ToolAvailable -Name "tar.exe"
 $scpExe = Assert-ToolAvailable -Name "scp.exe"
 $sshExe = Assert-ToolAvailable -Name "ssh.exe"
 
-Write-Host "==> Step 1/4: Running local syntax pre-flight check..." -ForegroundColor Cyan
+$pwaDir = Join-Path $RepoRoot "pwa"
+if ((-not $SkipWebBuild) -and (Test-Path (Join-Path $pwaDir "package.json"))) {
+    Write-Host "==> Step 1/5: Building React PWA WebApp into jonibox/web/..." -ForegroundColor Cyan
+    $npmExe = Assert-ToolAvailable -Name "npm"
+    Push-Location $pwaDir
+    try {
+        if (-not (Test-Path (Join-Path $pwaDir "node_modules"))) {
+            Invoke-CheckedCommand -Executable $npmExe -Arguments @("install") `
+                -FailureMessage "PWA npm install failed"
+        }
+        Invoke-CheckedCommand -Executable $npmExe -Arguments @("run", "build") `
+            -FailureMessage "PWA React/Vite build failed"
+    }
+    finally {
+        Pop-Location
+    }
+} else {
+    Write-Host "==> Step 1/5: Skipping PWA WebApp build." -ForegroundColor Yellow
+}
+
+Write-Host "==> Step 2/5: Running local syntax pre-flight check..." -ForegroundColor Cyan
 Push-Location $RepoRoot
 try {
     Invoke-CheckedCommand -Executable $pythonExe -Arguments @("-m", "compileall", "-q", "jonibox") `
@@ -67,7 +89,7 @@ $archivePath = Join-Path ([System.IO.Path]::GetTempPath()) ("jonibox_deploy_{0}.
 $configLocalPath = Join-Path $RepoRoot "config.json"
 
 try {
-    Write-Host "==> Step 2/4: Packaging runtime files into $archivePath..." -ForegroundColor Cyan
+    Write-Host "==> Step 3/5: Packaging runtime files into $archivePath..." -ForegroundColor Cyan
     $includeItems = New-Object System.Collections.Generic.List[string]
     foreach ($candidate in @("jonibox", "assets", "Alarms", "scripts", "INSTALL.md", "jonibox-install.sh", "music/idle_mascot_day.jpg", "music/idle_mascot_evening.jpg", "music/bedtime_mascot.jpg")) {
         $fullCandidate = Join-Path $RepoRoot $candidate
@@ -97,7 +119,7 @@ try {
         Pop-Location
     }
 
-    Write-Host "==> Step 3/4: Uploading package to ${SshTarget}:${Port}..." -ForegroundColor Cyan
+    Write-Host "==> Step 4/5: Uploading package to ${SshTarget}:${Port}..." -ForegroundColor Cyan
     $remoteArchive = "/tmp/jonibox_deploy.tar.gz"
     $remoteConfig = "/tmp/jonibox_deploy_config.json"
 
@@ -117,11 +139,12 @@ try {
         ) -FailureMessage "Failed to upload config.json via scp"
     }
 
-    Write-Host "==> Step 4/4: Installing files on Raspberry Pi and updating runtime..." -ForegroundColor Cyan
+    Write-Host "==> Step 5/5: Installing files on Raspberry Pi and updating runtime..." -ForegroundColor Cyan
     $overwriteFlag = if ($OverwriteConfig) { "1" } else { "0" }
     $skipRestartFlag = if ($SkipRestart) { "1" } else { "0" }
     $provisionFlag = if ($Provision) { "1" } else { "0" }
     $kioskOnlyFlag = if ($KioskOnly) { "1" } else { "0" }
+    $fixSmbFlag = if ($FixSmb) { "1" } else { "0" }
 
     $remoteScript = @'
 set -euo pipefail
@@ -131,6 +154,7 @@ OVERWRITE_CFG="$3"
 SKIP_RESTART="$4"
 PROVISION="$5"
 KIOSK_ONLY="$6"
+FIX_SMB="$7"
 ARCHIVE="/tmp/jonibox_deploy.tar.gz"
 TMP_CFG="/tmp/jonibox_deploy_config.json"
 
@@ -146,6 +170,7 @@ chmod +x "$REMOTE_DIR/jonibox/main.py"
 chmod +x "$REMOTE_DIR/jonibox-install.sh" 2>/dev/null || true
 chmod +x "$REMOTE_DIR/scripts/setup_https.sh" 2>/dev/null || true
 chmod +x "$REMOTE_DIR/scripts/setup_piper.sh" 2>/dev/null || true
+chmod +x "$REMOTE_DIR/scripts/setup_smb.sh" 2>/dev/null || true
 
 if [ -f "$TMP_CFG" ]; then
   if [ "$OVERWRITE_CFG" = "1" ] || [ ! -f "$REMOTE_DIR/config.json" ]; then
@@ -167,6 +192,11 @@ if [ "$PROVISION" = "1" ]; then
   fi
   sudo JONIBOX_USER="$(id -un)" JONIBOX_DIR="$REMOTE_DIR" bash "$REMOTE_DIR/jonibox-install.sh" ${INSTALL_ARGS[@]+"${INSTALL_ARGS[@]}"}
   exit 0
+fi
+
+if [ "$FIX_SMB" = "1" ]; then
+  echo "[Pi] Repairing Samba [Musik] share configuration and Windows SMB credentials..."
+  sudo JONIBOX_USER="$(id -un)" JONIBOX_DIR="$REMOTE_DIR" bash "$REMOTE_DIR/scripts/setup_smb.sh"
 fi
 
 if [ "$SKIP_RESTART" = "1" ]; then
@@ -204,7 +234,7 @@ fi
 
     $lfScript = $remoteScript -replace "`r`n", "`n"
     $encodedScript = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($lfScript))
-    $remoteCmd = "printf '%s' '$encodedScript' | base64 -d | bash -s -- '$RemoteDir' '$ServiceName' '$overwriteFlag' '$skipRestartFlag' '$provisionFlag' '$kioskOnlyFlag'"
+    $remoteCmd = "printf '%s' '$encodedScript' | base64 -d | bash -s -- '$RemoteDir' '$ServiceName' '$overwriteFlag' '$skipRestartFlag' '$provisionFlag' '$kioskOnlyFlag' '$fixSmbFlag'"
 
     Invoke-CheckedCommand -Executable $sshExe -Arguments @(
         "-p", "$Port",

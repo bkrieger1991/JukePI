@@ -22,8 +22,6 @@ from jonibox.library_scanner import (
 )
 from jonibox.state_machine import ScreenMode, StateMachine
 from jonibox.statistics_manager import StatisticsManager
-from jonibox_manager.models import SpotifyTrackPreview
-from jonibox_manager.spotify_importer import SpotifyImporter
 from tests.test_milestone2 import _FakeRect, _build_fake_pygame
 
 
@@ -524,46 +522,6 @@ class TestTrackListOverlayAndPlayerScreen(unittest.TestCase):
             state.is_bedtime.return_value = True
             ps.track_list_overlay.validate_state(state)
             self.assertFalse(ps.is_track_list_open)
-
-
-class TestImporterTracksEnrichment(unittest.TestCase):
-    """Tests for optional album.json tracks enrichment during JoniBox Manager packaging."""
-
-    def test_assemble_package_writes_tracks_metadata_and_scanner_reads_it(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir:
-            album_dir = os.path.join(tmpdir, "Mein_Album")
-            os.makedirs(album_dir, exist_ok=True)
-            for fname in ("1 - Erster Song.mp3", "2 - Zweiter Song.mp3"):
-                with open(os.path.join(album_dir, fname), "wb") as handle:
-                    handle.write(b"ID3")
-
-            importer = SpotifyImporter(transport=MagicMock(), staging_dir=tmpdir)
-            previews = [
-                SpotifyTrackPreview(track_number=1, title="Erster Song (Album)", duration_seconds=142),
-                SpotifyTrackPreview(track_number=2, title="Zweiter Song (Album)", duration_seconds=198),
-            ]
-            importer.assemble_package(
-                album_dir=album_dir,
-                tag_id="TAG_IMP",
-                titel="Mein Album",
-                interpret="Künstler",
-                audiobook=False,
-                tracks=previews,
-            )
-
-            with open(os.path.join(album_dir, "album.json"), "r", encoding="utf-8") as handle:
-                manifest = json.load(handle)
-
-            self.assertIn("tracks", manifest)
-            self.assertEqual(len(manifest["tracks"]), 2)
-            self.assertEqual(manifest["tracks"][0]["file"], "01 - Erster Song.mp3")
-            self.assertEqual(manifest["tracks"][0]["title"], "Erster Song (Album)")
-            self.assertEqual(manifest["tracks"][0]["duration"], 142)
-
-            scanner = LibraryScanner(tmpdir)
-            loaded = scanner.scan()["TAG_IMP"]
-            self.assertEqual(loaded.tracks[1].title, "Zweiter Song (Album)")
-            self.assertEqual(loaded.tracks[1].duration, 198.0)
 
 
 class TestMPVIPCAndTrackIndexSync(unittest.TestCase):

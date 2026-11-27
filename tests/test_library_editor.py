@@ -1,30 +1,23 @@
 """Unit and integration tests for Milestone 12: Library Editor & Smartphone PWA NFC Tagging."""
 
-import gc
 import io
 import json
 import os
+import re
 import tempfile
+import time
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
-import customtkinter as ctk
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from jonibox.api.server import APIServer, create_app
+from jonibox.api.server import create_app
 from jonibox.audio_engine import AudioEngine, PlaybackStatus
 from jonibox.config_manager import ConfigManager
 from jonibox.library_scanner import LibraryScanner
 from jonibox.nfc_utils import is_nfc_tools_serial, normalize_tag_id
 from jonibox.state_machine import ScreenMode, StateMachine
-from jonibox_manager.radio_browser import StreamCheckResult
-from jonibox_manager.spotify_importer import SpotifyImporter
-from jonibox_manager.transport import LocalNetworkTransport, TransportError
-from jonibox_manager.ui.app import JoniBoxManagerApp
-from jonibox_manager.ui.views.spotify_importer_view import SpotifyImporterView
-from jonibox_manager.ui.views.statistics_view import StatisticsDashboardView
-from jonibox_manager.ui.widgets.library_editor_dialog import LibraryEditorDialog
 
 
 def _make_png_bytes(width: int = 300, height: int = 200, color: tuple[int, int, int, int] = (20, 110, 220, 255)) -> bytes:
@@ -60,22 +53,6 @@ def _create_album(
         with open(os.path.join(album_dir, cover_filename), "wb") as handle:
             handle.write(cover_bytes)
     return album_dir
-
-
-def _destroy_ctk_safely(window: ctk.CTk) -> None:
-    """Cancel pending after-callbacks and tear down CustomTkinter cleanly."""
-    try:
-        for after_id in window.tk.call("after", "info"):
-            try:
-                window.after_cancel(after_id)
-            except Exception:
-                pass
-    except Exception:
-        pass
-    try:
-        window.destroy()
-    finally:
-        gc.collect()
 
 
 class TestNFCUtilsAndDualIndexScanner(unittest.TestCase):
@@ -338,7 +315,8 @@ class TestLibraryEditorRESTEndpoints(unittest.TestCase):
         )
 
         # Reset progress clears saved_track_index / saved_time_pos and live StateMachine state
-        self.sm.on_tag_placed("TAG_ONE", now=500.0)
+        t0 = time.time()
+        self.sm.on_tag_placed("TAG_ONE", now=t0)
         reset_prog = self.client.post("/api/library/Album_One/reset-progress")
         self.assertEqual(reset_prog.status_code, 200)
         self.assertEqual(reset_prog.json()["album"]["saved_track_index"], 0)
@@ -347,9 +325,10 @@ class TestLibraryEditorRESTEndpoints(unittest.TestCase):
         self.assertEqual(self.sm.saved_time_pos, 0.0)
 
         # Record statistics, then reset via POST /api/library/{id}/reset-statistics
-        self.sm.update(now=512.0)
-        self.sm.on_tag_removed("TAG_ONE", now=513.0)
-        self.sm.update(now=525.0)
+        t1 = time.time()
+        self.sm.update(now=t1 + 12.0)
+        self.sm.on_tag_removed("TAG_ONE", now=t1 + 13.0)
+        self.sm.update(now=t1 + 25.0)
         before_stats = self.client.get("/api/library/Album_One/statistics").json()
         self.assertGreaterEqual(before_stats["album_stats"]["play_count"], 1)
 
@@ -358,125 +337,19 @@ class TestLibraryEditorRESTEndpoints(unittest.TestCase):
         self.assertEqual(reset_stats.json()["statistics"]["album_stats"]["play_count"], 0)
 
     def test_pwa_library_editor_and_web_nfc_assets_served(self) -> None:
-        lib_js = self.client.get("/web/views/library.js")
-        self.assertEqual(lib_js.status_code, 200)
-        self.assertIn("NDEFReader", lib_js.text)
-        self.assertIn("Ohne Kachel", lib_js.text)
-        self.assertIn("Kachel auf JoniBox legen", lib_js.text)
+        index_res = self.client.get("/")
+        self.assertEqual(index_res.status_code, 200)
+        match = re.search(r'/web/assets/[^"\']+\.js', index_res.text)
+        self.assertIsNotNone(match, f"Expected Vite JS bundle in HTML, got: {index_res.text}")
+        assert match is not None
 
-        api_js = self.client.get("/web/api.js")
-        self.assertEqual(api_js.status_code, 200)
-        self.assertIn("updateAlbum", api_js.text)
-        self.assertIn("uploadAlbumCover", api_js.text)
-        self.assertIn("resetAlbumProgress", api_js.text)
-        self.assertIn("buildCoverUrl", api_js.text)
-
-
-class TestManagerLibraryEditorGUI(unittest.TestCase):
-    """Headless CustomTkinter tests for tag-free upload, filtering, and LibraryEditorDialog."""
-
-    def test_library_editor_dialog_album_radio_and_app_integration(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir:
-            music_dir = os.path.join(tmpdir, "music")
-            os.makedirs(music_dir, exist_ok=True)
-            _create_album(
-                music_dir,
-                "Album_Edit",
-                {
-                    "tag_id": "",
-                    "titel": "Editierbares Album",
-                    "interpret": "Tester",
-                    "audiobook": True,
-                    "saved_track_index": 1,
-                    "saved_time_pos": 33.0,
-                    "tracks": [
-                        {"file": "01 - Intro.mp3", "title": "Intro", "duration": 40},
-                        {"file": "02 - Finale.mp3", "title": "Finale", "duration": 80},
-                    ],
-                },
-                cover_bytes=_make_png_bytes(300, 300),
-            )
-            _create_album(
-                music_dir,
-                "Radio_Edit",
-                {
-                    "tag_id": "TAG_R_EXIST",
-                    "type": "radio",
-                    "titel": "Mein Radio",
-                    "interpret": "Kinderradio",
-                    "stream_url": "https://example.org/s1.mp3",
-                    "stations": [
-                        {"name": "Sender 1", "stream_url": "https://example.org/s1.mp3", "subtitle": "Sub"}
-                    ],
-                },
-                tracks=(),
-            )
-
-            cfg = ConfigManager(config_path=os.path.join(tmpdir, "cfg.json"))
-            cfg.save()
-            scanner = LibraryScanner(music_dir)
-            scanner.scan()
-            audio = MagicMock(spec=AudioEngine)
-            sm = StateMachine(cfg, scanner, audio)
-            server = APIServer(cfg, sm, scanner, host="127.0.0.1", port=0)
-            self.assertTrue(server.start(startup_timeout=3.0))
-            self.addCleanup(lambda: server.stop(timeout=3.0))
-
-            transport = LocalNetworkTransport(host="127.0.0.1", port=server.bound_port, timeout=3.0)
-            self.addCleanup(transport.close)
-
-            app = JoniBoxManagerApp(
-                transport=transport,
-                auto_connect=False,
-                confirm_actions=False,
-            )
-            app.withdraw()
-            self.addCleanup(lambda: _destroy_ctk_safely(app))
-
-            app.connect_manual_now()
-            app.switch_view("importer")
-            app.update()
-
-            self.assertIn("ohne Kachel", app.spotify_importer_view.library_count_label.cget("text"))
-            app.spotify_importer_view.library_filter_menu.set("⚠️ Ohne Kachel")
-            app.spotify_importer_view._render_library_rows()
-            self.assertEqual(len(app.spotify_importer_view._library_rows), 1)
-
-            # Open editor dialog for unassigned album, edit track title + assign tag + cover
-            albums = transport.get_library()
-            target_album = next(a for a in albums if a["id"] == "Album_Edit")
-            dlg = app.open_library_editor_dialog(target_album)
-            dlg.withdraw()
-            dlg.titel_entry.delete(0, "end")
-            dlg.titel_entry.insert(0, "Neuer Buchtitel")
-            dlg.set_tag_id("04:81:69:72:A1:B2:C3")
-            dlg._track_entries[0][2].delete(0, "end")
-            dlg._track_entries[0][2].insert(0, "Erstes Kapitel")
-            dlg._pending_cover_bytes = _make_png_bytes(500, 500, (90, 180, 70, 255))
-            self.assertTrue(dlg.save_changes())
-
-            updated = scanner.find_album("Album_Edit")
-            self.assertIsNotNone(updated)
-            assert updated is not None
-            self.assertEqual(updated.titel, "Neuer Buchtitel")
-            self.assertEqual(updated.tag_id, "584191142244")
-            self.assertEqual(updated.tracks[0].title, "Erstes Kapitel")
-
-            # Open editor dialog in multi-station radio mode
-            radio_album = next(a for a in transport.get_library() if a["id"] == "Radio_Edit")
-            rdlg = app.open_library_editor_dialog(radio_album)
-            rdlg.withdraw()
-            rdlg.add_radio_station_row("Sender 2", "https://example.org/s2.mp3", "Neu")
-            self.assertTrue(rdlg.save_changes())
-            updated_radio = scanner.find_album("Radio_Edit")
-            self.assertIsNotNone(updated_radio)
-            assert updated_radio is not None
-            self.assertEqual(len(updated_radio.stations), 2)
-
-            # Statistics view reset button
-            self.assertIsInstance(app.statistics_view, StatisticsDashboardView)
-            self.assertTrue(app.reset_album_statistics_now("Album_Edit"))
-
+        bundle_res = self.client.get(match.group(0))
+        self.assertEqual(bundle_res.status_code, 200)
+        self.assertIn("NDEFReader", bundle_res.text)
+        self.assertIn("Ohne Kachel", bundle_res.text)
+        self.assertIn("Auf JoniBox legen", bundle_res.text)
+        self.assertIn("/api/library/", bundle_res.text)
+        self.assertIn("/cover", bundle_res.text)
 
 if __name__ == "__main__":
     unittest.main()

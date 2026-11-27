@@ -1,0 +1,30 @@
+@import '@mantine/core/styles.css';
+@import '@mantine/notifications/styles.css';
+@import '@mantine/charts/styles.css';
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background-color: #12151c;
+  color: #f1f5f9;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #12151c;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2e374a;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+}

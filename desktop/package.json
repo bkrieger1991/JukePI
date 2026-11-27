@@ -1,0 +1,53 @@
+{
+  "name": "jonibox-manager",
+  "version": "2.0.0",
+  "description": "JoniBox Manager – Desktop Companion App (Electron + React + TypeScript)",
+  "main": "./out/main/index.js",
+  "author": "JoniBox",
+  "license": "MIT",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "preview": "electron-vite preview",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "test": "vitest run",
+    "dist:win": "electron-vite build && electron-builder --win portable"
+  },
+  "dependencies": {
+    "@mantine/charts": "^9.8.2",
+    "@mantine/core": "^9.8.2",
+    "@mantine/hooks": "^9.8.2",
+    "@mantine/modals": "^9.8.2",
+    "@mantine/notifications": "^9.8.2",
+    "@tanstack/react-query": "^5.90.0",
+    "archiver": "^7.0.1",
+    "bonjour-service": "^1.4.4",
+    "fast-xml-parser": "^5.0.0",
+    "fflate": "^0.8.2",
+    "lucide-react": "^1.0.0",
+    "music-metadata": "^11.0.0",
+    "node-taglib-sharp": "^6.0.3",
+    "qrcode.react": "^4.2.0",
+    "recharts": "^3.11.1",
+    "sharp": "^0.35.5",
+    "youtubei.js": "^18.3.0",
+    "zustand": "^5.0.0"
+  },
+  "devDependencies": {
+    "@types/archiver": "^6.0.3",
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "postcss": "^8.5.0",
+    "postcss-preset-mantine": "^1.18.0",
+    "postcss-simple-vars": "^7.0.1",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "typescript": "^5.9.0",
+    "vitest": "^4.0.0"
+  }
+}

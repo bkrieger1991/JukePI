@@ -108,9 +108,31 @@ class TestInstallScriptAndKioskConfig(unittest.TestCase):
             "visudo -cf",
             "ExecStartPre=-/usr/bin/pkill -f wf-panel-pi",
             "ExecStartPre=-/usr/bin/pkill -f lxpanel",
+            "ensure_samba_musik_config",
+            "map to guest = Bad User",
+            "smbpasswd -s -a",
         ]
         for token in required_tokens:
             self.assertIn(token, self.text, f"Missing expected directive: {token}")
+
+    def test_setup_smb_script_uses_unix_lf_and_valid_bash_syntax(self) -> None:
+        setup_smb_path = os.path.join(REPO_ROOT, "scripts", "setup_smb.sh")
+        self.assertTrue(os.path.isfile(setup_smb_path))
+        with open(setup_smb_path, "rb") as handle:
+            raw_bytes = handle.read()
+        self.assertNotIn(b"\r\n", raw_bytes, "scripts/setup_smb.sh must use LF line endings.")
+        self.assertTrue(raw_bytes.startswith(b"#!/usr/bin/env bash\n"))
+
+        bash_exe = _find_posix_bash()
+        if bash_exe:
+            proc = subprocess.run(
+                [bash_exe, "-n", "scripts/setup_smb.sh"],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, f"bash -n setup_smb.sh failed: {proc.stderr}")
 
     def test_bash_helpers_are_idempotent_on_repeated_runs(self) -> None:
         bash_exe = _find_posix_bash()
@@ -137,6 +159,15 @@ class TestInstallScriptAndKioskConfig(unittest.TestCase):
                 )
 
             managed_file = os.path.join(tmpdir, "managed.conf")
+            smb_conf = os.path.join(tmpdir, "smb.conf")
+            with open(smb_conf, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(
+                    "[global]\n"
+                    "   workgroup = WORKGROUP\n\n"
+                    "[Musik]\n"
+                    "   path = /old/path\n"
+                    "   guest ok = no\n"
+                )
 
             bash_script = r"""
 set -euo pipefail
@@ -189,6 +220,11 @@ ensure_wayfire_kiosk_config "$WORK_DIR/wayfire.ini" ""
 echo "WAYFIRE_RUN1=$FILE_WAS_UPDATED"
 ensure_wayfire_kiosk_config "$WORK_DIR/wayfire.ini" ""
 echo "WAYFIRE_RUN2=$FILE_WAS_UPDATED"
+
+ensure_samba_musik_config "$WORK_DIR/smb.conf" "/home/jonibox/music" "jonibox" "jonibox"
+echo "SMB_RUN1=$FILE_WAS_UPDATED"
+ensure_samba_musik_config "$WORK_DIR/smb.conf" "/home/jonibox/music" "jonibox" "jonibox"
+echo "SMB_RUN2=$FILE_WAS_UPDATED"
 """
             proc = subprocess.run(
                 [bash_exe, "-c", bash_script, "test_runner", tmpdir],
@@ -211,6 +247,8 @@ echo "WAYFIRE_RUN2=$FILE_WAS_UPDATED"
             self.assertEqual(output_lines.get("WRITE_RUN3"), "1")
             self.assertEqual(output_lines.get("WAYFIRE_RUN1"), "1")
             self.assertEqual(output_lines.get("WAYFIRE_RUN2"), "0")
+            self.assertEqual(output_lines.get("SMB_RUN1"), "1")
+            self.assertEqual(output_lines.get("SMB_RUN2"), "0")
 
             # Verify backup preservation and modified config.txt content
             with open(boot_cfg + ".bak.jonibox", "r", encoding="utf-8") as handle:
@@ -252,6 +290,16 @@ echo "WAYFIRE_RUN2=$FILE_WAS_UPDATED"
             with open(managed_file, "r", encoding="utf-8") as handle:
                 self.assertEqual(handle.read().strip(), "key=changed")
 
+            # Verify smb.conf normalization and [Musik] upgrade
+            with open(smb_conf, "r", encoding="utf-8") as handle:
+                smb_text = handle.read()
+            self.assertIn("map to guest = Bad User", smb_text)
+            self.assertIn("server min protocol = SMB2", smb_text)
+            self.assertIn("path = /home/jonibox/music", smb_text)
+            self.assertIn("guest ok = yes", smb_text)
+            self.assertNotIn("/old/path", smb_text)
+            self.assertNotIn("guest ok = no", smb_text)
+
 
 class TestDeployScriptIntegration(unittest.TestCase):
     """Tests for deploy.ps1 Milestone 6 provisioning parameters."""
@@ -264,7 +312,9 @@ class TestDeployScriptIntegration(unittest.TestCase):
         self.assertIn('[Alias("RunInstall")]', content)
         self.assertIn("[switch]$Provision", content)
         self.assertIn("[switch]$KioskOnly", content)
+        self.assertIn("[switch]$FixSmb", content)
         self.assertIn("jonibox-install.sh", content)
+        self.assertIn("setup_smb.sh", content)
         self.assertIn("--kiosk-only", content)
         self.assertIn("--no-restart", content)
 

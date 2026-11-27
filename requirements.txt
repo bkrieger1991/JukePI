@@ -1,13 +1,5 @@
-# Windows Companion App (JoniBox Manager)
-customtkinter>=5.2.0
-spotdl>=4.2.0
-Pillow>=10.0.0
-mutagen>=1.47.0
-requests>=2.31.0
-zeroconf>=0.131.0
-pyinstaller>=6.0.0
-
 # JoniBox Core / REST API & Tests
+Pillow>=10.0.0
 fastapi>=0.110.0
 uvicorn>=0.23.0
 python-multipart>=0.0.9

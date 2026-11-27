@@ -1,12 +1,11 @@
-"""Tests for Milestone 11: Unified Mobile Parent PWA, Root CA onboarding, and HTTPS transport."""
+"""Tests for Milestone 11: Unified Mobile Parent PWA and Root CA onboarding."""
 
-import gc
 import os
+import re
 import tempfile
 import unittest
 from unittest.mock import MagicMock
 
-import customtkinter as ctk
 from fastapi.testclient import TestClient
 
 from jonibox.alarm_manager import AlarmManager
@@ -15,24 +14,6 @@ from jonibox.audio_engine import AudioEngine
 from jonibox.config_manager import ConfigManager
 from jonibox.library_scanner import LibraryScanner
 from jonibox.state_machine import StateMachine
-from jonibox_manager.transport import LocalNetworkTransport
-from jonibox_manager.ui.widgets.smartphone_announce_dialog import SmartphoneAnnounceDialog
-
-
-def _destroy_ctk_safely(window: ctk.CTk) -> None:
-    """Cancel pending after-callbacks and tear down CustomTkinter cleanly."""
-    try:
-        for after_id in window.tk.call("after", "info"):
-            try:
-                window.after_cancel(after_id)
-            except Exception:
-                pass
-    except Exception:
-        pass
-    try:
-        window.destroy()
-    finally:
-        gc.collect()
 
 
 class TestMobilePWAAndSetupRoutes(unittest.TestCase):
@@ -83,18 +64,22 @@ class TestMobilePWAAndSetupRoutes(unittest.TestCase):
             self.assertEqual(sw.headers.get("service-worker-allowed"), "/")
             self.assertIn("CACHE_NAME", sw.text)
 
-            for asset in (
-                "/web/styles.css",
-                "/web/api.js",
-                "/web/app.js",
-                "/web/views/home.js",
-                "/web/views/announce.js",
-                "/web/views/alarms.js",
-                "/web/views/library.js",
-                "/web/views/settings.js",
-            ):
+            asset_refs = re.findall(r'(?:src|href)="(/web/assets/[^"]+)"', idx.text)
+            self.assertTrue(
+                any(ref.endswith(".js") for ref in asset_refs),
+                msg=f"Expected Vite JS bundle in index.html, got: {asset_refs}",
+            )
+            self.assertTrue(
+                any(ref.endswith(".css") for ref in asset_refs),
+                msg=f"Expected Vite CSS bundle in index.html, got: {asset_refs}",
+            )
+            for asset in asset_refs:
                 resp = client.get(asset)
                 self.assertEqual(resp.status_code, 200, msg=f"Missing asset {asset}")
+                if asset.endswith(".js"):
+                    self.assertIn("javascript", resp.headers["content-type"])
+                elif asset.endswith(".css"):
+                    self.assertIn("text/css", resp.headers["content-type"])
 
             for icon in (
                 "/web/icons/icon-192.png",
@@ -135,7 +120,7 @@ class TestMobilePWAAndSetupRoutes(unittest.TestCase):
             key_client = self._build_client(tmpdir, ca_cert_path=key_path)
             self.assertEqual(key_client.get("/setup/ca.crt").status_code, 404)
 
-    def test_setup_https_script_hardening_and_https_transport(self) -> None:
+    def test_setup_https_script_hardening(self) -> None:
         repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         script_path = os.path.join(repo_root, "scripts", "setup_https.sh")
         self.assertTrue(os.path.isfile(script_path))
@@ -147,43 +132,6 @@ class TestMobilePWAAndSetupRoutes(unittest.TestCase):
         self.assertIn("DNS:jonibox.local", script)
         self.assertIn("jonibox-cert-renew.timer", script)
         self.assertIn("path /setup", script)
-
-        transport = LocalNetworkTransport(
-            host="jonibox.local",
-            port=443,
-            api_token="tok",
-            use_https=True,
-            ca_bundle_path="/etc/jonibox/certs/rootCA.crt",
-        )
-        self.assertEqual(transport.base_url, "https://jonibox.local")
-        self.assertEqual(transport.get_webapp_url(), "https://jonibox.local/?token=tok")
-        self.assertEqual(transport.get_setup_url(), "http://jonibox.local:443/setup")
-
-        mock_sess = MagicMock()
-        ok_resp = MagicMock(status_code=200, ok=True)
-        ok_resp.json.return_value = {"status": "ok"}
-        mock_sess.request.return_value = ok_resp
-        transport._session = mock_sess
-        transport.get_status()
-        self.assertEqual(
-            mock_sess.request.call_args.kwargs["verify"],
-            "/etc/jonibox/certs/rootCA.crt",
-        )
-        transport.close()
-
-        root = ctk.CTk()
-        root.withdraw()
-        self.addCleanup(lambda: _destroy_ctk_safely(root))
-        dlg = SmartphoneAnnounceDialog(
-            root,
-            url="http://192.168.178.50:8080/?token=tok",
-            https_url="https://jonibox.local/?token=tok",
-            setup_url="http://192.168.178.50:8080/setup",
-        )
-        self.assertEqual(dlg.url, "https://jonibox.local/?token=tok")
-        dlg._on_mode_changed("📜 Zertifikat (/setup)")
-        self.assertEqual(dlg.url, "http://192.168.178.50:8080/setup")
-        dlg.destroy()
 
 
 if __name__ == "__main__":

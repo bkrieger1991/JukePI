@@ -1,9 +1,9 @@
 """Comprehensive unit tests for Milestone 9: Parent Smartphone Announcements."""
 
 from datetime import datetime
-import gc
 import json
 import os
+import re
 import sys
 import tempfile
 import types
@@ -11,7 +11,6 @@ import unittest
 from unittest.mock import MagicMock, patch
 import wave
 
-import customtkinter as ctk
 from fastapi.testclient import TestClient
 
 from jonibox.announcement_manager import (
@@ -28,33 +27,7 @@ from jonibox.config_manager import AnnouncementConfig, ConfigManager, JoniBoxCon
 from jonibox.display_manager import DisplayManager
 from jonibox.library_scanner import LibraryScanner
 from jonibox.state_machine import ScreenMode, StateMachine
-from jonibox_manager.models import DeviceStatus, LibraryStatisticsOverview
-from jonibox_manager.transport import LocalNetworkTransport, TransportError
-from jonibox_manager.ui.app import JoniBoxManagerApp
-from jonibox_manager.ui.views.settings_view import SettingsView
-from jonibox_manager.ui.views.statistics_view import StatisticsDashboardView
-from jonibox_manager.ui.views.status_dashboard import StatusDashboardView
-from jonibox_manager.ui.widgets.smartphone_announce_dialog import (
-    encode_qr_matrix,
-    render_qr_pil_image,
-)
 from tests.test_milestone2 import _FakeRect, _build_fake_pygame
-
-
-def _destroy_ctk_safely(window: ctk.CTk) -> None:
-    """Cancel pending after-callbacks and tear down CustomTkinter cleanly."""
-    try:
-        for after_id in window.tk.call("after", "info"):
-            try:
-                window.after_cancel(after_id)
-            except Exception:
-                pass
-    except Exception:
-        pass
-    try:
-        window.destroy()
-    finally:
-        gc.collect()
 
 
 def _create_album(
@@ -512,14 +485,15 @@ class TestAnnouncementAPIAndWebApp(unittest.TestCase):
             self.assertIn("JoniBox Eltern-App", html_resp.text)
             self.assertEqual(client.get("/announce").status_code, 404)
 
-            api_js_resp = client.get("/web/api.js")
-            self.assertEqual(api_js_resp.status_code, 200)
-            self.assertIn("X-API-Token", api_js_resp.text)
+            match = re.search(r'/web/assets/[^"\']+\.js', html_resp.text)
+            self.assertIsNotNone(match, f"Expected Vite JS bundle in HTML, got: {html_resp.text}")
+            assert match is not None
 
-            announce_js_resp = client.get("/web/views/announce.js")
-            self.assertEqual(announce_js_resp.status_code, 200)
-            self.assertIn("MediaRecorder", announce_js_resp.text)
-            self.assertIn("capture", announce_js_resp.text)
+            bundle_resp = client.get(match.group(0))
+            self.assertEqual(bundle_resp.status_code, 200)
+            self.assertIn("X-API-Token", bundle_resp.text)
+            self.assertIn("MediaRecorder", bundle_resp.text)
+            self.assertIn("capture", bundle_resp.text)
 
             # Protected API rejects missing token.
             self.assertEqual(client.get("/api/announce/presets").status_code, 401)
@@ -580,274 +554,6 @@ class TestAnnouncementAPIAndWebApp(unittest.TestCase):
                 json={"text": "Test"},
             )
             self.assertEqual(disabled_resp.status_code, 403)
-
-
-class TestManagerAnnouncementsAndQR(unittest.TestCase):
-    """Tests for JoniBox Manager transport, models, QR encoder, and UI views."""
-
-    def test_pure_python_qr_matrix_and_pil_image(self) -> None:
-        for url in (
-            "http://192.168.178.50:8080/",
-            "http://192.168.178.50:8080/?token=super_secret_parent_token_2026_extended",
-        ):
-            matrix = encode_qr_matrix(url)
-            size = len(matrix)
-            self.assertGreaterEqual(size, 21)
-            self.assertEqual(len(matrix[0]), size)
-            # Top-left finder pattern outer 7x7 ring check.
-            self.assertTrue(all(matrix[0][c] for c in range(7)))
-            self.assertTrue(all(matrix[6][c] for c in range(7)))
-            self.assertTrue(matrix[3][3])
-            self.assertFalse(matrix[1][1])
-            # Separator around top-left finder.
-            self.assertFalse(matrix[7][0])
-            self.assertFalse(matrix[0][7])
-
-            img = render_qr_pil_image(url, scale=4, border=2)
-            expected_px = (size + 4) * 4
-            self.assertEqual(img.size, (expected_px, expected_px))
-
-    def test_device_status_and_local_network_transport(self) -> None:
-        status = DeviceStatus.from_dict(
-            {
-                "screen_mode": "playing",
-                "announcement": {
-                    "active": True,
-                    "text": "Essen ist fertig!",
-                    "icon": "🍽️",
-                    "phase": "playing",
-                },
-            }
-        )
-        self.assertTrue(status.announcement.active)
-        self.assertEqual(status.announcement.text, "Essen ist fertig!")
-        self.assertEqual(status.announcement.phase, "playing")
-
-        transport = LocalNetworkTransport(
-            host="192.168.178.50",
-            port=8080,
-            api_token="tok 123",
-        )
-        self.assertEqual(
-            transport.get_announce_webapp_url(),
-            "http://192.168.178.50:8080/?token=tok%20123",
-        )
-
-        mock_session = MagicMock()
-        mock_resp = MagicMock()
-        mock_resp.status_code = 200
-        mock_resp.ok = True
-        mock_resp.json.return_value = {"status": "ok", "announcement": {"active": True}}
-        mock_session.request.return_value = mock_resp
-        transport._session = mock_session
-
-        res = transport.send_tts_announcement(text="Abendbrot!", icon="🍽️")
-        self.assertTrue(res["announcement"]["active"])
-        self.assertEqual(mock_session.request.call_args.kwargs["method"], "POST")
-        self.assertTrue(mock_session.request.call_args.kwargs["url"].endswith("/api/announce/tts"))
-
-        self.assertTrue(transport.dismiss_announcement())
-        self.assertTrue(mock_session.request.call_args.kwargs["url"].endswith("/api/announce/dismiss"))
-
-        mock_404 = MagicMock()
-        mock_404.status_code = 404
-        mock_404.ok = False
-        mock_404.reason = "Not Found"
-        mock_404.text = '{"detail":"Not Found"}'
-        mock_404.json.return_value = {"detail": "Not Found"}
-        mock_session.request.return_value = mock_404
-        with self.assertRaises(TransportError) as ctx:
-            transport.send_tts_announcement(text="Test")
-        self.assertIn("deploy.ps1", str(ctx.exception))
-        self.assertFalse(transport.dismiss_announcement())
-        self.assertIn("deploy.ps1", transport.last_error or "")
-        transport.close()
-
-    def test_statistics_view_reuses_widgets_on_polling_updates(self) -> None:
-        root = ctk.CTk()
-        root.withdraw()
-        self.addCleanup(lambda: _destroy_ctk_safely(root))
-        stats_view = StatisticsDashboardView(root)
-
-        def _make_overview(listen_secs: float, play_count: int = 2) -> LibraryStatisticsOverview:
-            return LibraryStatisticsOverview.from_dict(
-                {
-                    "summary": {
-                        "total_albums": 2,
-                        "albums_played": 2,
-                        "total_album_plays": play_count + 1,
-                        "total_album_completions": 1,
-                        "total_listen_seconds": listen_secs + 30.0,
-                        "total_track_plays": 3,
-                        "total_track_completions": 1,
-                        "total_track_skips": 0,
-                        "total_track_aborts": 0,
-                    },
-                    "albums": [
-                        {
-                            "id": "Album_A",
-                            "folder": "Album_A",
-                            "tag_id": "TAG_A",
-                            "titel": "Album A",
-                            "interpret": "Interpret A",
-                            "audiobook": False,
-                            "track_count": 1,
-                            "album_stats": {
-                                "play_count": play_count,
-                                "completed_count": 1,
-                                "total_listen_seconds": listen_secs,
-                            },
-                            "tracks": [
-                                {
-                                    "track_index": 0,
-                                    "filename": "01 - Track.mp3",
-                                    "play_count": play_count,
-                                    "completed_count": 1,
-                                    "skipped_count": 0,
-                                    "aborted_count": 0,
-                                    "total_listen_seconds": listen_secs,
-                                }
-                            ],
-                        },
-                        {
-                            "id": "Album_B",
-                            "folder": "Album_B",
-                            "tag_id": "TAG_B",
-                            "titel": "Album B",
-                            "interpret": "Interpret B",
-                            "audiobook": False,
-                            "track_count": 1,
-                            "album_stats": {
-                                "play_count": 1,
-                                "completed_count": 0,
-                                "total_listen_seconds": 30.0,
-                            },
-                            "tracks": [
-                                {
-                                    "track_index": 0,
-                                    "filename": "01 - Lied.mp3",
-                                    "play_count": 1,
-                                    "completed_count": 0,
-                                    "skipped_count": 0,
-                                    "aborted_count": 0,
-                                    "total_listen_seconds": 30.0,
-                                }
-                            ],
-                        },
-                    ],
-                }
-            )
-
-        stats_view.update_statistics(_make_overview(60.0))
-        album_cards_before = list(stats_view.top_albums_frame.winfo_children())
-        track_cards_before = list(stats_view.top_tracks_frame.winfo_children())
-        detail_cards_before = list(stats_view.album_tracks_frame.winfo_children())
-
-        # Identical poll tick -> same widget instances
-        stats_view.update_statistics(_make_overview(60.0))
-        self.assertEqual(list(stats_view.top_albums_frame.winfo_children()), album_cards_before)
-        self.assertEqual(list(stats_view.top_tracks_frame.winfo_children()), track_cards_before)
-        self.assertEqual(list(stats_view.album_tracks_frame.winfo_children()), detail_cards_before)
-
-        # Updated seconds with identical ranking -> updates in-place without destroying rows
-        stats_view.update_statistics(_make_overview(125.0))
-        self.assertEqual(list(stats_view.top_albums_frame.winfo_children()), album_cards_before)
-        self.assertEqual(list(stats_view.top_tracks_frame.winfo_children()), track_cards_before)
-        self.assertEqual(list(stats_view.album_tracks_frame.winfo_children()), detail_cards_before)
-        self.assertIn("02:05", stats_view._top_album_rows[0][1].cget("text"))
-
-    def test_settings_view_and_status_dashboard_announcement_ui(self) -> None:
-        root = ctk.CTk()
-        root.withdraw()
-        self.addCleanup(lambda: _destroy_ctk_safely(root))
-        settings_view = SettingsView(root)
-        cfg = JoniBoxConfig.from_dict(
-            {
-                "announcement": {
-                    "enabled": False,
-                    "min_volume": 80,
-                    "chime_enabled": False,
-                    "display_hold_seconds": 12,
-                }
-            }
-        )
-        settings_view.load_from_config(cfg)
-        payload = settings_view.build_settings_payload()
-        self.assertEqual(
-            payload["announcement"],
-            {
-                "enabled": False,
-                "min_volume": 80,
-                "chime_enabled": False,
-                "display_hold_seconds": 12,
-                "tts_engine": "auto",
-                "piper_model": "/home/jonibox/assets/piper/de_DE-thorsten-medium.onnx",
-                "piper_length_scale": 1.0,
-            },
-        )
-
-        sent_calls: list[tuple[str, str, str | None]] = []
-        dismissed: list[bool] = []
-        dash = StatusDashboardView(
-            root,
-            on_send_announcement=lambda t, i, p: sent_calls.append((t, i, p)),
-            on_dismiss_announcement=lambda: dismissed.append(True),
-        )
-        dash.announcement_text_entry.insert(0, "Oma ist da!")
-        dash._handle_custom_announcement()
-        self.assertEqual(sent_calls[-1], ("Oma ist da!", "📢", None))
-
-        dash.update_status(
-            DeviceStatus.from_dict(
-                {
-                    "screen_mode": "idle",
-                    "announcement": {
-                        "active": True,
-                        "text": "Oma ist da!",
-                        "icon": "📢",
-                        "phase": "playing",
-                    },
-                }
-            )
-        )
-        self.assertEqual(str(dash.announcement_dismiss_button.cget("state")), "normal")
-        dash._handle_dismiss_announcement()
-        self.assertEqual(dismissed, [True])
-
-        dash.set_disconnected()
-        self.assertEqual(str(dash.announcement_dismiss_button.cget("state")), "disabled")
-
-    def test_manager_app_announcement_methods(self) -> None:
-        mock_transport = MagicMock(spec=LocalNetworkTransport)
-        mock_transport.host = "192.168.178.42"
-        mock_transport.port = 8080
-        mock_transport.api_token = "abc"
-        mock_transport.last_error = None
-        mock_transport.get_status.return_value = {"screen_mode": "idle"}
-        mock_transport.send_tts_announcement.return_value = {"status": "ok"}
-        mock_transport.dismiss_announcement.return_value = True
-        mock_transport.get_announce_webapp_url.return_value = "http://192.168.178.42:8080/?token=abc"
-
-        app = JoniBoxManagerApp(
-            transport=mock_transport,
-            auto_connect=False,
-            confirm_actions=False,
-        )
-        app.withdraw()
-        self.addCleanup(lambda: _destroy_ctk_safely(app))
-        self.assertTrue(app.send_announcement_now("Essen ist fertig!", icon="🍽️", preset_id="essen"))
-        mock_transport.send_tts_announcement.assert_called_once_with(
-            text="Essen ist fertig!",
-            icon="🍽️",
-            preset_id="essen",
-            resume_playback=True,
-        )
-        self.assertTrue(app.dismiss_announcement_now())
-        mock_transport.dismiss_announcement.assert_called_once()
-        self.assertEqual(
-            app.build_smartphone_announce_url(),
-            "http://192.168.178.42:8080/?token=abc",
-        )
 
 
 if __name__ == "__main__":

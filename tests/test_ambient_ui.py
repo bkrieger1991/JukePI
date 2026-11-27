@@ -1,15 +1,14 @@
 """Comprehensive unit tests for Milestone 10: Dynamic Cover Colors (Ambient UI)."""
 
 import colorsys
-import gc
 import importlib
 import os
+import re
 import tempfile
 import types
 import unittest
 from unittest.mock import MagicMock, patch
 
-import customtkinter as ctk
 from fastapi.testclient import TestClient
 
 from jonibox.api.server import create_app
@@ -17,7 +16,6 @@ from jonibox.audio_engine import AudioEngine
 from jonibox.config_manager import ConfigManager, DisplayConfig, JoniBoxConfig
 from jonibox.library_scanner import Album, LibraryScanner
 from jonibox.state_machine import ScreenMode, StateMachine
-from jonibox_manager.ui.views.settings_view import SettingsView
 from tests.test_milestone2 import _FakeRect, _build_fake_pygame
 
 
@@ -472,41 +470,13 @@ class TestAmbientSettingsIntegration(unittest.TestCase):
             reloaded = ConfigManager(config_path=cfg_path).get_config()
             self.assertFalse(reloaded.display.ambient_ui_enabled)
 
-            settings_js_resp = client.get("/web/views/settings.js")
-            self.assertEqual(settings_js_resp.status_code, 200)
-            self.assertIn("ambientUiCheckbox", settings_js_resp.text)
-            self.assertIn("Dynamische Cover-Farben (Ambient UI)", settings_js_resp.text)
-
-    def test_manager_settings_view_loads_and_builds_ambient_ui_flag(self) -> None:
-        root = ctk.CTk()
-        root.withdraw()
-
-        def _cleanup() -> None:
-            try:
-                for after_id in root.tk.call("after", "info"):
-                    try:
-                        root.after_cancel(after_id)
-                    except Exception:
-                        pass
-            except Exception:
-                pass
-            try:
-                root.destroy()
-            finally:
-                gc.collect()
-
-        self.addCleanup(_cleanup)
-
-        view = SettingsView(root)
-        cfg = JoniBoxConfig.from_dict({"display": {"ambient_ui_enabled": False}})
-        view.load_from_config(cfg)
-        self.assertFalse(view.ambient_ui_enabled_var.get())
-        payload = view.build_settings_payload()
-        self.assertFalse(payload["display"]["ambient_ui_enabled"])
-
-        view.ambient_ui_enabled_var.set(True)
-        payload2 = view.build_settings_payload()
-        self.assertTrue(payload2["display"]["ambient_ui_enabled"])
+            idx_resp = client.get("/")
+            self.assertEqual(idx_resp.status_code, 200)
+            js_assets = [a for a in re.findall(r'src="(/web/assets/[^"]+\.js)"', idx_resp.text)]
+            self.assertTrue(js_assets)
+            bundle_resp = client.get(js_assets[0])
+            self.assertEqual(bundle_resp.status_code, 200)
+            self.assertIn("Dynamische Cover-Farben (Ambient UI)", bundle_resp.text)
 
 
 if __name__ == "__main__":
