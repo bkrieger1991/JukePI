@@ -43,14 +43,14 @@ public sealed class UserProvisioningService : IUserProvisioningService
         string? pendingInviteToken = null,
         CancellationToken cancellationToken = default)
     {
-        var auth0Sub = ExtractClaim(principal, "sub", ClaimTypes.NameIdentifier);
-        if (string.IsNullOrWhiteSpace(auth0Sub))
+        var oidcSub = ExtractClaim(principal, "sub", ClaimTypes.NameIdentifier);
+        if (string.IsNullOrWhiteSpace(oidcSub))
         {
             throw new UnauthorizedAccessException("Authenticated principal is missing required 'sub' claim.");
         }
 
-        var email = ExtractClaim(principal, ClaimTypes.Email, "email") ?? string.Empty;
-        var displayName = ExtractClaim(principal, "name", ClaimTypes.Name, "nickname")
+        var email = ExtractClaim(principal, "email", ClaimTypes.Email) ?? string.Empty;
+        var displayName = ExtractClaim(principal, "name", ClaimTypes.Name, "preferred_username", "given_name", "nickname")
             ?? (!string.IsNullOrWhiteSpace(email) ? email.Split('@')[0] : "Elternteil");
 
         var now = DateTimeOffset.UtcNow;
@@ -60,20 +60,20 @@ public sealed class UserProvisioningService : IUserProvisioningService
         var user = await _db.Users
             .Include(u => u.HouseholdMemberships)
             .ThenInclude(m => m.Household)
-            .FirstOrDefaultAsync(u => u.Auth0Sub == auth0Sub, cancellationToken);
+            .FirstOrDefaultAsync(u => u.OidcSub == oidcSub, cancellationToken);
 
         if (user is null)
         {
             user = new User
             {
-                Auth0Sub = auth0Sub,
+                OidcSub = oidcSub,
                 Email = email,
                 DisplayName = displayName,
                 CreatedAt = now
             };
             _db.Users.Add(user);
             isNewUser = true;
-            _logger.LogInformation("Provisioning new user for Auth0 subject {Auth0Sub}", auth0Sub);
+            _logger.LogInformation("Provisioning new user for OIDC subject {OidcSub}", oidcSub);
         }
         else
         {

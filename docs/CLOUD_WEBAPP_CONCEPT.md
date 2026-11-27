@@ -1,7 +1,7 @@
 # JoniBox Cloud-WebApp – Architekturkonzept & Agent-Umsetzungsplan (.NET 10 / Blazor)
 
 > **Status:** Finalisiert & freigegeben zur Umsetzung (unabhängig von `PROJECT.md`) – *Rev. 2: Online-Medien-Downloads exklusiv im verschlankten Desktop-Importer, VPS nur für lokale Uploads & Webradio*  
-> **Architektur-Stack:** **.NET 10 LTS (`net10.0`, ASP.NET Core + Blazor InteractiveServer + MudBlazor)**, **PostgreSQL 16 + EF Core**, **Auth0 (OIDC)**, **Docker auf VPS** + schlanker **Python Device Agent** (Raspberry Pi 3B) + verschlankter **Electron Desktop Media-Importer (`desktop/`)**  
+> **Architektur-Stack:** **.NET 10 LTS (`net10.0`, ASP.NET Core + Blazor InteractiveServer + MudBlazor)**, **PostgreSQL 16 + EF Core**, **Keycloak (OIDC)**, **Docker auf VPS** + schlanker **Python Device Agent** (Raspberry Pi 3B) + verschlankter **Electron Desktop Media-Importer (`desktop/`)**  
 > **Speicher- & Mandantenmodell:** Persistente Cloud-Mediathek pro Account/Haushalt mit **5 GiB Speicherlimit** (Mandanten- & Multi-Box-fähig von Tag 1)  
 > **Migrationsstrategie:** **Clean Break – keine Rückwärtskompatibilität, kein Dual-Mode, keine Erstmigration lokaler Alben!** Der vorherige Stand ist auf dem alten Branch gesichert; der Umbau erfolgt direkt und konsequent.
 
@@ -29,7 +29,7 @@ Jeder KI-Agent, der dieses Dokument umsetzt, **muss** folgende Regeln einhalten:
    - Umsetzung strikt in der Reihenfolge **`C1` → `C8`**.
    - Nach jedem Meilenstein: `dotnet build` / `dotnet test` (ab `C2` zusätzlich `python -m unittest discover -s tests`, ab `C7` zusätzlich `npm test` in `desktop/`) ausführen, Exit Criteria prüfen und den Status im Dokument von `[PLANNED]` auf `[DONE]` setzen.
 5. **Konfigurations- und Geheimnis-Hygiene:**
-   - Niemals Secrets (`Auth0:ClientSecret`, `ConnectionStrings`, `device_token`, `importer_token`) ins Git committen. Immer `.env.example` / `appsettings.Development.json.example` bereitstellen.
+   - Niemals Secrets (`Keycloak:ClientSecret`, `ConnectionStrings`, `device_token`, `importer_token`) ins Git committen. Immer `.env.example` / `appsettings.Development.json.example` bereitstellen.
    - Auf dem Pi liegt `device_token` ausschließlich in `/home/jonibox/device_credentials.json` (`chmod 600`), niemals in `config.json`.
 6. **Referenz-Dateien im bestehenden Repo (vor Portierung in `C5`–`C7` einsehen):**
    - `desktop/src/shared/nfcUtils.ts` & `jonibox/nfc_utils.py` → NFC-UID-Normalisierung
@@ -45,12 +45,12 @@ Jeder KI-Agent, der dieses Dokument umsetzt, **muss** folgende Regeln einhalten:
 ┌───────────────────────────────────────────────┐  ┌─────────────────────────────────────┐
 │   Eltern-Geräte (Smartphone / Tablet / Web)   │  │ JoniBox Media Importer (desktop/)   │
 │   Blazor InteractiveServer (.NET 10+MudBlazor)│  │ Schlankes Electron-Tool (NUR dafür!)│
-│   • Auth0 Login (OIDC)  • Lokaler MP3/M4B-Upl.│  │ • Online-Browsing & Download (PC):  │
+│   • Keycloak Login (OIDC)• Lokaler MP3/M4B-Upl.│  │ • Online-Browsing & Download (PC):  │
 │   • Dashboard & Stats   • Webradio-Pflege     │  │   YTMusic, ARD, Podcasts, LibriVox, │
 │   • Durchsagen & Wecker • Android Web NFC     │  │   Direkt-Links (Heim-IP, yt-dlp!)   │
 │   • Bibliothek & 5 GiB  • Importer-Kopplung   │  │ • Paketierung + ReplayGain 2.0      │
 └──────────────┬────────────────────────┬───────┘  └──────────────────┬──────────────────┘
-               │ Blazor SignalR (WSS)   │ HTTPS (Auth0 Cookie)        │ HTTPS (Bearer jb_imp_...)
+               │ Blazor SignalR (WSS)   │ HTTPS (OIDC Cookie)         │ HTTPS (Bearer jb_imp_...)
                │ (UI & Live-State-Push) │ • Chunked Upload (5 MB)     │ • Quota/Box-Liste
                ▼                        │ • Voice-Clip & Covers       │ • Chunked Album Upload
 ┌───────────────────────────────────────▼─────────────────────────────▼──────────────────┐
@@ -60,7 +60,7 @@ Jeder KI-Agent, der dieses Dokument umsetzt, **muss** folgende Regeln einhalten:
 │  ┌────────────────────────┐   ┌───────────────────────┐   ┌─────────────────────────┐  │
 │  │ Blazor Server UI +     │   │ In-Process EventBus   │   │ Upload-, Radio- &       │  │
 │  │ Application Services   │◄─►│ (IDeviceEventBus)     │◄─►│ Packaging-Services      │  │
-│  │ • Auth0 OIDC Cookie    │   │ • Live Telemetry Push │   │ • Chunked Upload API    │  │
+│  │ • Keycloak OIDC Cookie │   │ • Live Telemetry Push │   │ • Chunked Upload API    │  │
 │  │ • Household/QuotaGuard │   │ • Sync Progress Push  │   │ • Importer API (Token)  │  │
 │  │ • Library & Alarms     │   │ • Unknown NFC Push    │   │ • Webradio-Suche/Test   │  │
 │  └───────────┬────────────┘   └──────────▲────────────┘   │ • ffmpeg/TagLib/Skia    │  │
@@ -115,7 +115,7 @@ Jeder KI-Agent, der dieses Dokument umsetzt, **muss** folgende Regeln einhalten:
 |---|---|---|
 | Runtime & Web | `Microsoft.NET.Sdk.Web` (`net10.0`) | ASP.NET Core 10, Blazor InteractiveServer, Minimal APIs, Native WebSockets |
 | UI-Komponenten | `MudBlazor` | Responsives Dark-Mode-Theme, `MudLayout` (Desktop-Drawer + Mobile-Bottom-Nav), Dialoge, Slider, Charts, Snackbars |
-| Auth0 OIDC | `Auth0.AspNetCore.Authentication` | Server-seitiges OIDC + Secure Cookie (Regular Web Application in Auth0) |
+| Keycloak OIDC | `Microsoft.AspNetCore.Authentication.OpenIdConnect` | Server-seitiges OIDC (Authorization Code + PKCE) + Secure Cookie gegen Keycloak Realm |
 | Datenbank | `Npgsql.EntityFrameworkCore.PostgreSQL` | PostgreSQL 16 (bestehende VPS-Instanz) + JSONB-Spalten |
 | EF Tools | `Microsoft.EntityFrameworkCore.Design` | Code-First Migrationen (`dotnet ef migrations add`) |
 | CLI-Wrapper | `CliWrap` | Saubere Ausführung von `ffmpeg` / `ffprobe` (nur für ReplayGain 2.0 & `.m4b`-Kapitel-Split bei Browser-Uploads) |
@@ -142,17 +142,17 @@ Jeder KI-Agent, der dieses Dokument umsetzt, **muss** folgende Regeln einhalten:
 
 ---
 
-## 3. Mandantenmodell, Auth0 & 5-GiB-Quota-System
+## 3. Mandantenmodell, Keycloak (OIDC) & 5-GiB-Quota-System
 
-### 3.1 Auth0-Konfiguration (Regular Web Application)
+### 3.1 Keycloak-Konfiguration (OpenID Connect Client)
 
-- **Auth0 Dashboard Setup:**
-  - Application Type: **Regular Web Application**
-  - Allowed Callback URLs: `https://<domain>/callback`, `https://localhost:5001/callback`
-  - Allowed Logout URLs: `https://<domain>/`, `https://localhost:5001/`
-  - **Disable Sign Ups** aktivieren (vorerst nur manuell angelegte/eingeladene Benutzer; später für Multi-User-Betrieb einfach aktivierbar).
+- **Keycloak Admin Console Setup:**
+  - Client Protocol: **OpenID Connect** (`Standard Flow` / Authorization Code + PKCE; Confidential oder Public Client)
+  - Valid Redirect URIs: `https://<domain>/signin-oidc`, `https://localhost:5001/signin-oidc`
+  - Valid Post Logout Redirect URIs: `https://<domain>/signout-callback-oidc`, `https://localhost:5001/signout-callback-oidc`
+  - **User registration** im Realm vorerst deaktivieren (nur manuell angelegte/eingeladene Benutzer; später für Multi-User-Betrieb einfach aktivierbar).
 - **ASP.NET Core Integration (`Program.cs`):**
-  - `AddAuth0WebAppAuthentication(...)` mit Cookie-Auth + `PersistKeysToFileSystem("/data/dpkeys")`.
+  - `AddAuthentication().AddCookie(...).AddOpenIdConnect(...)` mit PKCE, `SaveTokens = true` (für RP-Initiated Logout) + `PersistKeysToFileSystem("/data/dpkeys")`.
   - Minimal Endpoints: `GET /account/login`, `GET /account/logout`.
   - **Just-in-Time Provisioning:** Beim ersten Login (`sub`-Claim) wird automatisch ein `User`-Datensatz und – falls kein Invite-Token vorliegt – ein eigener `Household` (`Role = Owner`, `StorageQuotaBytes = 5_368_709_120`) erzeugt.
   - **Haushalts-Einladung:** Ein `Owner` erzeugt einen 24 h gültigen Einmal-Link (`/invite/{token}`), über den ein zweiter Elternteil dem bestehenden Haushalt als `Member` beitritt.
@@ -199,10 +199,12 @@ Household (StorageQuotaBytes = 5 GiB, strikt isoliert)
   "Cloud": {
     "PublicBaseUrl": "https://jonibox.example.com"
   },
-  "Auth0": {
-    "Domain": "your-tenant.eu.auth0.com",
-    "ClientId": "...",
-    "ClientSecret": "..."
+  "Keycloak": {
+    "Authority": "https://auth.example.com/realms/jonibox",
+    "ClientId": "jonibox-cloud",
+    "ClientSecret": "...",
+    "RequireHttpsMetadata": true,
+    "MetadataAddress": ""
   },
   "Storage": {
     "RootPath": "/data/storage",
@@ -340,7 +342,7 @@ Um die Vorteile von Blazor InteractiveServer (kein REST-Boilerplate für UI-Logi
 
 1. **Chunked Browser-Upload (`wwwroot/js/chunkedUploader.js` + `/api/uploads/*`):**
    - **Verboten:** Große MP3-/M4B-Dateien über Blazor `<InputFile>` durch SignalR schicken!
-   - **Umsetzung:** Drag-&-Drop-Zone für Ordner (`webkitdirectory` / `webkitGetAsEntry`) oder Dateien → JS lädt Dateien in **5-MB-Chunks** (bis zu 3 parallel, Retry bei Netzwerkfehler) per `fetch()` mit Auth0-Cookie an:
+   - **Umsetzung:** Drag-&-Drop-Zone für Ordner (`webkitdirectory` / `webkitGetAsEntry`) oder Dateien → JS lädt Dateien in **5-MB-Chunks** (bis zu 3 parallel, Retry bei Netzwerkfehler) per `fetch()` mit Session-Cookie an:
      - `POST /api/uploads/init` (prüft 5-GiB-Quota & reserviert `TotalExpectedBytes`)
      - `PUT /api/uploads/{sessionId}/files/{fileIndex}/chunks/{chunkIndex}`
      - `POST /api/uploads/{sessionId}/complete` (analysiert Tags/Cover via `TagLibSharp` & `.m4b`-Kapitel via `ffprobe`, gibt `UploadInspectResult` zurück)
@@ -349,9 +351,9 @@ Um die Vorteile von Blazor InteractiveServer (kein REST-Boilerplate für UI-Logi
    - Feature-Detection `'NDEFReader' in window`; startet Scan und liefert `serialNumber` per `DotNetObjectReference` an C# `NfcUtils.NormalizeTagId()`.
    - Fallback auf iOS/Desktop: Live-Button **`⚡ Zuletzt gescannte Kachel übernehmen`** (gespeist durch `UNKNOWN_TAG_SCANNED` über `IDeviceEventBus`).
 3. **Sprachdurchsagen (`wwwroot/js/voiceRecorder.js` + `POST /api/devices/{deviceId}/announce/audio`):**
-   - Aufzeichnung über `MediaRecorder`, Upload per `fetch()` (Auth0-Cookie) als `multipart/form-data` → Server speichert `EphemeralBlob` (TTL 5 Min.) und schickt `COMMAND: ANNOUNCE_AUDIO` an den Pi.
+   - Aufzeichnung über `MediaRecorder`, Upload per `fetch()` (Session-Cookie) als `multipart/form-data` → Server speichert `EphemeralBlob` (TTL 5 Min.) und schickt `COMMAND: ANNOUNCE_AUDIO` an den Pi.
 4. **Cover-Auslieferung (`GET /api/media/covers/{albumId}`):**
-   - Auth0-Cookie + Haushalts-Check + `ETag` / `Cache-Control: private, max-age=86400` (niemals Covers als Base64 über SignalR schicken!).
+   - Session-Cookie + Haushalts-Check + `ETag` / `Cache-Control: private, max-age=86400` (niemals Covers als Base64 über SignalR schicken!).
 5. **PWA (`wwwroot/manifest.webmanifest` + `wwwroot/sw.js`):**
    - Icons (`192`, `512`, `maskable`), schlanker Service Worker (cached nur statische Assets + deutsche Offline-Fallback-Seite, niemals `/_blazor`, `/account/*` oder `/api/*`), benutzerdefinierter deutscher Blazor-Reconnect-Banner.
 
@@ -386,7 +388,7 @@ Auf dem VPS stehen PostgreSQL, MongoDB und lokales SQLite zur Auswahl. **Verbind
 ### 8.2 Relationales Schema
 
 ```text
-Users (Id, Auth0Sub [UNIQUE], Email, DisplayName, CreatedAt)
+Users (Id, OidcSub [UNIQUE], Email, DisplayName, CreatedAt)
   └── HouseholdMembers (HouseholdId, UserId, Role [Owner|Member], JoinedAt)  [PK: HouseholdId, UserId]
         └── Households (Id, Name, StorageQuotaBytes [Default 5 GiB], CreatedAt)
               ├── HouseholdInvites (Id, HouseholdId, TokenHash, ExpiresAt, UsedByUserId, UsedAt)
@@ -458,7 +460,7 @@ JoniBox/
 │   │       ├── JoniBox.Cloud.Web.csproj  # <TargetFramework>net10.0</TargetFramework>
 │   │       ├── Program.cs
 │   │       ├── appsettings.json
-│   │       ├── Auth/                     # Auth0 OIDC, IHouseholdContext, DeviceTokenAuthHandler, CompanionTokenAuthHandler
+│   │       ├── Auth/                     # Keycloak OIDC, IHouseholdContext, DeviceTokenAuthHandler, CompanionTokenAuthHandler
 │   │       ├── Data/                     # AppDbContext, Entities/, Migrations/
 │   │       ├── Realtime/                 # IDeviceEventBus, DeviceConnectionManager, DeviceWebSocketHandler
 │   │       ├── Endpoints/                # DevicePairing, DeviceSync, DeviceFiles, Uploads, Importer, Covers, Voice
@@ -526,15 +528,15 @@ JoniBox/
 
 ## 11. Detaillierter Umsetzungsplan (Milestones C1 – C8)
 
-### Phase C1: .NET 10 Cloud-Fundament, Auth0, EF Core & MudBlazor-Shell `[DONE]`
+### Phase C1: .NET 10 Cloud-Fundament, Keycloak (OIDC), EF Core & MudBlazor-Shell `[DONE]`
 - **Aufgaben:**
   1. Solution `cloud/JoniBox.Cloud.sln`, Web-Projekt `JoniBox.Cloud.Web` (`net10.0`) und xUnit-Projekt `JoniBox.Cloud.Tests` anlegen.
-  2. Alle EF-Core-Entities (`User`, `Household`, `HouseholdMember`, `HouseholdInvite`, `Device`, `PairingSession`, `Album`, `DeviceAlbum`, `SyncJob`, `Alarm`, `MediaJob`, `UploadSession`, `EphemeralBlob`), Indizes (inkl. partiellem Unique-Index auf `(DeviceId, TagId)`), `AppDbContext` und Initial-Migration erstellen.
-  3. `Auth0.AspNetCore.Authentication` (OIDC + Cookie), `/account/login`, `/account/logout`, Just-in-Time Provisioning, `IHouseholdContext` (strikte Mandantentrennung) und `/invite/{token}`-Flow implementieren.
+  2. Alle EF-Core-Entities (`User`, `Household`, `HouseholdMember`, `HouseholdInvite`, `Device`, `PairingSession`, `Album`, `DeviceAlbum`, `SyncJob`, `Alarm`, `CompanionToken`, `UploadSession`, `EphemeralBlob`), Indizes (inkl. partiellem Unique-Index auf `(DeviceId, TagId)`), `AppDbContext` und Migrationen erstellen.
+  3. `Microsoft.AspNetCore.Authentication.OpenIdConnect` gegen **Keycloak** (OIDC + Cookie + PKCE), `/account/login`, `/account/logout`, Just-in-Time Provisioning, `IHouseholdContext` (strikte Mandantentrennung) und `/invite/{token}`-Flow implementieren.
   4. `QuotaService` (`5 GiB` Default-Limit, atomare Prüfung/Reservierung) inkl. xUnit-Tests umsetzen.
   5. Responsive MudBlazor-Shell (`MainLayout`, Dark-Theme, Desktop-Drawer, Mobile-Bottom-Nav, Geräte-Umschalter, Quota-Balken, PWA `manifest.webmanifest`, `sw.js`, deutscher Blazor-Reconnect-Banner) bauen.
   6. `Dockerfile`, `docker-compose.yml`, `Caddyfile` und `.env.example` anlegen.
-- **Exit Criteria:** `dotnet build` & `dotnet test` grün; Login über Auth0 funktioniert; neuer User erhält automatisch einen 5-GiB-Haushalt; Einladung eines 2. Elternteils funktioniert; Mandanten-Isolation durch xUnit-Tests nachgewiesen.
+- **Exit Criteria:** `dotnet build` & `dotnet test` grün; Login über Keycloak funktioniert; neuer User erhält automatisch einen 5-GiB-Haushalt; Einladung eines 2. Elternteils funktioniert; Mandanten-Isolation durch xUnit-Tests nachgewiesen.
 
 ### Phase C2: Device-Pairing, WSS-Gateway & Direkter Pi-Umbau (Clean Break!) `[DONE]`
 - **Aufgaben (Cloud):**
@@ -620,5 +622,5 @@ JoniBox/
   1. **Legacy entfernen:** `pwa/` vollständig löschen (`desktop/` bleibt als verschlankter **JoniBox Media Importer** erhalten!); `deploy.ps1` auf reinen Pi-Python- + `Alarms/`-Sync vereinfachen.
   2. **Cloud-Backup:** `BackupService` (Export/Import eines kompakten Metadaten-/Config-/Wecker-/Cover-/Statistik-ZIPs pro Haushalt/Box für volle Datenhoheit).
   3. **Test-Härtung:** Vollständige xUnit-Suite (`cloud/tests/JoniBox.Cloud.Tests`), Python-Suite (`tests/`) und Desktop-Vitest-Suite (`desktop/`) ausführen und sicherstellen, dass keine Alt-Referenzen auf `jonibox/api`, `pwa/`, `fastapi` oder LAN/SMB-Transport verbleiben.
-  4. **Dokumentation:** `INSTALL.md` (VPS Docker-Deployment inkl. Auth0-Setup & VPS-PostgreSQL + neues, stark vereinfachtes Raspberry-Pi-Setup ohne Caddy/CA/Samba + Build/Nutzung des schlanken Desktop Media-Importers) und `PROJECT.md` auf den neuen Zielzustand aktualisieren.
-- **Exit Criteria:** Alle .NET-, Python- und Desktop-Tests sind grün; VPS-Docker-Stack startet sauber über HTTPS; End-to-End-Abnahme (Auth0 Login, Pi-Pairing, lokaler Browser-Upload, Webradio-Pflege, Desktop-Importer-Upload, Android Web NFC, Voice-Durchsage mobil, Offline-Wiedergabe ohne WLAN) erfolgreich abgeschlossen.
+  4. **Dokumentation:** `INSTALL.md` (VPS Docker-Deployment inkl. Keycloak-Setup & VPS-PostgreSQL + neues, stark vereinfachtes Raspberry-Pi-Setup ohne Caddy/CA/Samba + Build/Nutzung des schlanken Desktop Media-Importers) und `PROJECT.md` auf den neuen Zielzustand aktualisieren.
+- **Exit Criteria:** Alle .NET-, Python- und Desktop-Tests sind grün; VPS-Docker-Stack startet sauber über HTTPS; End-to-End-Abnahme (Keycloak Login, Pi-Pairing, lokaler Browser-Upload, Webradio-Pflege, Desktop-Importer-Upload, Android Web NFC, Voice-Durchsage mobil, Offline-Wiedergabe ohne WLAN) erfolgreich abgeschlossen.

@@ -50,7 +50,8 @@ self.addEventListener('fetch', (event) => {
   if (
     url.pathname.startsWith('/_blazor') ||
     url.pathname.startsWith('/account/') ||
-    url.pathname.startsWith('/callback') ||
+    url.pathname.startsWith('/signin-oidc') ||
+    url.pathname.startsWith('/signout-callback-oidc') ||
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/ws/') ||
     url.pathname === '/health'

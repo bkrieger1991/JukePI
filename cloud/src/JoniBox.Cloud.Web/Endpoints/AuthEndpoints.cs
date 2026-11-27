@@ -1,7 +1,7 @@
-using Auth0.AspNetCore.Authentication;
 using JoniBox.Cloud.Web.Options;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.Extensions.Options;
 
 namespace JoniBox.Cloud.Web.Endpoints;
@@ -20,16 +20,16 @@ public static class AuthEndpoints
 
         endpoints.MapGet("/account/login", async (
             HttpContext httpContext,
-            IOptions<Auth0Options> auth0Options,
+            IOptions<KeycloakOptions> keycloakOptions,
             string? returnUrl) =>
         {
             var safeReturnUrl = SanitizeReturnUrl(returnUrl);
 
-            if (!auth0Options.Value.IsConfigured)
+            if (!keycloakOptions.Value.IsConfigured)
             {
                 return Results.Problem(
                     title: "Anmeldung nicht konfiguriert",
-                    detail: "Auth0 ist auf diesem Server noch nicht konfiguriert (Auth0:Domain / Auth0:ClientId fehlen).",
+                    detail: "Keycloak ist auf diesem Server noch nicht konfiguriert (Keycloak:Authority / Keycloak:ClientId fehlen).",
                     statusCode: StatusCodes.Status503ServiceUnavailable);
             }
 
@@ -48,29 +48,31 @@ public static class AuthEndpoints
                     });
             }
 
-            var authProperties = new LoginAuthenticationPropertiesBuilder()
-                .WithRedirectUri(safeReturnUrl)
-                .Build();
+            var authProperties = new AuthenticationProperties
+            {
+                RedirectUri = safeReturnUrl
+            };
 
-            await httpContext.ChallengeAsync(Auth0Constants.AuthenticationScheme, authProperties);
+            await httpContext.ChallengeAsync(OpenIdConnectDefaults.AuthenticationScheme, authProperties);
             return Results.Empty;
         }).AllowAnonymous();
 
         endpoints.MapGet("/account/logout", async (
             HttpContext httpContext,
-            IOptions<Auth0Options> auth0Options) =>
+            IOptions<KeycloakOptions> keycloakOptions) =>
         {
             httpContext.Response.Cookies.Delete(PendingInviteCookieName);
 
             await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
 
-            if (auth0Options.Value.IsConfigured)
+            if (keycloakOptions.Value.IsConfigured)
             {
-                var authProperties = new LogoutAuthenticationPropertiesBuilder()
-                    .WithRedirectUri("/")
-                    .Build();
+                var authProperties = new AuthenticationProperties
+                {
+                    RedirectUri = "/"
+                };
 
-                await httpContext.SignOutAsync(Auth0Constants.AuthenticationScheme, authProperties);
+                await httpContext.SignOutAsync(OpenIdConnectDefaults.AuthenticationScheme, authProperties);
                 return Results.Empty;
             }
 

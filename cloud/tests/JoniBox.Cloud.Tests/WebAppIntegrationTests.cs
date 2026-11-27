@@ -63,7 +63,7 @@ public sealed class WebAppIntegrationTests : IClassFixture<WebAppIntegrationTest
     }
 
     [Fact]
-    public async Task AccountLogin_WhenAuth0Unconfigured_ReturnsGermanServiceUnavailableProblem()
+    public async Task AccountLogin_WhenKeycloakUnconfigured_ReturnsGermanServiceUnavailableProblem()
     {
         using var client = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
@@ -71,13 +71,14 @@ public sealed class WebAppIntegrationTests : IClassFixture<WebAppIntegrationTest
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync();
         Assert.Contains("Anmeldung nicht konfiguriert", body);
+        Assert.Contains("Keycloak", body);
     }
 
     [Fact]
     public async Task HomePage_Authenticated_RendersMudBlazorShellAndProvisions5GiBHousehold()
     {
         using var client = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
-        client.DefaultRequestHeaders.Add("X-Test-User-Sub", "auth0|integration-parent");
+        client.DefaultRequestHeaders.Add("X-Test-User-Sub", "kc|integration-parent");
         client.DefaultRequestHeaders.Add("X-Test-User-Name", "Laura");
 
         var response = await client.GetAsync("/");
@@ -97,7 +98,7 @@ public sealed class WebAppIntegrationTests : IClassFixture<WebAppIntegrationTest
         var user = await db.Users
             .Include(u => u.HouseholdMemberships)
             .ThenInclude(m => m.Household)
-            .FirstOrDefaultAsync(u => u.Auth0Sub == "auth0|integration-parent");
+            .FirstOrDefaultAsync(u => u.OidcSub == "kc|integration-parent");
 
         Assert.NotNull(user);
         Assert.Single(user.HouseholdMemberships);
@@ -115,7 +116,7 @@ public sealed class WebAppIntegrationTests : IClassFixture<WebAppIntegrationTest
 
             var ownerUser = new Web.Data.Entities.User
             {
-                Auth0Sub = "auth0|invite-owner",
+                OidcSub = "kc|invite-owner",
                 Email = "owner@test.de",
                 DisplayName = "Elternteil 1"
             };
@@ -139,7 +140,7 @@ public sealed class WebAppIntegrationTests : IClassFixture<WebAppIntegrationTest
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var html = await response.Content.ReadAsStringAsync();
         Assert.Contains("Familie Sonnenschein", html);
-        Assert.Contains("Mit Auth0 anmelden", html);
+        Assert.Contains("Anmelden", html);
         Assert.Contains("components-reconnect-modal", html);
     }
 
@@ -174,9 +175,9 @@ public sealed class WebAppIntegrationTests : IClassFixture<WebAppIntegrationTest
                 config.AddInMemoryCollection(new Dictionary<string, string?>
                 {
                     ["Database:AutoMigrate"] = "false",
-                    ["Auth0:Domain"] = "",
-                    ["Auth0:ClientId"] = "",
-                    ["Auth0:ClientSecret"] = "",
+                    ["Keycloak:Authority"] = "",
+                    ["Keycloak:ClientId"] = "",
+                    ["Keycloak:ClientSecret"] = "",
                     ["Storage:DataProtectionKeysPath"] = Path.Combine(Path.GetTempPath(), $"jb-test-dpkeys-{Guid.NewGuid():N}")
                 });
             });

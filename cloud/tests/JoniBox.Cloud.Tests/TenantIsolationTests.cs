@@ -46,8 +46,8 @@ public sealed class TenantIsolationTests
         using var fixture = new SqliteDbFixture();
         await using var db = fixture.CreateContext();
 
-        var ctxA = CreateHouseholdContext(db, CreatePrincipal("auth0|family-a", "FamilieA"));
-        var ctxB = CreateHouseholdContext(db, CreatePrincipal("auth0|family-b", "FamilieB"));
+        var ctxA = CreateHouseholdContext(db, CreatePrincipal("kc|family-a", "FamilieA"));
+        var ctxB = CreateHouseholdContext(db, CreatePrincipal("kc|family-b", "FamilieB"));
 
         var scopeA = await ctxA.RequireHouseholdAsync();
         var scopeB = await ctxB.RequireHouseholdAsync();

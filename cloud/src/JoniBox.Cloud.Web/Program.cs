@@ -1,5 +1,4 @@
 using System.Threading.RateLimiting;
-using Auth0.AspNetCore.Authentication;
 using JoniBox.Cloud.Web.Auth;
 using JoniBox.Cloud.Web.Components;
 using JoniBox.Cloud.Web.Data;
@@ -14,13 +13,15 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+using Microsoft.IdentityModel.Tokens;
 using MudBlazor.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.Configure<CloudOptions>(builder.Configuration.GetSection(CloudOptions.SectionName));
 builder.Services.Configure<DatabaseOptions>(builder.Configuration.GetSection(DatabaseOptions.SectionName));
-builder.Services.Configure<Auth0Options>(builder.Configuration.GetSection(Auth0Options.SectionName));
+builder.Services.Configure<KeycloakOptions>(builder.Configuration.GetSection(KeycloakOptions.SectionName));
 builder.Services.Configure<StorageOptions>(builder.Configuration.GetSection(StorageOptions.SectionName));
 builder.Services.Configure<MediaOptions>(builder.Configuration.GetSection(MediaOptions.SectionName));
 
@@ -83,16 +84,64 @@ builder.Services.AddRateLimiter(options =>
             }));
 });
 
-var auth0Options = builder.Configuration.GetSection(Auth0Options.SectionName).Get<Auth0Options>() ?? new Auth0Options();
-if (auth0Options.IsConfigured)
+var keycloakOptions = builder.Configuration.GetSection(KeycloakOptions.SectionName).Get<KeycloakOptions>() ?? new KeycloakOptions();
+var authBuilder = builder.Services.AddAuthentication(options =>
 {
-    builder.Services.AddAuth0WebAppAuthentication(options =>
+    options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+    options.DefaultAuthenticateScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+    options.DefaultSignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+    options.DefaultChallengeScheme = keycloakOptions.IsConfigured
+        ? OpenIdConnectDefaults.AuthenticationScheme
+        : CookieAuthenticationDefaults.AuthenticationScheme;
+});
+
+authBuilder.AddCookie(options =>
+{
+    options.LoginPath = "/account/login";
+    options.LogoutPath = "/account/logout";
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SameSite = SameSiteMode.Lax;
+    options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+});
+
+if (keycloakOptions.IsConfigured)
+{
+    authBuilder.AddOpenIdConnect(OpenIdConnectDefaults.AuthenticationScheme, options =>
     {
-        options.Domain = auth0Options.Domain;
-        options.ClientId = auth0Options.ClientId;
-        options.ClientSecret = auth0Options.ClientSecret;
-        options.Scope = "openid profile email";
-        options.OpenIdConnectEvents = new OpenIdConnectEvents
+        options.Authority = keycloakOptions.Authority.TrimEnd('/');
+        if (!string.IsNullOrWhiteSpace(keycloakOptions.MetadataAddress))
+        {
+            options.MetadataAddress = keycloakOptions.MetadataAddress.Trim();
+        }
+
+        options.ClientId = keycloakOptions.ClientId;
+        if (!string.IsNullOrWhiteSpace(keycloakOptions.ClientSecret))
+        {
+            options.ClientSecret = keycloakOptions.ClientSecret;
+        }
+
+        options.ResponseType = OpenIdConnectResponseType.Code;
+        options.UsePkce = true;
+        options.RequireHttpsMetadata = keycloakOptions.RequireHttpsMetadata;
+        options.SaveTokens = true;
+        options.GetClaimsFromUserInfoEndpoint = true;
+        options.MapInboundClaims = false;
+        options.CallbackPath = "/signin-oidc";
+        options.SignedOutCallbackPath = "/signout-callback-oidc";
+        options.SignedOutRedirectUri = "/";
+
+        options.Scope.Clear();
+        options.Scope.Add("openid");
+        options.Scope.Add("profile");
+        options.Scope.Add("email");
+
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            NameClaimType = "preferred_username",
+            RoleClaimType = "roles"
+        };
+
+        options.Events = new OpenIdConnectEvents
         {
             OnTokenValidated = async context =>
             {
@@ -117,27 +166,10 @@ if (auth0Options.IsConfigured)
         };
     });
 }
-else
-{
-    builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
-        .AddCookie();
-}
 
-builder.Services.Configure<CookieAuthenticationOptions>(
-    CookieAuthenticationDefaults.AuthenticationScheme,
-    options =>
-    {
-        options.LoginPath = "/account/login";
-        options.LogoutPath = "/account/logout";
-        options.Cookie.HttpOnly = true;
-        options.Cookie.SameSite = SameSiteMode.Lax;
-        options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
-    });
-
-builder.Services.AddAuthentication()
-    .AddScheme<AuthenticationSchemeOptions, DeviceTokenAuthHandler>(
-        DeviceAuthClaims.SchemeName,
-        _ => { });
+authBuilder.AddScheme<AuthenticationSchemeOptions, DeviceTokenAuthHandler>(
+    DeviceAuthClaims.SchemeName,
+    _ => { });
 
 builder.Services.AddAuthorization();
 builder.Services.AddCascadingAuthenticationState();

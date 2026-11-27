@@ -5,7 +5,7 @@ namespace JoniBox.Cloud.Web.Data.Entities;
 public sealed class User
 {
     public Guid Id { get; set; } = Guid.CreateVersion7();
-    public required string Auth0Sub { get; set; }
+    public required string OidcSub { get; set; }
     public string Email { get; set; } = string.Empty;
     public string DisplayName { get; set; } = string.Empty;
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;

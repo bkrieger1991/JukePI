@@ -105,4 +105,7 @@ cloud/**/appsettings.Development.json
 cloud/**/appsettings.Local.json
 !cloud/**/appsettings.Development.json.example
 cloud/data/
+cloud/**/.local-data/
+cloud/**/dpkeys/
+cloud/**/storage/
 TestResults/

@@ -58,10 +58,10 @@ public sealed class AppDbContext : DbContext
     private static void ConfigureUser(EntityTypeBuilder<User> entity)
     {
         entity.HasKey(e => e.Id);
-        entity.Property(e => e.Auth0Sub).IsRequired().HasMaxLength(256);
+        entity.Property(e => e.OidcSub).IsRequired().HasMaxLength(256);
         entity.Property(e => e.Email).IsRequired().HasMaxLength(320);
         entity.Property(e => e.DisplayName).IsRequired().HasMaxLength(200);
-        entity.HasIndex(e => e.Auth0Sub).IsUnique();
+        entity.HasIndex(e => e.OidcSub).IsUnique();
     }
 
     private static void ConfigureHousehold(EntityTypeBuilder<Household> entity)

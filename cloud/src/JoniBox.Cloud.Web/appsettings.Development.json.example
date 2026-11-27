@@ -15,14 +15,16 @@
   "Cloud": {
     "PublicBaseUrl": "https://localhost:5001"
   },
-  "Auth0": {
-    "Domain": "your-tenant.eu.auth0.com",
-    "ClientId": "replace-with-auth0-client-id",
-    "ClientSecret": "replace-with-auth0-client-secret"
+  "Keycloak": {
+    "Authority": "https://auth.example.com/realms/jonibox",
+    "ClientId": "jonibox-cloud",
+    "ClientSecret": "replace-with-keycloak-client-secret",
+    "RequireHttpsMetadata": true,
+    "MetadataAddress": ""
   },
   "Storage": {
-    "RootPath": "./data/storage",
-    "DataProtectionKeysPath": "./data/dpkeys",
+    "RootPath": "./.local-data/storage",
+    "DataProtectionKeysPath": "./.local-data/dpkeys",
     "DefaultQuotaBytes": 5368709120,
     "MaxSingleFileBytes": 157286400,
     "MaxUploadSessionBytes": 2147483648,

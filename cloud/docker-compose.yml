@@ -29,9 +29,11 @@ services:
       ConnectionStrings__Default: ${ConnectionStrings__Default}
       Database__AutoMigrate: ${Database__AutoMigrate:-true}
       Cloud__PublicBaseUrl: ${Cloud__PublicBaseUrl:-https://jonibox.example.com}
-      Auth0__Domain: ${Auth0__Domain}
-      Auth0__ClientId: ${Auth0__ClientId}
-      Auth0__ClientSecret: ${Auth0__ClientSecret}
+      Keycloak__Authority: ${Keycloak__Authority}
+      Keycloak__ClientId: ${Keycloak__ClientId}
+      Keycloak__ClientSecret: ${Keycloak__ClientSecret:-}
+      Keycloak__RequireHttpsMetadata: ${Keycloak__RequireHttpsMetadata:-true}
+      Keycloak__MetadataAddress: ${Keycloak__MetadataAddress:-}
       Storage__RootPath: /data/storage
       Storage__DataProtectionKeysPath: /data/dpkeys
       Storage__DefaultQuotaBytes: ${Storage__DefaultQuotaBytes:-5368709120}

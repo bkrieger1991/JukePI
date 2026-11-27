@@ -33,22 +33,46 @@ public sealed class UserProvisioningAndInviteTests
             Microsoft.Extensions.Options.Options.Create(new StorageOptions()),
             NullLogger<UserProvisioningService>.Instance);
 
-        var principal = CreatePrincipal("auth0|mama-1", "mama@example.com", "Mama");
+        var principal = CreatePrincipal("kc-user-mama-1", "mama@example.com", "Mama");
         var result = await service.EnsureUserProvisionedAsync(principal);
 
         Assert.True(result.IsNewUser);
         Assert.False(result.JoinedViaInvite);
         Assert.Equal(HouseholdRole.Owner, result.Role);
         Assert.Equal(StorageOptions.DefaultQuota5GiB, result.ActiveHousehold.StorageQuotaBytes);
-        Assert.Equal("auth0|mama-1", result.User.Auth0Sub);
+        Assert.Equal("kc-user-mama-1", result.User.OidcSub);
 
         // Repeat login should reuse the existing user and household.
-        var repeat = await service.EnsureUserProvisionedAsync(CreatePrincipal("auth0|mama-1", "mama@example.com", "Mama Neu"));
+        var repeat = await service.EnsureUserProvisionedAsync(CreatePrincipal("kc-user-mama-1", "mama@example.com", "Mama Neu"));
         Assert.False(repeat.IsNewUser);
         Assert.Equal(result.User.Id, repeat.User.Id);
         Assert.Equal(result.ActiveHousehold.Id, repeat.ActiveHousehold.Id);
         Assert.Equal("Mama Neu", repeat.User.DisplayName);
         Assert.Equal(1, await db.Households.CountAsync());
+    }
+
+    [Fact]
+    public async Task FirstLogin_UsesKeycloakPreferredUsernameWhenNameClaimAbsent()
+    {
+        using var fixture = new SqliteDbFixture();
+        await using var db = fixture.CreateContext();
+
+        var service = new UserProvisioningService(
+            db,
+            Microsoft.Extensions.Options.Options.Create(new StorageOptions()),
+            NullLogger<UserProvisioningService>.Instance);
+
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(
+        [
+            new Claim("sub", "f81d4fae-7dec-11d0-a765-00a0c91e6bf6"),
+            new Claim("preferred_username", "papa_kc"),
+            new Claim("email", "papa@example.com")
+        ], "OpenIdConnect"));
+
+        var result = await service.EnsureUserProvisionedAsync(principal);
+        Assert.Equal("papa_kc", result.User.DisplayName);
+        Assert.Equal("papa@example.com", result.User.Email);
+        Assert.Equal("f81d4fae-7dec-11d0-a765-00a0c91e6bf6", result.User.OidcSub);
     }
 
     [Fact]
@@ -68,7 +92,7 @@ public sealed class UserProvisioningAndInviteTests
             NullLogger<HouseholdInviteService>.Instance);
 
         var owner = await provisioning.EnsureUserProvisionedAsync(
-            CreatePrincipal("auth0|mama", "mama@example.com", "Mama"));
+            CreatePrincipal("kc|mama", "mama@example.com", "Mama"));
 
         var created = await invites.CreateInviteAsync(owner.ActiveHousehold.Id, owner.User.Id);
         Assert.StartsWith("https://jonibox.test/invite/", created.InviteUrl);
@@ -79,7 +103,7 @@ public sealed class UserProvisioningAndInviteTests
 
         // Second parent logs in with pending invite token: joins existing household as Member.
         var partner = await provisioning.EnsureUserProvisionedAsync(
-            CreatePrincipal("auth0|papa", "papa@example.com", "Papa"),
+            CreatePrincipal("kc|papa", "papa@example.com", "Papa"),
             pendingInviteToken: created.RawToken);
 
         Assert.True(partner.IsNewUser);
@@ -114,11 +138,11 @@ public sealed class UserProvisioningAndInviteTests
             NullLogger<HouseholdInviteService>.Instance);
 
         var owner = await provisioning.EnsureUserProvisionedAsync(
-            CreatePrincipal("auth0|owner", "owner@example.com", "Owner"));
+            CreatePrincipal("kc|owner", "owner@example.com", "Owner"));
         var existingUser = await provisioning.EnsureUserProvisionedAsync(
-            CreatePrincipal("auth0|guest", "guest@example.com", "Guest"));
+            CreatePrincipal("kc|guest", "guest@example.com", "Guest"));
         var thirdUser = await provisioning.EnsureUserProvisionedAsync(
-            CreatePrincipal("auth0|third", "third@example.com", "Third"));
+            CreatePrincipal("kc|third", "third@example.com", "Third"));
 
         var validInvite = await invites.CreateInviteAsync(owner.ActiveHousehold.Id, owner.User.Id);
         var redeemed = await invites.RedeemInviteAsync(validInvite.RawToken, existingUser.User.Id);
