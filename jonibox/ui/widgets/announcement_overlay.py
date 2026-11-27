@@ -135,7 +135,8 @@ class AnnouncementOverlay:
         screen.blit(s_badge, s_badge.get_rect(center=self.HEADER_BADGE_RECT.center))
 
         # Hero icon.
-        s_icon = fonts["huge"].render(icon, True, (255, 240, 210))
+        hero_font = fonts.get("hero", fonts["huge"])
+        s_icon = hero_font.render(icon, True, (255, 240, 210))
         screen.blit(s_icon, s_icon.get_rect(center=(400, 134)))
 
         # Wrapped German announcement message.

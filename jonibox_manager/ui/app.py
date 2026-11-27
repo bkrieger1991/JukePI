@@ -1260,7 +1260,11 @@ class JoniBoxManagerApp(ctk.CTk):
                 if result.bitrate:
                     details.append(f"{result.bitrate} kbps")
                 suffix = f" ({', '.join(details)})" if details else ""
-                if result.resolved_url and result.resolved_url != target_url:
+                if (
+                    result.resolved_from_playlist is True
+                    and result.resolved_url
+                    and result.resolved_url != target_url
+                ):
                     self.spotify_importer_view.set_radio_stream_url(result.resolved_url)
                 self.spotify_importer_view.set_radio_test_status(
                     f"✓ Stream erreichbar{suffix}",

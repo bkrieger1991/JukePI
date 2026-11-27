@@ -628,6 +628,20 @@ To ensure maximum code quality, prevent AI context exhaustion, and allow rigorou
 * Add normalization settings in `JoniBox Manager` (`settings_view.py`) and Mobile PWA (`⚙️ Mehr`), plus unit tests (`tests/test_audio_normalization.py`).
 * **Exit Criteria:** Newly imported and retroactively tagged albums/audiobooks play at consistent perceived loudness via zero-CPU `mpv` ReplayGain, live radio streams are leveled to match local content without clipping, and `volume.max_hardware_limit` remains strictly enforced.
 
+### Milestone 15: Natural Announcement Voice (Piper TTS) on Raspberry Pi [DONE]
+* Upgrade `AnnouncementManager` (`jonibox/announcement_manager.py`) with offline neural **Piper TTS** (`piper` CLI + local German `.onnx` voice model under `/home/jonibox/assets/piper/`, e.g., `de_DE-thorsten-medium` or `de_DE-kerstin-low`), using the priority fallback chain `piper` → `pico2wave` → `espeak-ng` → chime-only visual fallback, plus local WAV caching for curated `DEFAULT_ANNOUNCEMENT_PRESETS` (instant `< 50 ms` playback on Raspberry Pi 3B).
+* Extend `config.json` (`announcement` section) with `tts_engine` (`"auto" | "piper" | "pico2wave" | "espeak-ng" | "chime_only"`), `piper_model`, and `piper_length_scale`, and expose TTS engine + speech-rate controls in both the Mobile PWA (`⚙️ Mehr`) and Windows `JoniBox Manager` (`settings_view.py`).
+* Provide an idempotent Pi setup script (`scripts/setup_piper.sh`) and document Piper binary + German `.onnx` voice installation in `INSTALL.md` (keeping large `.onnx` models out of git and routine `deploy.ps1` syncs).
+* Add automated unit tests (`tests/test_piper_tts.py`).
+* **Exit Criteria:** Preset and custom announcements play with a natural offline German Piper voice (falling back cleanly down `piper` → `pico2wave` → `espeak-ng` → chime-only if Piper or its `.onnx` model is absent), and curated presets play instantaneously from cache.
+
+### Milestone 16: Kid Quick-Reply Buttons & Live Reply Feedback (Teil 2 — Rückantwort) [PLANNED]
+* Extend `config.json` (`announcement` section) with `quick_replies_enabled` (`true` by default).
+* Upgrade `AnnouncementOverlay` (`jonibox/ui/widgets/announcement_overlay.py`) and `StateMachine` (`jonibox/state_machine.py`) with **3 large Kid Quick-Reply buttons** (`👍 Komme gleich!`, `⏳ Noch 5 Min!`, `✓ Okay!`, each `~224×68 px`) that record the child's response, dismiss the banner, and auto-resume playback.
+* Extend `GET /api/status` (`announcement` + `last_announcement` with `announcement_id`, `reply`, `dismissed_by`) and add `GET /api/announce/history` (in-memory ring buffer of the last 5 announcements + replies) so both the Smartphone PWA (`📢 Durchsage` tab, with optional `navigator.vibrate`) and Windows `JoniBox Manager` (`status_dashboard.py`) display live child-reply feedback.
+* Add automated unit tests (`tests/test_quick_replies.py`).
+* **Exit Criteria:** Tapping any quick-reply button on the JoniBox touchscreen dismisses the banner, resumes playback, and displays the child's reply live in the parent PWA and `JoniBox Manager`.
+
 ---
 
 ## 12. Feature Extension Specification: Web Radio Tiles (Radio-Kacheln)
@@ -1276,5 +1290,104 @@ Extend `config.json` and `ConfigManager` with an `audio_normalization` section:
 * **Automated Tests (`tests/test_audio_normalization.py`):**
   * Verify `AudioEngine` sends exact `replaygain*` IPC properties on startup/settings update, applies `af` leveling on `load_stream()`, clears `af` on `load_album_files()`, and preserves `max_hardware_limit` clamping.
   * Verify `spotify_importer.py` writes valid ReplayGain 2.0 tags and computes correct gain offsets relative to `-18.0 LUFS`.
+
+---
+
+## 20. Feature Extension Specification: Natural Announcement Voice (Piper TTS)
+
+### 20.1 Overview & Design Goals
+Milestone 9 established the parent announcement pipeline using `espeak-ng` / `pico2wave`. While reliable, robotic formant speech lacks warmth for everyday family communication.
+
+* **Natural 100%-Offline German Voice:** Integrate **Piper TTS** (fast, lightweight neural VITS ONNX inference running locally on the Raspberry Pi 3B ARM CPU) for clear, friendly German speech without cloud APIs or latency.
+
+### 20.2 Piper TTS Pipeline, Preset Caching & Fallback Chain (`jonibox/announcement_manager.py`)
+* **TTS Engine Priority Chain (`tts_engine == "auto"`):**
+  1. **`piper`** (preferred when binary + `.onnx` model exist)
+  2. **`pico2wave`** (`-l de-DE`)
+  3. **`espeak-ng`** (`-v de`)
+  4. **Chime-only visual fallback** (plays notification gong while displaying the fullscreen text banner)
+* **Raspberry Pi 3B Voice Models (`/home/jonibox/assets/piper/`):**
+  * Recommended German models: `de_DE-thorsten-medium.onnx` (balanced naturalness & speed) or `de_DE-kerstin-low.onnx` (ultra-fast synthesis on RPi 3B).
+  * Large `.onnx` / `.onnx.json` model files live under `/home/jonibox/assets/piper/` and are installed via `scripts/setup_piper.sh` / documented in `INSTALL.md` (excluded from the git repository to keep it lean).
+* **Subprocess Execution:**
+  * Invokes `piper --model <onnx_path> --length_scale <scale> --output_file <wav_path>` passing UTF-8 text via `stdin` with a bounded `12 s` timeout, falling back transparently down the priority chain if `piper` fails or times out.
+* **Preset WAV Cache (`/tmp/jonibox_announce/cache/`):**
+  * Curated quick-announcement presets (`DEFAULT_ANNOUNCEMENT_PRESETS`) are synthesized once and cached keyed by `(backend, voice_model, length_scale, preset_id, text)` so repeated household announcements (*„Essen ist fertig!“*, *„Zeit zum Zähneputzen!“*) start playing in `< 50 ms`.
+
+### 20.3 Configuration Schema Extension (`config.json`)
+Extend the `announcement` section in `config.json` and `AnnouncementConfig` (`config_manager.py`):
+
+```json
+{
+  "announcement": {
+    "enabled": true,
+    "min_volume": 60,
+    "chime_enabled": true,
+    "display_hold_seconds": 6,
+    "tts_engine": "auto",
+    "piper_model": "/home/jonibox/assets/piper/de_DE-thorsten-medium.onnx",
+    "piper_length_scale": 1.0
+  }
+}
+```
+
+### 20.4 REST API & Settings UI Integration
+* **`POST /api/announce/tts`:** Reads `announcement.tts_engine`, `announcement.piper_model`, and `announcement.piper_length_scale` from `config_manager` and returns `"tts_backend"` (`"piper" | "pico2wave" | "espeak-ng" | "chime_only"`).
+* **`GET /api/announce/presets`:** Returns the preset catalog alongside `"tts"` diagnostics (`configured_engine`, `active_backend`, `available_backends`, `piper_binary_found`, `piper_model_path`, `piper_model_found`).
+* **Mobile PWA (`⚙️ Mehr`) & `JoniBox Manager` (`settings_view.py`):** Expose German controls for selecting `tts_engine` and adjusting `piper_length_scale`.
+
+---
+
+## 21. Feature Extension Specification: Kid Quick-Reply Buttons & Live Reply Feedback [PLANNED — Milestone 16]
+
+### 21.1 Overview & Design Goals
+* **Lightweight Two-Way Family Intercom (No Microphone Required):** Add oversized, kid-friendly quick-reply buttons on `AnnouncementOverlay` so the child can answer with one tap—and parents see the reply live on their smartphone or PC.
+
+### 21.2 Kid Quick-Reply Buttons on `AnnouncementOverlay` (`announcement_overlay.py`, `state_machine.py`)
+* **3 Oversized Touch Buttons Across Bottom Row (`CARD_RECT = Rect(24, 20, 752, 440)`):**
+  * Each button measures `~224×68 px` (exceeding the `60×60 px` kid-friendly touch minimum) with clear emoji + German label:
+    1. **`👍 Komme gleich!`** (`id: "coming"`, green accent)
+    2. **`⏳ Noch 5 Min!`** (`id: "five_more_min"`, amber accent)
+    3. **`✓ Okay!`** (`id: "ok"`, blue/neutral accent)
+* **Configurable Fallback:** When `announcement.quick_replies_enabled == false`, `AnnouncementOverlay` renders the original single **`✓ Verstanden`** button unchanged.
+* **Reply Lifecycle (`StateMachine.reply_to_announcement(reply_id)`):**
+  * Records `(announcement_id, reply_id, icon, label, replied_at)` on the active/last announcement entry.
+  * Displays a brief visual confirmation (`„✓ Antwort gesendet!“`), stops announcement audio cleanly, restores the child's previous virtual volume, and triggers automatic playback resumption of the interrupted album, audiobook, or radio stream.
+
+### 21.3 Planned Configuration Schema Extension (`config.json`)
+```json
+{
+  "announcement": {
+    "quick_replies_enabled": true
+  }
+}
+```
+
+### 21.4 REST API & Live Parent Feedback (Smartphone PWA & `JoniBox Manager`)
+* **Announcement IDs:** `POST /api/announce/tts` and `POST /api/announce/audio` return a unique `announcement_id` (e.g., `"ann_20261125_234500_a1b2"`).
+* **`GET /api/status` Extension:**
+  * Extends `"announcement"` with `"id"` and adds `"last_announcement"`:
+    ```json
+    {
+      "last_announcement": {
+        "id": "ann_20261125_234500_a1b2",
+        "text": "Essen ist fertig!",
+        "icon": "🍽️",
+        "sent_at": "2026-11-25T23:45:00",
+        "dismissed_by": "child",
+        "reply": {
+          "id": "coming",
+          "icon": "👍",
+          "label": "Komme gleich!",
+          "replied_at": "2026-11-25T23:45:08"
+        }
+      }
+    }
+    ```
+  * `"dismissed_by"` values: `"child"` (quick-reply or dismiss tap), `"parent"` (`POST /api/announce/dismiss`), or `"timeout"` (`display_hold_seconds` elapsed).
+* **`GET /api/announce/history`:** Returns the last `5` announcements and any child replies from an in-memory ring buffer (zero extra SD card writes).
+* **Live Parent UI Feedback:**
+  * **Smartphone PWA (`📢 Durchsage` tab) & `JoniBox Manager` (`status_dashboard.py`):** Show live status after sending (*`⏳ Wartet auf Antwort …`* → *`👍 Antwort: „Komme gleich!“`* or *`✓ Gesehen / abgelaufen`*), with optional subtle haptic vibration (`navigator.vibrate(100)`) in the PWA when a reply arrives.
+
 
 

@@ -2336,7 +2336,7 @@ class SpotifyImporter:
                 interpret=final_interpret,
                 cover_bytes=metadata.cover_image_bytes,
                 audiobook=audiobook,
-                allow_empty_tag=stage_only,
+                allow_empty_tag=True,
                 tracks=metadata.tracks,
             )
 
@@ -2827,7 +2827,7 @@ class SpotifyImporter:
                     stations=[s.to_dict() for s in parsed_preview],
                     cover_bytes=cover_bytes,
                     cover_url=cover_url,
-                    allow_empty_tag=stage_only,
+                    allow_empty_tag=True,
                 )
 
                 if stage_only:

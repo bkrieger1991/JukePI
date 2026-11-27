@@ -69,6 +69,20 @@ export const settingsView = {
           <label class="hint">Mindest-Lautstärke Durchsagen: <strong id="setAnnVolVal">60%</strong></label>
           <input id="setAnnVol" type="range" min="20" max="100" step="5" value="60" />
         </div>
+        <div style="margin-top:10px;">
+          <label class="hint" for="setAnnTtsEngine">Vorlesestimme (Text-to-Speech)</label>
+          <select id="setAnnTtsEngine">
+            <option value="auto">Automatisch (Piper bevorzugt)</option>
+            <option value="piper">Piper TTS (Natürliche Stimme)</option>
+            <option value="pico2wave">Klassisch (pico2wave)</option>
+            <option value="espeak-ng">Klassisch (espeak-ng)</option>
+            <option value="chime_only">Nur Gong &amp; Text (ohne Sprache)</option>
+          </select>
+        </div>
+        <div style="margin-top:10px;">
+          <label class="hint">Sprechtempo (Piper): <strong id="setAnnLengthScaleVal">1.00×</strong> <span style="opacity:0.75;">(kleiner = schneller)</span></label>
+          <input id="setAnnLengthScale" type="range" min="0.7" max="1.4" step="0.05" value="1.0" />
+        </div>
         <div id="settingsFeedback" class="feedback"></div>
         <div class="row">
           <button id="saveSettingsBtn" type="button" class="btn btn-primary">✓ Einstellungen speichern</button>
@@ -131,6 +145,9 @@ export const settingsView = {
     const setAnnChime = document.getElementById("setAnnChime");
     const setAnnVol = document.getElementById("setAnnVol");
     const setAnnVolVal = document.getElementById("setAnnVolVal");
+    const setAnnTtsEngine = document.getElementById("setAnnTtsEngine");
+    const setAnnLengthScale = document.getElementById("setAnnLengthScale");
+    const setAnnLengthScaleVal = document.getElementById("setAnnLengthScaleVal");
     const settingsFeedback = document.getElementById("settingsFeedback");
     const maintFeedback = document.getElementById("maintFeedback");
     const backupFeedback = document.getElementById("backupFeedback");
@@ -147,6 +164,9 @@ export const settingsView = {
 
     setMaxVol.addEventListener("input", () => { setMaxVolVal.textContent = `${setMaxVol.value}%`; });
     setAnnVol.addEventListener("input", () => { setAnnVolVal.textContent = `${setAnnVol.value}%`; });
+    setAnnLengthScale.addEventListener("input", () => {
+      setAnnLengthScaleVal.textContent = `${Number(setAnnLengthScale.value).toFixed(2)}×`;
+    });
 
     function setFb(el, msg, isErr) {
       el.textContent = msg || "";
@@ -169,6 +189,13 @@ export const settingsView = {
       setAnnChime.checked = cfg.announcement?.chime_enabled !== false;
       setAnnVol.value = String(cfg.announcement?.min_volume ?? 60);
       setAnnVolVal.textContent = `${setAnnVol.value}%`;
+      const annEngine = cfg.announcement?.tts_engine || "auto";
+      setAnnTtsEngine.value = ["auto", "piper", "pico2wave", "espeak-ng", "chime_only"].includes(annEngine)
+        ? annEngine
+        : "auto";
+      const annScale = Number(cfg.announcement?.piper_length_scale ?? 1.0);
+      setAnnLengthScale.value = String(Number.isFinite(annScale) ? annScale.toFixed(2) : "1.00");
+      setAnnLengthScaleVal.textContent = `${Number(setAnnLengthScale.value).toFixed(2)}×`;
     } catch (err) {
       setFb(settingsFeedback, "✗ " + err.message, true);
     }
@@ -203,6 +230,8 @@ export const settingsView = {
             enabled: Boolean(setAnnEnabled.checked),
             chime_enabled: Boolean(setAnnChime.checked),
             min_volume: Number(setAnnVol.value),
+            tts_engine: setAnnTtsEngine.value || "auto",
+            piper_length_scale: Number(setAnnLengthScale.value),
           },
         });
         setFb(settingsFeedback, "✓ Einstellungen gespeichert!", false);

@@ -71,6 +71,7 @@ class StreamCheckResult:
     icy_genre: str = ""
     bitrate: Optional[int] = None
     error_message: Optional[str] = None
+    resolved_from_playlist: bool = False
 
 
 CURATED_KIDS_PRESETS: list[RadioStationPreset] = [
@@ -83,21 +84,21 @@ CURATED_KIDS_PRESETS: list[RadioStationPreset] = [
     ),
     RadioStationPreset(
         name="Radio TEDDY",
-        stream_url="https://stream.radioteddy.de/live/mp3-192/direktlink/",
+        stream_url="https://streamtdy.ir-media-tec.com/live/mp3-192/web/play.mp3",
         subtitle="Kinderradio & Hits",
         codec="MP3",
         bitrate=192,
     ),
     RadioStationPreset(
         name="TOGGO Radio",
-        stream_url="https://toggoradio.hoerradar.de/toggoradio-live-mp3-128",
+        stream_url="https://radio.toggo.de/live/mp3-192",
         subtitle="Musik & Wissen für Kinder",
         codec="MP3",
-        bitrate=128,
+        bitrate=192,
     ),
     RadioStationPreset(
         name="Radio TEDDY Kinderlieder",
-        stream_url="https://stream.radioteddy.de/kinderlieder/mp3-192/direktlink/",
+        stream_url="https://streamtdy.ir-media-tec.com/kinderlieder/mp3-192/web/play.mp3",
         subtitle="Lieder zum Mitsingen",
         codec="MP3",
         bitrate=192,
@@ -227,6 +228,24 @@ def resolve_playlist_url(base_url: str, body: str) -> Optional[str]:
     return None
 
 
+def _format_stream_request_error(exc: requests.RequestException) -> str:
+    """Translate low-level requests/urllib3 exceptions into concise German user messages."""
+    if isinstance(exc, requests.exceptions.Timeout):
+        return "Zeitüberschreitung beim Verbinden zum Stream-Server."
+    if isinstance(exc, requests.exceptions.SSLError):
+        return "SSL/TLS-Fehler beim Verbinden (Stream-URL evtl. veraltet oder kein gültiges HTTPS)."
+    if isinstance(exc, requests.exceptions.ConnectionError):
+        detail = str(exc).lower()
+        if (
+            "nameresolutionerror" in detail
+            or "getaddrinfo" in detail
+            or "failed to resolve" in detail
+        ):
+            return "Stream-Server nicht gefunden (DNS-Fehler – URL evtl. veraltet)."
+        return "Verbindung zum Stream-Server fehlgeschlagen."
+    return f"Stream nicht erreichbar: {exc}"
+
+
 def test_radio_stream(
     url: str,
     timeout: float = 6.0,
@@ -259,7 +278,7 @@ def test_radio_stream(
         return StreamCheckResult(
             reachable=False,
             resolved_url=clean_url,
-            error_message=f"Stream nicht erreichbar: {exc}",
+            error_message=_format_stream_request_error(exc),
         )
 
     try:
@@ -308,6 +327,7 @@ def test_radio_stream(
                     icy_name=icy_name,
                     icy_genre=icy_genre,
                     bitrate=bitrate,
+                    resolved_from_playlist=True,
                 )
 
         has_audio_hint = (

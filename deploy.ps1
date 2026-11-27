@@ -83,6 +83,8 @@ try {
         "--exclude=__pycache__",
         "--exclude=*.pyc",
         "--exclude=*.pyo",
+        "--exclude=*.onnx",
+        "--exclude=*.onnx.json",
         "-czf", $archivePath
     ) + $includeItems.ToArray()
 
@@ -137,12 +139,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
-mkdir -p "$REMOTE_DIR" "$REMOTE_DIR/music" "$REMOTE_DIR/assets" "$REMOTE_DIR/Alarms" "$REMOTE_DIR/scripts"
+mkdir -p "$REMOTE_DIR" "$REMOTE_DIR/music" "$REMOTE_DIR/assets" "$REMOTE_DIR/assets/piper" "$REMOTE_DIR/Alarms" "$REMOTE_DIR/scripts"
 rm -rf "$REMOTE_DIR/jonibox"
 tar -xzf "$ARCHIVE" -C "$REMOTE_DIR"
 chmod +x "$REMOTE_DIR/jonibox/main.py"
 chmod +x "$REMOTE_DIR/jonibox-install.sh" 2>/dev/null || true
 chmod +x "$REMOTE_DIR/scripts/setup_https.sh" 2>/dev/null || true
+chmod +x "$REMOTE_DIR/scripts/setup_piper.sh" 2>/dev/null || true
 
 if [ -f "$TMP_CFG" ]; then
   if [ "$OVERWRITE_CFG" = "1" ] || [ ! -f "$REMOTE_DIR/config.json" ]; then

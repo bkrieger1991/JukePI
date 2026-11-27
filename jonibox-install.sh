@@ -318,6 +318,7 @@ else
     python3-pip
     python3-pil
     python3-pygame
+    fonts-noto-color-emoji
     python3-spidev
     python3-rpi.gpio
     python3-lgpio
@@ -338,6 +339,7 @@ else
     plymouth-label
     unclutter
     espeak-ng
+    libttspico-utils
   )
   MISSING_APT=()
   for pkg in "${APT_PACKAGES[@]}"; do
@@ -433,7 +435,7 @@ fi
 # [4/9] Directories, runtime files, config.json & sudoers
 # ---------------------------------------------------------------------------
 echo "==> [4/9] Preparing directories, runtime files, config.json, and sudoers..."
-run_root mkdir -p "$JONIBOX_DIR/music" "$JONIBOX_DIR/assets" "$JONIBOX_DIR/Alarms" "$JONIBOX_DIR/scripts"
+run_root mkdir -p "$JONIBOX_DIR/music" "$JONIBOX_DIR/assets" "$JONIBOX_DIR/assets/piper" "$JONIBOX_DIR/Alarms" "$JONIBOX_DIR/scripts"
 run_root chmod 0777 "$JONIBOX_DIR/music"
 
 if [[ "$SCRIPT_DIR" != "$JONIBOX_DIR" && -d "$SCRIPT_DIR/jonibox" ]]; then
@@ -496,6 +498,15 @@ if [[ ! -f "$JONIBOX_DIR/config.json" ]]; then
   "network": {
     "api_port": 8080,
     "api_token": ""
+  },
+  "announcement": {
+    "enabled": true,
+    "min_volume": 60,
+    "chime_enabled": true,
+    "display_hold_seconds": 6,
+    "tts_engine": "auto",
+    "piper_model": "/home/jonibox/assets/piper/de_DE-thorsten-medium.onnx",
+    "piper_length_scale": 1.0
   }
 }
 EOF
@@ -512,6 +523,9 @@ if [[ -f "$JONIBOX_DIR/jonibox/main.py" ]]; then
 fi
 if [[ -f "$JONIBOX_DIR/scripts/setup_https.sh" ]]; then
   run_root chmod +x "$JONIBOX_DIR/scripts/setup_https.sh"
+fi
+if [[ -f "$JONIBOX_DIR/scripts/setup_piper.sh" ]]; then
+  run_root chmod +x "$JONIBOX_DIR/scripts/setup_piper.sh"
 fi
 
 SUDOERS_TMP="$(mktemp)"
@@ -772,6 +786,7 @@ Environment=DISPLAY=:0
 Environment=XDG_RUNTIME_DIR=/run/user/${JONIBOX_UID}
 Environment=WAYLAND_DISPLAY=wayland-0
 Environment=SDL_AUDIODRIVER=dummy
+Environment=PATH=/opt/piper:/home/${JONIBOX_USER}/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 ExecStartPre=-/usr/bin/pkill -f wf-panel-pi
 ExecStartPre=-/usr/bin/pkill -f lxpanel
 ExecStart=/usr/bin/python3 ${JONIBOX_DIR}/jonibox/main.py

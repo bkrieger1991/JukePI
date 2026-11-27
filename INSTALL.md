@@ -39,7 +39,7 @@ This document describes the complete setup procedures for both the **JoniBox Ras
 3. **Reboot Once After Initial Setup:**
    When `jonibox-install.sh` finishes a fresh setup, it reports `REBOOT REQUIRED` because SPI, group memberships, `config.txt`/`cmdline.txt`, and the Plymouth initramfs were updated. Reboot once via SSH (`ssh jonibox@jonibox "sudo reboot"`): after rebooting, the device displays the custom JoniBox boot splash and enters the full-screen kiosk automatically.
 
-The script idempotently installs missing `apt` and `pip3` packages (`mpv`, `pygame`, `pillow`, `wlopm`, `wlr-randr`, `plymouth`, `plymouth-themes`, `mfrc522`, `fastapi`, `uvicorn`, `python-multipart`), enables SPI/audio, configures user groups (`spi`, `gpio`, `audio`, `input`, `video`, `render`, `netdev`, `tty`), sets up passwordless maintenance (`/etc/sudoers.d/jonibox`), configures **Silent Boot**, installs the custom **Plymouth boot splash (`jonibox`)**, strips the desktop taskbar/icons while setting the splash image as desktop wallpaper, configures the Samba `[Musik]` share, and installs/enables `jonibox.service` (including `WAYLAND_DISPLAY=wayland-0`).
+The script idempotently installs missing `apt` and `pip3` packages (`mpv`, `pygame`, `pillow`, `fonts-noto-color-emoji`, `wlopm`, `wlr-randr`, `plymouth`, `plymouth-themes`, `mfrc522`, `fastapi`, `uvicorn`, `python-multipart`), enables SPI/audio, configures user groups (`spi`, `gpio`, `audio`, `input`, `video`, `render`, `netdev`, `tty`), sets up passwordless maintenance (`/etc/sudoers.d/jonibox`), configures **Silent Boot**, installs the custom **Plymouth boot splash (`jonibox`)**, strips the desktop taskbar/icons while setting the splash image as desktop wallpaper, configures the Samba `[Musik]` share, and installs/enables `jonibox.service` (including `WAYLAND_DISPLAY=wayland-0`).
 
 ### 1.1 Supported Hardware & OS
 - **Board:** Raspberry Pi 3B
@@ -75,6 +75,7 @@ sudo apt install -y \
   mpv \
   python3-pil \
   python3-pygame \
+  fonts-noto-color-emoji \
   python3-pip \
   python3-spidev \
   python3-rpi.gpio \
@@ -87,7 +88,7 @@ sudo apt install -y \
   espeak-ng
 ```
 
-*(Note: `espeak-ng` is optional and provides offline German text-to-speech for Milestone 9 Parent Announcements. If omitted, JoniBox plays the notification chime and displays the fullscreen text banner cleanly.)*
+*(Note: `espeak-ng` is optional and provides a lightweight fallback TTS engine for parent announcements; for natural neural German announcements on Raspberry Pi, install **Piper TTS** as described in Section 1.16. If no TTS engine is installed, JoniBox plays the notification chime and displays the fullscreen text banner cleanly.)*
 
 ### 1.4 Enable SPI & Configure Permissions
 
@@ -333,6 +334,54 @@ All Milestone 6 appliance steps are automated idempotently by `./jonibox-install
 
 - **Zero Additional Pi Dependencies:** Local album and audiobook normalization uses `mpv`'s built-in ReplayGain engine (`--replaygain`, `--replaygain-preamp`, `--replaygain-fallback`, `--replaygain-clip=no`) and live web radio leveling uses `mpv`'s built-in `lavfi` `dynaudnorm` filter chain. No additional `apt` or `pip` packages are required on the Raspberry Pi.
 - **Configuration (`config.json`):** Settings live under `audio_normalization` (`enabled`, `mode`, `target_lufs`, `preamp_db`, `untagged_fallback_db`, `radio_leveling_enabled`, `radio_gain_db`, `prevent_clipping`) and take effect immediately without restarting `mpv`.
+
+### 1.16 Natural Offline Voice Announcements with Piper TTS (Milestone 15)
+
+Parent announcements use a local neural **Piper TTS** voice on the Raspberry Pi with automatic fallback (`piper` → `pico2wave` → `espeak-ng` → chime-only visual banner) and disk WAV caching for curated quick-announcement presets (`/tmp/jonibox_announce/cache/`). Large `.onnx` model files are kept out of git and routine `deploy.ps1` syncs.
+
+1. **Automated One-Command Installation on Raspberry Pi:**
+   Run the idempotent setup script after deploying (`.\deploy.ps1` copies `scripts/setup_piper.sh` to `/home/jonibox/scripts/`):
+   ```bash
+   # Installs Piper binary (aarch64 or armv7l) + de_DE-thorsten-medium.onnx:
+   sudo /home/jonibox/scripts/setup_piper.sh
+
+   # Optional: faster low-footprint voice for Raspberry Pi 3B, or install both:
+   sudo /home/jonibox/scripts/setup_piper.sh --voice kerstin
+   sudo /home/jonibox/scripts/setup_piper.sh --voice both
+   ```
+
+2. **Manual Installation (Alternative):**
+   ```bash
+   # 1. Download precompiled Piper binary for your Pi OS architecture:
+   #    64-bit Bookworm: piper_linux_aarch64.tar.gz
+   #    32-bit Bookworm: piper_linux_armv7l.tar.gz
+   ARCH="$(uname -m)"
+   if [ "$ARCH" = "aarch64" ]; then PKG="piper_linux_aarch64.tar.gz"; else PKG="piper_linux_armv7l.tar.gz"; fi
+   sudo mkdir -p /opt/piper
+   curl -fsSL "https://github.com/rhasspy/piper/releases/download/2023.11.14-2/${PKG}" | sudo tar -xz --strip-components=1 -C /opt/piper
+   sudo ln -sf /opt/piper/piper /usr/local/bin/piper
+
+   # 2. Download German voice model (.onnx + .onnx.json, v1.0.0 single-codepoint release) into /home/jonibox/assets/piper/:
+   mkdir -p /home/jonibox/assets/piper
+   curl -fsSL -o /home/jonibox/assets/piper/de_DE-thorsten-medium.onnx \
+     https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx
+   curl -fsSL -o /home/jonibox/assets/piper/de_DE-thorsten-medium.onnx.json \
+     https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx.json
+
+   # 3. Verify offline synthesis:
+   printf 'Essen ist fertig!\n' | /usr/local/bin/piper \
+     --model /home/jonibox/assets/piper/de_DE-thorsten-medium.onnx \
+     --output_file /tmp/piper_test.wav && rm -f /tmp/piper_test.wav
+   ```
+
+3. **Troubleshooting (`Phonemes must be one codepoint`):**
+   - C++ Piper (`2023.11.14-2`) requires the `v1.0.0` voice exports from `rhasspy/piper-voices`. Models downloaded from `main` (`piper 1.5.0`) contain multi-codepoint diphthong keys like `"aɪ"` in `phoneme_id_map` and fail with `Phonemes must be one codepoint (phoneme id map)`.
+   - Re-running `sudo /home/jonibox/scripts/setup_piper.sh` automatically detects incompatible `.onnx.json` files on disk and replaces both `.onnx` and `.onnx.json` with the `v1.0.0` release (and `AnnouncementManager` also sanitizes multi-codepoint sidecar configs at runtime as a safeguard).
+
+4. **Configuration (`config.json` & UI Settings):**
+   - `announcement.tts_engine`: `"auto"` (default: `piper` → `pico2wave` → `espeak-ng` → chime-only), `"piper"`, `"pico2wave"`, `"espeak-ng"`, or `"chime_only"`.
+   - `announcement.piper_model`: Path or filename under `/home/jonibox/assets/piper/` (defaults to `/home/jonibox/assets/piper/de_DE-thorsten-medium.onnx`; automatically falls back to another `.onnx` model such as `de_DE-kerstin-low.onnx` in that folder if present).
+   - `announcement.piper_length_scale`: Speech rate (`0.5`–`2.0`, default `1.0`; smaller values speak slightly faster). Both engine selection and speech rate are adjustable in the Mobile PWA (`⚙️ Mehr`) and `JoniBox Manager`.
 
 ---
 

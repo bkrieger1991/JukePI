@@ -780,6 +780,9 @@ class TestManagerAnnouncementsAndQR(unittest.TestCase):
                 "min_volume": 80,
                 "chime_enabled": False,
                 "display_hold_seconds": 12,
+                "tts_engine": "auto",
+                "piper_model": "/home/jonibox/assets/piper/de_DE-thorsten-medium.onnx",
+                "piper_length_scale": 1.0,
             },
         )
 

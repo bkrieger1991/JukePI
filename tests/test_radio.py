@@ -11,6 +11,7 @@ import zipfile
 
 import customtkinter as ctk
 from fastapi.testclient import TestClient
+import requests
 
 from jonibox.api.server import APIServer, create_app
 from jonibox.audio_engine import AudioEngine, PlaybackStatus
@@ -33,6 +34,7 @@ from jonibox_manager.models import (
 from jonibox_manager.radio_browser import (
     CURATED_KIDS_PRESETS,
     RadioStationPreset,
+    StreamCheckResult,
     resolve_playlist_url,
     search_radio_browser,
     test_radio_stream,
@@ -582,6 +584,58 @@ class TestRadioBrowserAndManagerPipeline(unittest.TestCase):
         scheme_res = test_radio_stream("file:///tmp/a.mp3")
         self.assertFalse(scheme_res.reachable)
 
+    def test_stream_check_redirect_vs_playlist_and_friendly_errors(self) -> None:
+        mock_session = MagicMock()
+
+        # Direct audio stream with HTTP redirect keeps resolved_from_playlist=False
+        redirect_resp = MagicMock()
+        redirect_resp.status_code = 200
+        redirect_resp.url = "https://cdn.example.de/live.mp3?token=shortlived"
+        redirect_resp.headers = {"content-type": "audio/mpeg", "icy-name": "TOGGO", "icy-br": "192"}
+        mock_session.get.return_value = redirect_resp
+        redirect_res = test_radio_stream("https://radio.toggo.de/live/mp3-192", session=mock_session)
+        self.assertTrue(redirect_res.reachable)
+        self.assertEqual(redirect_res.resolved_url, "https://cdn.example.de/live.mp3?token=shortlived")
+        self.assertFalse(redirect_res.resolved_from_playlist)
+
+        # Playlist (.pls) unwrapping sets resolved_from_playlist=True
+        pls_resp = MagicMock()
+        pls_resp.status_code = 200
+        pls_resp.url = "https://example.de/listen.pls"
+        pls_resp.headers = {"content-type": "audio/x-scpls"}
+        pls_resp.iter_content.return_value = iter(
+            [b"[playlist]\nNumberOfEntries=1\nFile1=https://cdn.example.de/direct.mp3\n"]
+        )
+        mock_session.get.return_value = pls_resp
+        pls_res = test_radio_stream("https://example.de/listen.pls", session=mock_session)
+        self.assertTrue(pls_res.reachable)
+        self.assertTrue(pls_res.resolved_from_playlist)
+        self.assertEqual(pls_res.resolved_url, "https://cdn.example.de/direct.mp3")
+
+        # Concise German error messages without raw HTTPSConnectionPool noise
+        mock_session.get.side_effect = requests.exceptions.Timeout("read timed out")
+        timeout_res = test_radio_stream("https://example.de/slow.mp3", session=mock_session)
+        self.assertFalse(timeout_res.reachable)
+        self.assertIn("Zeitüberschreitung", timeout_res.error_message or "")
+        self.assertNotIn("HTTPSConnectionPool", timeout_res.error_message or "")
+
+        mock_session.get.side_effect = requests.exceptions.SSLError(
+            "HTTPSConnectionPool(host='stream.radioteddy.de', port=443): Max retries exceeded"
+        )
+        ssl_res = test_radio_stream("https://stream.radioteddy.de/live.mp3", session=mock_session)
+        self.assertFalse(ssl_res.reachable)
+        self.assertIn("SSL/TLS-Fehler", ssl_res.error_message or "")
+        self.assertNotIn("HTTPSConnectionPool", ssl_res.error_message or "")
+
+        mock_session.get.side_effect = requests.exceptions.ConnectionError(
+            "HTTPSConnectionPool(host='toggoradio.hoerradar.de', port=443): "
+            "Max retries exceeded (Caused by NameResolutionError: getaddrinfo failed)"
+        )
+        dns_res = test_radio_stream("https://toggoradio.hoerradar.de/stream", session=mock_session)
+        self.assertFalse(dns_res.reachable)
+        self.assertIn("DNS-Fehler", dns_res.error_message or "")
+        self.assertNotIn("HTTPSConnectionPool", dns_res.error_message or "")
+
     def test_importer_radio_staging_and_live_upload(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             pi_music = os.path.join(tmpdir, "pi_music")
@@ -625,6 +679,45 @@ class TestRadioBrowserAndManagerPipeline(unittest.TestCase):
                 self.assertTrue(deployed.success)
                 self.assertEqual(deployed.media_type, "radio")
                 self.assertIn("TAG_PREPARED_RADIO", scanner.get_all_albums())
+
+                # Direct radio upload without NFC tag_id must succeed as unassigned
+                unassigned_radio = importer.run_radio_import_pipeline(
+                    stream_url="https://radio.toggo.de/live/mp3-192",
+                    tag_id="",
+                    title_override="TOGGO Ohne Kachel",
+                    artist_override="Super RTL",
+                    deploy_mode="rest",
+                )
+                self.assertTrue(unassigned_radio.success, unassigned_radio.error_message)
+                self.assertEqual(unassigned_radio.tag_id, "")
+                self.assertEqual(unassigned_radio.media_type, "radio")
+                self.assertIsNone(scanner.get_album(""))
+                found_unassigned_radio = scanner.find_album(unassigned_radio.folder_name)
+                self.assertIsNotNone(found_unassigned_radio)
+                assert found_unassigned_radio is not None
+                self.assertFalse(found_unassigned_radio.assigned)
+                self.assertTrue(found_unassigned_radio.is_radio)
+
+                # Direct local folder upload without NFC tag_id must also succeed
+                local_album_dir = os.path.join(tmpdir, "local_album")
+                os.makedirs(local_album_dir, exist_ok=True)
+                with open(os.path.join(local_album_dir, "01 - Lied.mp3"), "wb") as handle:
+                    handle.write(b"ID3DATA")
+                unassigned_local = importer.run_local_import_pipeline(
+                    local_dir=local_album_dir,
+                    tag_id="",
+                    title_override="Lokales Album Ohne Kachel",
+                    artist_override="Tester",
+                    deploy_mode="rest",
+                )
+                self.assertTrue(unassigned_local.success, unassigned_local.error_message)
+                self.assertEqual(unassigned_local.tag_id, "")
+                self.assertIsNone(scanner.get_album(""))
+                found_unassigned_local = scanner.find_album(unassigned_local.folder_name)
+                self.assertIsNotNone(found_unassigned_local)
+                assert found_unassigned_local is not None
+                self.assertFalse(found_unassigned_local.assigned)
+
                 transport.close()
             finally:
                 server.stop(timeout=3.0)
@@ -800,6 +893,44 @@ class TestManagerRadioViewsAndApp(unittest.TestCase):
             assert staged is not None
             self.assertTrue(staged.success)
             self.assertEqual(staged.media_type, "radio")
+
+            # Redirected direct stream URL must NOT overwrite stable URL in UI
+            app.spotify_importer_view.set_radio_stream_url("https://radio.toggo.de/live/mp3-192")
+            with patch(
+                "jonibox_manager.ui.app.test_radio_stream",
+                return_value=StreamCheckResult(
+                    reachable=True,
+                    resolved_url="https://cdn.example.de/live.mp3?token=abc",
+                    content_type="audio/mpeg",
+                    icy_name="TOGGO",
+                    bitrate=192,
+                    resolved_from_playlist=False,
+                ),
+            ):
+                redirect_chk = app.test_radio_stream_now("https://radio.toggo.de/live/mp3-192")
+                self.assertTrue(redirect_chk.reachable)
+                self.assertEqual(
+                    app.spotify_importer_view.get_radio_stream_url(),
+                    "https://radio.toggo.de/live/mp3-192",
+                )
+
+            # Playlist URL SHOULD be unwrapped into the Stream-URL field
+            app.spotify_importer_view.set_radio_stream_url("https://example.de/listen.pls")
+            with patch(
+                "jonibox_manager.ui.app.test_radio_stream",
+                return_value=StreamCheckResult(
+                    reachable=True,
+                    resolved_url="https://cdn.example.de/direct.mp3",
+                    content_type="audio/x-scpls",
+                    resolved_from_playlist=True,
+                ),
+            ):
+                pls_chk = app.test_radio_stream_now("https://example.de/listen.pls")
+                self.assertTrue(pls_chk.reachable)
+                self.assertEqual(
+                    app.spotify_importer_view.get_radio_stream_url(),
+                    "https://cdn.example.de/direct.mp3",
+                )
         finally:
             app.destroy()
             gc.collect()

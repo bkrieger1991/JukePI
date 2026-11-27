@@ -31,6 +31,15 @@ _NORM_MODE_LABELS: dict[str, str] = {
 }
 _NORM_MODE_REVERSE: dict[str, str] = {v: k for k, v in _NORM_MODE_LABELS.items()}
 
+_TTS_ENGINE_LABELS: dict[str, str] = {
+    "Automatisch (Piper)": "auto",
+    "Piper TTS": "piper",
+    "pico2wave": "pico2wave",
+    "espeak-ng": "espeak-ng",
+    "Nur Gong": "chime_only",
+}
+_TTS_ENGINE_REVERSE: dict[str, str] = {v: k for k, v in _TTS_ENGINE_LABELS.items()}
+
 
 class SettingsView(ScrollablePanel):
     """Scrollable parent control panel for volume limits, bedtime, display, and playback."""
@@ -418,6 +427,60 @@ class SettingsView(ScrollablePanel):
             )
         )
 
+        tts_box = ctk.CTkFrame(card, fg_color=BG_CARD_INNER, corner_radius=8)
+        tts_box.grid(row=5, column=0, sticky="ew", padx=16, pady=(0, 12))
+        tts_box.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(
+            tts_box,
+            text="Vorlesestimme (Text-to-Speech):",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color=TEXT_PRIMARY,
+        ).grid(row=0, column=0, sticky="w", padx=12, pady=(8, 4))
+
+        self.announcement_tts_engine_var = ctk.StringVar(value="Automatisch (Piper)")
+        self.announcement_tts_engine_menu = ctk.CTkOptionMenu(
+            tts_box,
+            values=list(_TTS_ENGINE_LABELS.keys()),
+            variable=self.announcement_tts_engine_var,
+            fg_color=ACCENT_SECONDARY,
+            button_color=ACCENT_PRIMARY,
+            button_hover_color=ACCENT_HOVER,
+        )
+        self.announcement_tts_engine_menu.grid(row=1, column=0, sticky="ew", padx=12, pady=(0, 10))
+
+        scale_header = ctk.CTkFrame(tts_box, fg_color="transparent")
+        scale_header.grid(row=2, column=0, sticky="ew", padx=12, pady=(0, 4))
+        scale_header.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(
+            scale_header,
+            text="Sprechtempo (Piper, kleiner = schneller):",
+            font=ctk.CTkFont(size=12),
+            text_color=TEXT_PRIMARY,
+        ).grid(row=0, column=0, sticky="w")
+
+        self.announcement_length_scale_value_label = ctk.CTkLabel(
+            scale_header,
+            text="1.00×",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color=ACCENT_PRIMARY,
+        )
+        self.announcement_length_scale_value_label.grid(row=0, column=1, sticky="e")
+
+        self.announcement_length_scale_slider = ctk.CTkSlider(
+            tts_box,
+            from_=0.5,
+            to=2.0,
+            number_of_steps=30,
+            command=self._on_announcement_slider_changed,
+            button_color=ACCENT_PRIMARY,
+            button_hover_color=ACCENT_HOVER,
+            progress_color=ACCENT_PRIMARY,
+        )
+        self.announcement_length_scale_slider.set(1.0)
+        self.announcement_length_scale_slider.grid(row=3, column=0, sticky="ew", padx=12, pady=(0, 10))
+
     def _build_backup_card(self) -> None:
         card = create_section_card(self, "💾 Backup & Wiederherstellung (Snapshot)")
         card.grid(row=5, column=0, sticky="ew", pady=(0, 12))
@@ -574,6 +637,8 @@ class SettingsView(ScrollablePanel):
         self.announcement_min_vol_slider.configure(state=state)
         self.announcement_chime_switch.configure(state=state)
         self.announcement_hold_slider.configure(state=state)
+        self.announcement_tts_engine_menu.configure(state=state)
+        self.announcement_length_scale_slider.configure(state=state)
 
     def _sync_normalization_control_states(self) -> None:
         enabled = bool(self.norm_enabled_var.get())
@@ -597,8 +662,10 @@ class SettingsView(ScrollablePanel):
     def _on_announcement_slider_changed(self, _value: float = 0.0) -> None:
         min_vol = max(0, min(100, int(round(self.announcement_min_vol_slider.get()))))
         hold_secs = max(1, min(60, int(round(self.announcement_hold_slider.get()))))
+        length_scale = max(0.5, min(2.0, round(float(self.announcement_length_scale_slider.get()), 2)))
         self.announcement_min_vol_value_label.configure(text=f"{min_vol}%")
         self.announcement_hold_value_label.configure(text=f"{hold_secs} Sek.")
+        self.announcement_length_scale_value_label.configure(text=f"{length_scale:.2f}×")
 
     def _on_volume_slider_changed(self, _value: float = 0.0) -> None:
         max_limit = max(1, min(100, int(round(self.max_limit_slider.get()))))
@@ -673,6 +740,14 @@ class SettingsView(ScrollablePanel):
         self.announcement_hold_slider.set(
             max(1, min(60, int(config.announcement.display_hold_seconds)))
         )
+        tts_engine_label = _TTS_ENGINE_REVERSE.get(
+            config.announcement.tts_engine,
+            "Automatisch (Piper)",
+        )
+        self.announcement_tts_engine_var.set(tts_engine_label)
+        self.announcement_length_scale_slider.set(
+            max(0.5, min(2.0, float(config.announcement.piper_length_scale)))
+        )
         self._on_announcement_slider_changed()
         self._sync_announcement_control_states()
 
@@ -738,6 +813,15 @@ class SettingsView(ScrollablePanel):
                 "chime_enabled": bool(self.announcement_chime_var.get()),
                 "display_hold_seconds": max(
                     1, min(60, int(round(self.announcement_hold_slider.get())))
+                ),
+                "tts_engine": _TTS_ENGINE_LABELS.get(
+                    self.announcement_tts_engine_var.get(),
+                    "auto",
+                ),
+                "piper_model": self._loaded_config.announcement.piper_model,
+                "piper_length_scale": max(
+                    0.5,
+                    min(2.0, round(float(self.announcement_length_scale_slider.get()), 2)),
                 ),
             },
             "audio_normalization": {

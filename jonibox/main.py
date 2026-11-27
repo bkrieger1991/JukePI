@@ -31,6 +31,7 @@ from jonibox.config_manager import (
     resolve_evening_mascot_paths,
     resolve_mpv_socket,
     resolve_music_dir,
+    resolve_piper_dir,
 )
 from jonibox.display_manager import DisplayManager
 from jonibox.library_scanner import LibraryScanner
@@ -49,9 +50,21 @@ def _configure_logging() -> None:
     )
 
 
+def _extend_posix_path() -> None:
+    """Ensure standard user and Piper installation directories exist on PATH on Linux."""
+    if os.name != "posix":
+        return
+    current_parts = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p]
+    for candidate in ("/opt/piper", "/usr/local/bin", os.path.expanduser("~/.local/bin")):
+        if os.path.isdir(candidate) and candidate not in current_parts:
+            current_parts.append(candidate)
+    os.environ["PATH"] = os.pathsep.join(current_parts)
+
+
 def main() -> int:
     """Initialize all JoniBox subsystems, run the UI loop, and shut down cleanly."""
     _configure_logging()
+    _extend_posix_path()
     logger.info("Starting JoniBox core application.")
 
     config_manager = ConfigManager()
@@ -74,7 +87,7 @@ def main() -> int:
         alarms_file=resolve_alarms_file(),
         alarms_dir=resolve_alarms_dir(),
     )
-    announcement_manager = AnnouncementManager()
+    announcement_manager = AnnouncementManager(piper_dir=resolve_piper_dir())
 
     state_machine = StateMachine(
         config_manager=config_manager,

@@ -11,6 +11,7 @@ os.environ["SDL_AUDIODRIVER"] = "dummy"
 import pygame
 
 from jonibox.state_machine import ScreenMode, StateMachine
+from jonibox.ui.emoji_text import ColorEmojiRenderer, EmojiFont
 from jonibox.ui.screens.error_screen import ErrorScreen
 from jonibox.ui.screens.idle_screen import IdleScreen
 from jonibox.ui.screens.player_screen import PlayerScreen
@@ -72,7 +73,8 @@ class UIRenderer:
         self.alarm_overlay: AlarmOverlay = AlarmOverlay()
 
         self._screen: Optional[pygame.Surface] = None
-        self._fonts: dict[str, pygame.font.Font] = {}
+        self._emoji_renderer: Optional[ColorEmojiRenderer] = None
+        self._fonts: dict[str, pygame.font.Font | EmojiFont] = {}
         self._clock: Optional[pygame.time.Clock] = None
         self._running: bool = False
 
@@ -112,12 +114,14 @@ class UIRenderer:
         pygame.mouse.set_visible(False)
         self._draw_initial_splash()
 
+        self._emoji_renderer = ColorEmojiRenderer()
         self._fonts = {
-            "clock": pygame.font.SysFont("dejavusans", 72, bold=True),
-            "huge": pygame.font.SysFont("dejavusans", 34, bold=True),
-            "title": pygame.font.SysFont("dejavusans", 28, bold=True),
-            "med": pygame.font.SysFont("dejavusans", 20, bold=True),
-            "small": pygame.font.SysFont("dejavusans", 16),
+            "clock": EmojiFont(pygame.font.SysFont("dejavusans", 72, bold=True), self._emoji_renderer),
+            "hero": EmojiFont(pygame.font.SysFont("dejavusans", 56, bold=True), self._emoji_renderer),
+            "huge": EmojiFont(pygame.font.SysFont("dejavusans", 34, bold=True), self._emoji_renderer),
+            "title": EmojiFont(pygame.font.SysFont("dejavusans", 28, bold=True), self._emoji_renderer),
+            "med": EmojiFont(pygame.font.SysFont("dejavusans", 20, bold=True), self._emoji_renderer),
+            "small": EmojiFont(pygame.font.SysFont("dejavusans", 16), self._emoji_renderer),
         }
         self._clock = pygame.time.Clock()
 

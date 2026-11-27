@@ -456,12 +456,16 @@ class StateMachine:
 
     @staticmethod
     def _cleanup_announcement_files(paths: list[str]) -> None:
-        """Remove temporary TTS or uploaded voice files created for an announcement."""
+        """Remove temporary TTS or uploaded voice files while preserving chime and preset cache."""
         for path in paths:
             if not path:
                 continue
             try:
-                if os.path.basename(path) == "chime.wav":
+                basename = os.path.basename(path)
+                if basename == "chime.wav":
+                    continue
+                parent_name = os.path.basename(os.path.dirname(os.path.abspath(path)))
+                if parent_name == "cache" and basename.startswith("preset_"):
                     continue
                 if os.path.isfile(path):
                     os.remove(path)

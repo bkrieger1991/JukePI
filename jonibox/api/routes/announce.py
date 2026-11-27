@@ -34,7 +34,14 @@ def create_announce_api_router(
 
     @router.get("/presets")
     def get_presets() -> dict[str, Any]:
-        return {"presets": announcement_manager.get_presets()}
+        cfg = config_manager.get_config()
+        return {
+            "presets": announcement_manager.get_presets(),
+            "tts": announcement_manager.get_tts_diagnostics(
+                tts_engine=cfg.announcement.tts_engine,
+                piper_model=cfg.announcement.piper_model,
+            ),
+        }
 
     @router.post("/tts")
     def trigger_tts_announcement(payload: TTSAnnouncementRequest) -> dict[str, Any]:
@@ -51,6 +58,9 @@ def create_announce_api_router(
                 icon=payload.icon,
                 chime_enabled=cfg.announcement.chime_enabled,
                 preset_id=payload.preset_id,
+                tts_engine=cfg.announcement.tts_engine,
+                piper_model=cfg.announcement.piper_model,
+                piper_length_scale=cfg.announcement.piper_length_scale,
             )
             ann_status = state_machine.trigger_announcement(
                 text=prepared.text,
@@ -67,7 +77,7 @@ def create_announce_api_router(
         return {
             "status": "ok",
             "source": prepared.source,
-            "tts_backend": prepared.tts_backend,
+            "tts_backend": prepared.tts_backend or "chime_only",
             "announcement": ann_status,
         }
 

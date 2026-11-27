@@ -78,3 +78,8 @@ Desktop.ini
 
 # Local album media folders (keep mascot JPEGs in music/)
 music/*/
+
+# Offline Piper TTS ONNX voice models (keep out of git)
+assets/piper/*.onnx
+assets/piper/*.onnx.json
+*.onnx

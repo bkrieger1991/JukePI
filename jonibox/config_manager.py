@@ -15,6 +15,15 @@ logger = logging.getLogger(__name__)
 _TIME_PATTERN = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+VALID_TTS_ENGINES: tuple[str, ...] = (
+    "auto",
+    "piper",
+    "pico2wave",
+    "espeak-ng",
+    "chime_only",
+)
+DEFAULT_PIPER_MODEL_PATH: str = "/home/jonibox/assets/piper/de_DE-thorsten-medium.onnx"
+
 
 def _clamp_int(value: Any, default: int, min_val: int, max_val: Optional[int] = None) -> int:
     """Parse an integer from untrusted input and clamp it to safe bounds."""
@@ -210,16 +219,30 @@ class AnnouncementConfig:
     min_volume: int = 60
     chime_enabled: bool = True
     display_hold_seconds: int = 6
+    tts_engine: str = "auto"
+    piper_model: str = DEFAULT_PIPER_MODEL_PATH
+    piper_length_scale: float = 1.0
 
     @classmethod
     def from_dict(cls, data: Any) -> "AnnouncementConfig":
         """Build a validated AnnouncementConfig from a raw dictionary."""
         raw = data if isinstance(data, dict) else {}
+        raw_engine = str(raw.get("tts_engine", "auto") or "auto").strip().lower()
+        tts_engine = raw_engine if raw_engine in VALID_TTS_ENGINES else "auto"
+
+        raw_model = raw.get("piper_model", DEFAULT_PIPER_MODEL_PATH)
+        piper_model = str(raw_model).strip() if raw_model is not None else ""
+        if not piper_model or "\x00" in piper_model:
+            piper_model = DEFAULT_PIPER_MODEL_PATH
+
         return cls(
             enabled=_parse_bool(raw.get("enabled"), True),
             min_volume=_clamp_int(raw.get("min_volume"), 60, 0, 100),
             chime_enabled=_parse_bool(raw.get("chime_enabled"), True),
             display_hold_seconds=_clamp_int(raw.get("display_hold_seconds"), 6, 1, 60),
+            tts_engine=tts_engine,
+            piper_model=piper_model,
+            piper_length_scale=_clamp_float(raw.get("piper_length_scale"), 1.0, 0.5, 2.0),
         )
 
 
@@ -355,6 +378,17 @@ def resolve_ca_cert_path() -> str:
         if os.path.isfile(candidate):
             return candidate
     return "/etc/jonibox/certs/rootCA.crt"
+
+
+def resolve_piper_dir() -> str:
+    """Resolve the directory storing offline Piper TTS ONNX voice models."""
+    env_path = os.environ.get("JONIBOX_PIPER_DIR")
+    if env_path:
+        return env_path
+    pi_home = "/home/jonibox"
+    if os.path.isdir(pi_home):
+        return os.path.join(pi_home, "assets", "piper")
+    return os.path.join(_REPO_ROOT, "assets", "piper")
 
 
 def _resolve_asset_paths(filename: str) -> list[str]:
