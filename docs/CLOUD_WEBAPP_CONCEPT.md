@@ -1,67 +1,79 @@
-# JoniBox Cloud-WebApp – Architekturkonzept & Umsetzungsplan (.NET / Blazor)
+# JoniBox Cloud-WebApp – Architekturkonzept & Agent-Umsetzungsplan (.NET 10 / Blazor)
 
-> **Status:** Abgestimmtes Zielkonzept (unabhängig von `PROJECT.md`)  
-> **Architektur-Stack:** **.NET 9 (ASP.NET Core + Blazor InteractiveServer + MudBlazor)**, **PostgreSQL + EF Core**, **Auth0 (OIDC)**, **Docker auf VPS** + schlanker **Python Device Agent** auf dem Raspberry Pi 3B  
-> **Speicher- & Mandantenmodell:** Persistente Cloud-Mediathek pro Account/Haushalt mit **5 GB Speicherlimit** (erweiterbar für Multi-User & Multi-Box)  
-> **Migrationsstrategie:** **Clean Break – keine Rückwärtskompatibilität, keine Erstmigration lokaler Alben!** Der bisherige Stand ist auf dem Hauptbranch gesichert; der Umbau erfolgt direkt und ohne Altlasten.
-
----
-
-## 1. Leitentscheidungen & Paradigmenwechsel
-
-### 1.1 Fixierte Rahmenbedingungen
-
-| Entscheidung | Festlegung | Konsequenz für das Design |
-|---|---|---|
-| **Web- & Backend-Stack** | **.NET 9 / ASP.NET Core + Blazor InteractiveServer + MudBlazor** | UI-Logik, State-Management, Media-Discovery und Device-Steuerung laufen zentral auf dem Server; Live-Updates pushen nahtlos über den Blazor-SignalR-Circuit in den Browser – kein doppelter REST-Layer zwischen Frontend und Backend nötig. |
-| **Hosting** | **Eigener VPS** (Docker Compose + Reverse Proxy mit Let's Encrypt) | Echtes öffentliches HTTPS out-of-the-box → PWA-Installierbarkeit, `MediaRecorder` und **Android Web NFC (`NDEFReader`)** funktionieren ohne lokale Root-CA. Für `yt-dlp` werden VPS-Schutzmechanismen (PO-Token-Sidecar / Cookies / Proxy) direkt vorgesehen. |
-| **Authentifizierung** | **Auth0** (Registrierung vorerst deaktiviert, später freischaltbar) | Klassisches serverseitiges **OIDC + Secure Cookie** (`Auth0.AspNetCore.Authentication`). Keine Tokens im Browser-`localStorage`. |
-| **Speicher & Mandanten** | **Online-Mediathek dauerhaft gespeichert, 5 GB Quota pro Account/Haushalt** | Strikte User-/Haushaltstrennung und **1:N Boxen** + **N:M Alben-zu-Box-Zuweisung** von Tag 1 an. Ein Album belegt im 5-GB-Quota nur einmal Platz, auch wenn es auf mehrere Boxen synchronisiert wird – und dient gleichzeitig als vollständiges Online-Backup. |
-| **Repository & Umbau** | Neues Verzeichnis `cloud/` im bestehenden Repo (neuer Feature-Branch) | **Kein Dual-Mode, keine Erstmigration bestehender Pi-Alben, keine Kompatibilitätsschicht.** Der Pi wird direkt auf den Cloud-Agent umgebaut; `desktop/`, `pwa/`, `jonibox/api/` und `jonibox/web/` werden nach Abschluss restlos entfernt. |
-| **Offline-First-Wiedergabe** | **100 % unverändert auf dem Pi** | Alle zugewiesenen Alben, Cover, `album.json`, Wecker (`alarms.json`) und `config.json` landen lokal auf der Pi-SD-Karte. Die Box spielt jederzeit offline. |
-
-### 1.2 Was entfällt komplett?
-
-- **Keine eingehende API auf dem Raspberry Pi:** `jonibox/api/` (FastAPI/Uvicorn), `jonibox/web/`, offene Ports, Caddy + Local Root CA (`scripts/setup_https.sh`) und Samba (`scripts/setup_smb.sh`) fallen ersatzlos weg.
-- **Kein hybrider Desktop/PWA-Split:** `desktop/` (Electron) und `pwa/` werden vollständig durch eine einzige responsive Blazor-WebApp abgelöst.
-- **Keine Erstmigration (`Initial Inventory Sync`):** Bestehende Test-Alben auf dem Pi müssen nicht rückwärts in die Cloud importiert werden; Alben werden sauber über die Cloud-WebApp angelegt/hochgeladen und auf die Box(en) synchronisiert.
+> **Status:** Finalisiert & freigegeben zur Umsetzung (unabhängig von `PROJECT.md`)  
+> **Architektur-Stack:** **.NET 10 LTS (`net10.0`, ASP.NET Core + Blazor InteractiveServer + MudBlazor)**, **PostgreSQL 16 + EF Core**, **Auth0 (OIDC)**, **Docker auf VPS** + schlanker **Python Device Agent** auf dem Raspberry Pi 3B  
+> **Speicher- & Mandantenmodell:** Persistente Cloud-Mediathek pro Account/Haushalt mit **5 GiB Speicherlimit** (Mandanten- & Multi-Box-fähig von Tag 1)  
+> **Migrationsstrategie:** **Clean Break – keine Rückwärtskompatibilität, kein Dual-Mode, keine Erstmigration lokaler Alben!** Der vorherige Stand ist auf dem alten Branch gesichert; der Umbau erfolgt direkt und konsequent.
 
 ---
 
-## 2. Ziel-Architektur (High-Level)
+## 0. Agent-Arbeitsregeln & Verbindliche Leitplanken
+
+Jeder KI-Agent, der dieses Dokument umsetzt, **muss** folgende Regeln einhalten:
+
+1. **Kein Kompatibilitäts-Ballast (Clean Break):**
+   - Kein Parallelbetrieb zwischen lokaler Pi-API und Cloud-Agent. `jonibox/api/`, `jonibox/web/`, `scripts/setup_https.sh` und `scripts/setup_smb.sh` werden in Phase `C2` direkt entfernt.
+   - Kein *Initial Inventory Sync* für bestehende lokale Pi-Alben – Alben werden frisch über die Cloud angelegt/hochgeladen und synchronisiert.
+   - `desktop/` und `pwa/` bleiben während `C1`–`C7` ausschließlich als **Read-Only-Referenz** (für ARD-GraphQL-Queries, Radio-Presets, NFC-Normalisierung, ReplayGain-Frames & UI-Details) im Repo und werden in Phase `C8` vollständig gelöscht.
+2. **Sprachrichtlinie (identisch zu `PROJECT.md`):**
+   - **Code, Kommentare, Identifiers, Logs, JSON-Protokoll-Keys:** Strikt **Englisch** (C# PascalCase/camelCase intern; Pi↔Cloud-Protokoll einheitlich **`snake_case`**!).
+   - **Alle UI-Texte, Meldungen, Fehlermeldungen & Pi-Bildschirme:** Strikt **Deutsch**.
+3. **Raspberry Pi Hardware-/OS-Regeln (niemals brechen!):**
+   - `os.environ["SDL_AUDIODRIVER"] = "dummy"` muss vor jedem `pygame`-Import in `jonibox/main.py` erhalten bleiben.
+   - Touch-UI läuft auf **800×480 Fullscreen**; alle Touch-Buttons (auch im neuen `PairingScreen`) mindestens **60×60 px**.
+   - Audio-Steuerung ausschließlich über `mpv` IPC; RFID-Polling non-blocking (`>= 150 ms` Sleep).
+   - `LibraryScanner` ignoriert versteckte Verzeichnisse (`.`-Präfix, insbesondere `/home/jonibox/music/.staging/`).
+   - Lokales `album.json`-Format bleibt für den Pi-Player erhalten und wird um das optionale Feld `"album_id": "<guid>"` erweitert, damit Sync-Updates und Fortschritts-/Statistik-Events eindeutig zugeordnet sind.
+4. **Sequenzielle Meilensteine & Verifikation:**
+   - Umsetzung strikt in der Reihenfolge **`C1` → `C8`**.
+   - Nach jedem Meilenstein: `dotnet build` / `dotnet test` (und ab `C2` zusätzlich `python -m unittest discover -s tests`) ausführen, Exit Criteria prüfen und den Status im Dokument von `[PLANNED]` auf `[DONE]` setzen.
+5. **Konfigurations- und Geheimnis-Hygiene:**
+   - Niemals Secrets (`Auth0:ClientSecret`, `ConnectionStrings`, `device_token`) ins Git committen. Immer `.env.example` / `appsettings.Development.json.example` bereitstellen.
+   - Auf dem Pi liegt `device_token` ausschließlich in `/home/jonibox/device_credentials.json` (`chmod 600`), niemals in `config.json`.
+6. **Referenz-Dateien im bestehenden Repo (vor Portierung in `C5`–`C7` einsehen):**
+   - `desktop/src/shared/nfcUtils.ts` & `jonibox/nfc_utils.py` → NFC-UID-Normalisierung
+   - `desktop/src/main/services/media/ard.ts` → ARD Audiothek GraphQL-Queries & Kinder-Kategorien
+   - `desktop/src/main/services/media/podcast.ts` & `librivox.ts` & `link.ts` → Podcast/LibriVox/Kapitel-Split-Logik
+   - `desktop/src/main/services/radioBrowser.ts` → Kuratierte deutsche Kinder-Radiosender & Stream-Check
+   - `desktop/src/main/services/audioNormalizer.ts` → Exakte ReplayGain-2.0-Tags (`-18.0 LUFS`, `TXXX` / MP4 / Vorbis)
+   - `jonibox/state_machine.py`, `jonibox/alarm_manager.py`, `jonibox/announcement_manager.py`, `jonibox/statistics_manager.py` → Pi-Kernmethoden für `command_handler.py`
+7. Regelmäßige commits im conventional commit style, bspw. mit "feat: <message>".
+---
+
+## 1. Architektur-Überblick (High-Level)
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │           Eltern-Geräte (Smartphone PWA / Tablet / Desktop Browser)          │
-│      Responsive Blazor InteractiveServer WebApp (MudBlazor Dark Theme)       │
+│      Responsive Blazor InteractiveServer WebApp (.NET 10 + MudBlazor)        │
 │  • Auth0 Login (OIDC Cookie)    • Media Discovery & Chunked MP3/M4B Upload   │
 │  • Live Dashboard & Stats       • Android Web NFC & Box-Tap Tagging (JS)     │
-│  • Durchsagen (TTS & Voice)     • Multi-Box Verwaltung & 5 GB Quota-Anzeige  │
+│  • Durchsagen (TTS & Voice)     • Multi-Box Verwaltung & 5 GiB Quota         │
 └───────────────────┬───────────────────────────────────────┬──────────────────┘
                     │ Blazor SignalR Circuit (WSS)          │ HTTPS (Auth0 Cookie)
                     │ (UI-Aktionen & Live-State-Push)       │ • Chunked Upload (5 MB)
                     ▼                                       │ • Voice-Clip Upload
 ┌───────────────────────────────────────────────────────────▼──────────────────┐
-│                 JoniBox Cloud Server (.NET 9 / Docker auf VPS)               │
+│                JoniBox Cloud Server (.NET 10 LTS / Docker auf VPS)           │
 │                                                                              │
 │  ┌────────────────────────┐   ┌───────────────────────┐   ┌───────────────┐  │
 │  │ Blazor Server UI +     │   │ In-Process EventBus   │   │ Background    │  │
-│  │ Application Services   │◄─►│ (IDeviceEventBus)     │◄─►│ Media Worker  │  │
+│  │ Application Services   │◄─►│ (IDeviceEventBus)     │◄─►│ Workers       │  │
 │  │ • Auth0 OIDC Cookie    │   │ • Live Telemetry Push │   │ (Channels +   │  │
-│  │ • Tenant / Quota Guard │   │ • Sync Progress Push  │   │  IHostedSvc)  │  │
+│  │ • Household/QuotaGuard │   │ • Sync Progress Push  │   │  IHostedSvc)  │  │
 │  │ • Library & Alarms     │   │ • Unknown NFC Push    │   │ • YTMusic/ARD │  │
 │  └───────────┬────────────┘   └──────────▲────────────┘   │ • Podcast/LV  │  │
 │              │                           │                │ • yt-dlp/ffmp │  │
 │              ▼                           ▼                │ • TagLibSharp │  │
 │  ┌────────────────────────┐   ┌───────────────────────┐   │ • SkiaSharp   │  │
-│  │ PostgreSQL (EF Core)   │   │ Device Gateway        │   └───────┬───────┘  │
+│  │ PostgreSQL 16 (EF Core)│   │ Device Gateway        │   └───────┬───────┘  │
 │  │ • Users & Households   │   │ • WSS /ws/device      │           │          │
 │  │ • Devices & Pairing    │   │ • Pairing Endpoints   │           ▼          │
 │  │ • Albums & DeviceAlbums│   │ • Range File Download │  ┌────────────────┐  │
 │  │ • SyncJobs & Alarms    │   │ • Ephemeral Voice DL  │  │ Persistent Vol │  │
 │  └────────────────────────┘   └──────────▲────────────┘  │ (/data/storage)│  │
-│                                          │               │ • Audio (5 GB/ │  │
-│  Optional Sidecar: bgutil-pot-provider   │               │   Account)     │  │
+│                                          │               │ • Audio (5 GiB │  │
+│  Optional Sidecar: bgutil-pot-provider   │               │   / Household) │  │
 │  (YouTube PO-Tokens für VPS yt-dlp)      │               │ • Covers/DPKey │  │
 └──────────────────────────────────────────┼───────────────┴────────────────┘──┘
                                            │ Ausgehend WSS + HTTPS Range-DL
@@ -87,500 +99,497 @@
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
+**Kernvorteile:**
+- **100 % Offline-First-Playback auf dem Pi:** Alle synchronisierten Alben, Cover, `album.json`, Wecker (`alarms.json`) und `config.json` liegen lokal auf der Pi-SD-Karte.
+- **Kein offener Port / keine lokale API / kein lokales CA-Zertifikat auf dem Pi:** Öffentliches HTTPS über den VPS schaltet PWA-Installation, `MediaRecorder` und **Android Chrome Web NFC (`NDEFReader`)** sofort frei.
+- **Online-Mediathek als Backup & Multi-Box-Basis:** Alle hochgeladenen/heruntergeladenen Alben bleiben online gespeichert (5 GiB Limit pro Haushalt) und können flexibel auf 1..N Boxen synchronisiert werden.
+
 ---
 
-## 3. .NET 9 Technologie-Stack & NuGet-Paket-Mapping
+## 2. Technologie-Stack & Verbindliche NuGet-/Python-Pakete
 
-Alle bisherigen Node.js/TypeScript-Funktionen lassen sich sauber und typsicher in **.NET 9 (C#)** abbilden (lokal bereits mit SDK `9.0.321` kompatibel; späteres Upgrade auf `.NET 10 LTS` problemlos möglich):
+### 2.1 Server & WebApp (`cloud/src/JoniBox.Cloud.Web`, TargetFramework: `net10.0`)
 
-| Bereich | Empfohlenes .NET-Paket / Technologie | Aufgaben & Hinweise |
+| Paket / Technologie | Exakte NuGet Package ID | Verwendung |
 |---|---|---|
-| **Web / UI** | **Blazor InteractiveServer** (`.NET 9`) + **`MudBlazor`** | Responsive Dark-Mode-UI (Desktop-Sidebar/AppBar + Mobile-Bottom-Nav), Dialoge, Slider, Snackbars, Tabellen, Charts (`MudChart` / `Blazor-ApexCharts`). |
-| **Auth0 Login** | **`Auth0.AspNetCore.Authentication`** | Offizielles Auth0 SDK für ASP.NET Core (OIDC + Cookie-Session, Refresh Tokens, automatische Claims). |
-| **Datenbank & ORM** | **PostgreSQL 16** + **`Npgsql.EntityFrameworkCore.PostgreSQL`** | Code-First Migrationen, starke Mandanten-Queries, JSONB-Support für `Tracks` / `Stations` / `ReportedStatus`. |
-| **Device-Echtzeit** | **ASP.NET Core Native WebSockets (`app.UseWebSockets()`)** | Bewusst **Standard-WSS mit JSON-Envelope** zwischen Server und Python-Pi! Python `websockets` ist auf dem Pi 3B deutlich stabiler und schlanker als inoffizielle Python-SignalR-Clients – während der Browser den nativen **Blazor-SignalR-Circuit** nutzt! |
-| **YouTube Music Suche** | **`YouTubeMusicAPI`** (NuGet) | Album-zentrierte Suche, Künstler-Diskografie, Community-Playlists, Tracklisten inkl. Verfügbarkeitsprüfung. |
-| **YouTube / Link Download** | **`CliWrap`** + **`yt-dlp`** Binary (+ `deno` JS-Runtime) | Saubere, abbrechbare Prozess-Ausführung mit Echtzeit-Fortschritts-Parsing in C#. |
-| **ARD Audiothek** | `HttpClient` + `System.Text.Json` | Direkte GraphQL-Abfragen & schneller HTTP-MP3-Download (keine Extra-Library nötig). |
-| **Podcasts & RSS** | `HttpClient` + `System.Xml.Linq` (`XDocument`) | Apple iTunes Search API (JSON) + robustes RSS/Atom- & `itunes:duration`-Parsing. |
-| **LibriVox & Webradio** | `HttpClient` + `System.Text.Json` | LibriVox-JSON-API, `radio-browser.info`, kuratierte Kinder-Presets & Stream-Pre-Flight-Check (inkl. `.m3u`/`.pls` + ICY-Header). |
-| **Audio-Verarbeitung & ReplayGain 2.0** | **`CliWrap`** + **`ffmpeg` / `ffprobe`** + **`TagLibSharp`** | EBU R128 Loudness-Analyse (`-18.0 LUFS`), `.m4b`- & YouTube-Kapitel-Split, MP3-Transkodierung, verlustfreies Lesen/Schreiben von ID3v2/MP4/FLAC/OGG & **ReplayGain-2.0-Tags** (`TagLibSharp` ist das Original hinter `node-taglib-sharp`!). |
-| **Cover-Verarbeitung** | **`SkiaSharp`** (MIT-Lizenz, inkl. `SkiaSharp.NativeAssets.Linux.NoDependencies`) | Center-Crop & Skalierung auf quadratisches `600×600` JPEG sowie Fallback-Cover-Generierung ohne kommerzielle Lizenz-Einschränkungen (Alternative: `SixLabors.ImageSharp`). |
-| **Job-Queue / Worker** | **`System.Threading.Channels`** + **`BackgroundService`** + DB-Persistenz | Asynchrone Media-Downloads & Upload-Verarbeitung mit Status-Persistenz in PostgreSQL und Live-Push in die UI – **kein Redis erforderlich**. |
-| **Data Protection (Docker)** | `PersistKeysToFileSystem("/data/dpkeys")` | Verhindert Session-/Cookie-Verlust bei Container-Neustarts auf dem VPS. |
+| Runtime & Web | `Microsoft.NET.Sdk.Web` (`net10.0`) | ASP.NET Core 10, Blazor InteractiveServer, Minimal APIs, Native WebSockets |
+| UI-Komponenten | `MudBlazor` | Responsives Dark-Mode-Theme, `MudLayout` (Desktop-Drawer + Mobile-Bottom-Nav), Dialoge, Slider, Charts, Snackbars |
+| Auth0 OIDC | `Auth0.AspNetCore.Authentication` | Server-seitiges OIDC + Secure Cookie (Regular Web Application in Auth0) |
+| Datenbank | `Npgsql.EntityFrameworkCore.PostgreSQL` | PostgreSQL 16 + JSONB-Spalten |
+| EF Tools | `Microsoft.EntityFrameworkCore.Design` | Code-First Migrationen (`dotnet ef migrations add`) |
+| YouTube Music | `YouTubeMusicAPI` | Album-/Künstler-/Playlist-Suche & Track-Verfügbarkeit |
+| CLI-Wrapper | `CliWrap` | Typsichere, abbrechbare Ausführung von `yt-dlp`, `ffmpeg`, `ffprobe` |
+| Audio-Tags | `TagLibSharp` | Lesen/Schreiben von ID3v2/MP4/FLAC/OGG & **ReplayGain-2.0-Tags** |
+| Bildverarbeitung | `SkiaSharp` + `SkiaSharp.NativeAssets.Linux.NoDependencies` | Quadratisches `600×600` JPEG Center-Crop & Fallback-Cover (MIT-Lizenz) |
+| ARD / Podcast / LibriVox / Radio | `HttpClient`, `System.Text.Json`, `System.Xml.Linq` | Eingebaut in .NET 10 (keine Drittanbieter-Pakete nötig) |
+| Background Jobs | `System.Threading.Channels` + `BackgroundService` | Persistente Media-Download-Queue & Cleanup-Worker ohne Redis |
+| Unit-/Integrationstests | `xunit`, `xunit.runner.visualstudio`, `Microsoft.NET.Test.Sdk`, `Microsoft.AspNetCore.Mvc.Testing`, `Microsoft.EntityFrameworkCore.Sqlite` (oder `Testcontainers.PostgreSql`) | Automatisierte Testsuite in `cloud/tests/JoniBox.Cloud.Tests` |
+
+### 2.2 Raspberry Pi Runtime (`requirements.txt`)
+
+- **Behalten:** `Pillow>=10.0.0`, `httpx>=0.27.0` (plus Systempakete `pygame`, `mfrc522`, `mpv`, `piper`).
+- **Neu hinzufügen:**
+  - `websockets>=13.0` (leichtgewichtiger `asyncio` WSS-Client)
+  - `segno>=1.6.0` (pure-Python QR-Code-Generator ohne C-Dependencies für `PairingScreen`)
+- **Entfernen:** `fastapi`, `uvicorn`, `python-multipart`.
 
 ---
 
-## 4. Mandantenmodell, Auth0 & 5-GB-Quota-System
+## 3. Mandantenmodell, Auth0 & 5-GiB-Quota-System
 
-### 4.1 Auth0-Integration (Blazor InteractiveServer)
+### 3.1 Auth0-Konfiguration (Regular Web Application)
 
-- **Auth0 Application Type:** **Regular Web Application** (kein SPA-PKCE nötig, da ASP.NET Core das `ClientSecret` sicher serverseitig hält!).
-- **Endpoints:** `/account/login`, `/account/logout`, `/callback` via `Auth0.AspNetCore.Authentication`.
-- **Zugangskontrolle (Privat → später skalierbar):**
-  - **Phase 1 (Jetzt):** In der Auth0-Instanz wird **Disable Sign Ups** aktiviert (nur manuell angelegte/eingeladene Accounts können sich anmelden).
-  - **Später (Erweiterbar):** Durch Aktivieren der Registrierung in Auth0 + konfigurierbares `DefaultStorageQuotaBytes` (`5 GiB`) ist das System architektonisch sofort mehrbenutzerfähig!
-- **Just-in-Time Provisioning:** Beim ersten Login eines Auth0-Users (`sub`-Claim) legt der Server automatisch einen `User` und einen zugehörigen `Household` (`role = Owner`, `StorageQuotaBytes = 5 GiB`) an.
+- **Auth0 Dashboard Setup:**
+  - Application Type: **Regular Web Application**
+  - Allowed Callback URLs: `https://<domain>/callback`, `https://localhost:5001/callback`
+  - Allowed Logout URLs: `https://<domain>/`, `https://localhost:5001/`
+  - **Disable Sign Ups** aktivieren (vorerst nur manuell angelegte/eingeladene Benutzer; später für Multi-User-Betrieb einfach aktivierbar).
+- **ASP.NET Core Integration (`Program.cs`):**
+  - `AddAuth0WebAppAuthentication(...)` mit Cookie-Auth + `PersistKeysToFileSystem("/data/dpkeys")`.
+  - Minimal Endpoints: `GET /account/login`, `GET /account/logout`.
+  - **Just-in-Time Provisioning:** Beim ersten Login (`sub`-Claim) wird automatisch ein `User`-Datensatz und – falls kein Invite-Token vorliegt – ein eigener `Household` (`Role = Owner`, `StorageQuotaBytes = 5_368_709_120`) erzeugt.
+  - **Haushalts-Einladung:** Ein `Owner` erzeugt einen 24 h gültigen Einmal-Link (`/invite/{token}`), über den ein zweiter Elternteil dem bestehenden Haushalt als `Member` beitritt.
+- **Mandanten-Isolation:** Jeder Service-Aufruf und jeder HTTP-Endpoint (Uploads, Covers, Voice) prüft strikt über `IHouseholdContext`, dass das Zielobjekt (`Device`, `Album`, `Alarm`, `MediaJob`) zur `HouseholdId` des eingeloggten Users gehört.
 
-### 4.2 Haushalts-, Multi-Box- & Bibliotheks-Modell
-
-Um sowohl **Mama + Papa im selben Haushalt** als auch **mehrere JoniBoxen pro Account** (und spätere **Multi-User-Trennung** auf demselben VPS) sauber abzubilden, wird die Bibliothek **auf Haushalts-Ebene** gespeichert und den einzelnen Boxen zugewiesen:
+### 3.2 Haushalts-Mediathek (`Albums`) ↔ Multi-Box-Zuweisung (`DeviceAlbums`)
 
 ```text
-Household (5 GB Quota, strikt isoliert)
- ├── Members:   Mama (Owner), Papa (Member via Einladungslink)
- ├── Library:   Albums (Dateien 1× im Server-Storage gespeichert!)
- │               ├── Album A ("Die drei ??? – Folge 01", 85 MB)
- │               ├── Album B ("Sabaton – Legends", 62 MB)
- │               └── Radio C ("Radio TEDDY", 0 MB Audio + Cover)
- └── Devices:   Box 1 ("Jonis Box")  ──► DeviceAlbums: [A (Tag 04A1...), B (Tag 04B2...), C (Tag 04C3...)]
-                Box 2 ("Zweit-Box")  ──► DeviceAlbums: [A (Tag 04F9...), C (Tag 04E8...)]
+Household (StorageQuotaBytes = 5 GiB, strikt isoliert)
+ ├── Members:   Mama (Owner), Papa (Member)
+ ├── Albums:    Persistente Cloud-Mediathek (Dateien 1× im Storage unter /data/storage/households/{id}/albums/{albumId}/)
+ └── Devices:   1..N gekoppelte JoniBoxen
+                 └── DeviceAlbums (N:M):
+                      • eigene TagId (NFC-Kachel je Box, Unique pro Device!)
+                      • eigener SyncStatus & SyncProgressPercent
+                      • eigener Hörbuch-Fortschritt (SavedTrackIndex, SavedTimePos)
+                      • eigene Hörstatistiken (StatsJson)
 ```
 
-**Vorteile dieser Trennung (`Albums` vs. `DeviceAlbums`):**
-1. **Kein doppelter Speicherverbrauch:** Dasselbe Hörbuch auf zwei Geschwister-Boxen zählt nur **1×** gegen das **5-GB-Quota**.
-2. **Box-spezifische NFC-Kacheln & Hörfortschritte:** Jede Box hat in `DeviceAlbums` ihre eigene `TagId`, ihren eigenen `SyncStatus`, ihren eigenen Hörbuch-Fortschritt (`SavedTrackIndex`, `SavedTimePos`) und ihre eigenen Hörstatistiken.
-3. **Echtes Online-Backup:** Geht eine SD-Karte kaputt oder wird ein neuer Raspberry Pi gekoppelt, sind alle Alben noch in der Cloud-Mediathek vorhanden → Box koppeln, Alben zuweisen, fertig!
-4. **Einfache UX bei nur 1 Box:** Hat ein Haushalt genau eine Box (Standardfall), wird jedes neu importierte/hochgeladene Album per voreingestelltem Haken *„Direkt auf ‚Jonis Box‘ synchronisieren“* automatisch zugewiesen – kein zusätzlicher Klick!
+- **UX-Optimierung für 1-Box-Haushalte:** Existiert genau eine Box im Haushalt, wird beim Import/Upload die Checkbox *„Direkt auf ‚<BoxName>‘ synchronisieren“* automatisch vorselektiert.
 
-### 4.3 5-GB-Storage-Quota-Regeln
+### 3.3 5-GiB-Storage-Quota-Regeln (`QuotaService`)
 
-- **Limit:** Standard `5 GiB` (`5.368.709.120` Bytes) pro `Household` (in der DB als `StorageQuotaBytes` konfigurierbar, z. B. für Admin-Override oder spätere Stufen).
-- **Was zählt zum Quota?** Alle gespeicherten Audio-Dateien + Cover-Dateien der `Albums` dieses Haushalts **plus** temporär reservierter Speicher laufender Upload-/Download-Jobs (`ReservedBytes`), damit parallele Jobs das Limit nicht überziehen.
-- **Prüfung vor Aktion:**
-  - *Browser-Upload:* Client sendet vor Upload-Start `totalBytes` → Server prüft `(UsedBytes + ReservedBytes + totalBytes) <= StorageQuotaBytes`. Bei Überschreitung sofort klare Meldung in der UI (*„Nicht genug Cloud-Speicher (noch 420 MB frei, Upload benötigt 510 MB)“*).
-  - *Media-Discovery (YTMusic/ARD/Podcast/LibriVox):* Geschätzte Zielgröße (aus Gesamtdauer × Ziel-Bitrate, z. B. 128 kbps bei Hörbüchern, 192 kbps bei Musik) wird vor Start geprüft und nach Finalisierung auf die exakte Dateigröße aktualisiert.
-- **Speicher-Komfort in der UI:**
-  - Kompakte Fortschrittsanzeige im Menü/Bibliotheks-Header (`2,1 GB / 5,0 GB belegt`).
-  - Sortierung der Cloud-Mediathek nach *„Größte Alben“* und klare Unterscheidung beim Löschen:
-    - **„Nur von dieser Box entfernen“** (gibt Platz auf der Pi-SD-Karte frei, behält Album in der Cloud).
-    - **„Endgültig aus Cloud & von allen Boxen löschen“** (löst `DELETE_ALBUM` auf den Boxen aus und gibt sofort Cloud-Quota frei).
-- **Dateisystem-Isolation auf dem VPS:**
-  ```text
-  /data/storage/
-   ├── households/{household_id}/albums/{album_id}/
-   │    ├── cover.jpg
-   │    └── 01 - Track.mp3 ...
-   ├── uploads/{upload_session_id}/     # Temporäre Chunks (Auto-Cleanup > 24 h)
-   └── ephemeral/{blob_id}.audio        # Sprachdurchsagen (Auto-Cleanup TTL 5 Min.)
-  ```
+- **Default:** `5 GiB = 5_368_709_120` Bytes pro Haushalt (in DB pro `Household.StorageQuotaBytes` konfigurierbar).
+- **Berechnung:**
+  $$\text{UsedBytes} = \sum \text{Albums.TotalBytes} \quad (\text{alle Alben des Haushalts})$$
+  $$\text{ReservedBytes} = \sum \text{ActiveMediaJobs.ReservedBytes} + \sum \text{ActiveUploadSessions.TotalExpectedBytes}$$
+  $$\text{AvailableBytes} = \max(0,\; \text{StorageQuotaBytes} - \text{UsedBytes} - \text{ReservedBytes})$$
+- **Durchsetzung:** Atomare Prüfung vor Start jedes Media-Downloads und vor `/api/uploads/init`. Bei Überschreitung Abbruch mit klarer deutscher Meldung.
+- **Audio-Komprimierung zur Quota-Schonung:** Konfigurierbare Ziel-Bitrate bei Transkodierung (`Media:MusicBitrateKbps = 192`, `Media:AudiobookBitrateKbps = 128`).
+- **Lösch-Optionen in der UI:**
+  1. *„Von dieser Box entfernen“* → `DeviceAlbum` wird auf `PendingDelete` gesetzt, `DELETE_ALBUM`-Sync-Job wird erzeugt; Album bleibt in der Cloud-Mediathek.
+  2. *„Endgültig aus Cloud & von allen Boxen löschen“* → erzeugt `DELETE_ALBUM`-Jobs für alle verknüpften Boxen, löscht Storage-Dateien und gibt Cloud-Quota sofort frei.
 
 ---
 
-## 5. Device-Authentifizierung & Kopplung (Pairing-Flow)
-
-### 5.1 Device Credentials (Pi ↔ Cloud)
-
-- Der Raspberry Pi nutzt **keinen** Auth0-Benutzerlogin, sondern ein kryptografisches **Device Secret** (32 Bytes / 256 Bit, Präfix `jb_dev_...`).
-- **Cloud-DB:** Speichert ausschließlich den **SHA-256-Hash** (`TokenHash`).
-- **Pi lokal:** `/home/jonibox/device_credentials.json` (`chmod 600`):
-  ```json
-  {
-    "cloud_url": "https://jonibox.example.com",
-    "device_id": "0195a8f2-...",
-    "device_token": "jb_dev_9xK2...",
-    "paired_at": "2026-11-26T20:00:00Z"
-  }
-  ```
-- **Sofortiger Widerruf:** Entkoppeln in der WebApp löscht den Hash, trennt den offenen WebSocket mit Close-Code `4001 (DEVICE_REVOKED)` → Pi löscht `device_credentials.json` und zeigt sofort wieder den `PairingScreen`.
-
-### 5.2 Kopplungs-Ablauf über den 800×480 Pi-Touchscreen
-
-```text
-JoniBox (Pi)                        ASP.NET Core Cloud                  Blazor WebApp (Auth0)
-     │                                      │                                     │
-     │ (keine device_credentials.json)      │                                     │
-     │ 1. POST /api/device/pairing/init     │                                     │
-     │    { hardware_id, sw_version }       │                                     │
-     │─────────────────────────────────────►│                                     │
-     │ 2. { pairing_id, code: "482-917",    │                                     │
-     │      poll_secret, expires_in: 600,   │                                     │
-     │      verify_url }                    │                                     │
-     │◄─────────────────────────────────────│                                     │
-     │                                      │                                     │
-     │ [Zeigt großen QR-Code + "482-917"    │                                     │
-     │  auf dem 800x480 Touchscreen]        │                                     │
-     │                                      │                                     │
-     │ 3. Poll alle 3s:                     │                                     │
-     │    POST /api/device/pairing/poll     │                                     │
-     │    { pairing_id, poll_secret }       │                                     │
-     │─────────────────────────────────────►│                                     │
-     │    { status: "pending" }             │                                     │
-     │◄─────────────────────────────────────│                                     │
-     │                                      │   4. Eltern scannen QR / tippen Code│
-     │                                      │      in /pair ein & vergeben Namen  │
-     │                                      │      (direkt im Blazor-Service!)    │
-     │                                      │◄────────────────────────────────────│
-     │                                      │   5. Device anlegen + Token erzeugen│
-     │ 6. Nächster Poll:                    │                                     │
-     │    POST /api/device/pairing/poll     │                                     │
-     │─────────────────────────────────────►│                                     │
-     │    { status: "approved",             │ (Einmal-Auslieferung, danach        │
-     │      device_id, device_token }       │  aus pairing_sessions gelöscht!)    │
-     │◄─────────────────────────────────────│                                     │
-     │                                      │                                     │
-     │ 7. Speichert device_credentials      │                                     │
-     │    Wechselt zu IDLE-Screen           │                                     │
-     │ 8. Öffnet WSS /ws/device ───────────►│ (Online-Badge in Blazor sofort grün)│
-```
-
-- **Schutzmaßnahmen:** 6-stelliger Code (10 Min. gültig, Rate-Limit max. 5 Fehlversuche), Auto-Refresh auf dem Pi-Display nach Ablauf, manueller Reset am Pi per CLI (`python3 -m jonibox.cloud.unpair`) oder versteckter Eltern-Touch-Geste.
-- **Hinweis WLAN:** Die WLAN-Konfiguration des Pi bleibt unverändert auf OS-Ebene (Raspberry Pi Imager / `nmcli`). Ohne WLAN zeigt der `PairingScreen` einen klaren Statushinweis.
-
----
-
-## 6. Echtzeit-Kommunikation (Pi ↔ Cloud ↔ Blazor)
-
-### 6.1 Zwei saubere Echtzeit-Kanäle
-
-1. **Browser ↔ Server:** Eingebauter **Blazor InteractiveServer SignalR-Circuit** (`/_blazor`). UI-Komponenten abonnieren den serverseitigen `IDeviceEventBus` für ihren `HouseholdId` / ihre ausgewählte `DeviceId` und rufen bei Events `InvokeAsync(StateHasChanged)` auf.
-2. **Raspberry Pi ↔ Server:** Persistenter **Raw-WebSocket (`WSS /ws/device`)** mit leichtgewichtigem JSON-Envelope (Python `asyncio` + `websockets`).
+## 4. Konfigurationsschema (`appsettings.json` / Environment)
 
 ```json
 {
-  "v": 1,
-  "id": "msg_0195a...",
-  "type": "COMMAND | EVENT | ACK | PING | PONG",
-  "action": "ANNOUNCE_TTS",
-  "ts": "2026-11-26T20:15:00.123Z",
-  "payload": { }
+  "ConnectionStrings": {
+    "Default": "Host=localhost;Port=5432;Database=jonibox;Username=jonibox;Password=changeme"
+  },
+  "Cloud": {
+    "PublicBaseUrl": "https://jonibox.example.com"
+  },
+  "Auth0": {
+    "Domain": "your-tenant.eu.auth0.com",
+    "ClientId": "...",
+    "ClientSecret": "..."
+  },
+  "Storage": {
+    "RootPath": "/data/storage",
+    "DataProtectionKeysPath": "/data/dpkeys",
+    "DefaultQuotaBytes": 5368709120,
+    "MaxSingleFileBytes": 157286400,
+    "MaxUploadSessionBytes": 2147483648,
+    "UploadChunkMaxBytes": 16777216,
+    "EphemeralBlobTtlMinutes": 5
+  },
+  "Media": {
+    "YtDlpPath": "yt-dlp",
+    "FfmpegPath": "ffmpeg",
+    "FfprobePath": "ffprobe",
+    "PotProviderUrl": "",
+    "YtDlpCookiesPath": "",
+    "YtDlpProxy": "",
+    "MusicBitrateKbps": 192,
+    "AudiobookBitrateKbps": 128,
+    "MaxConcurrentJobs": 2
+  }
 }
 ```
 
-- **Reconnect & Keepalive (Pi):** Ping/Pong alle 20 s, automatischer Reconnect mit Exponential Backoff + Jitter (`1s → 2s → 5s → 10s → 30s → max 60s`), komplett im Hintergrund ohne Einfluss auf Audio-Playback oder 30-FPS-UI.
-- **On-Connect-Abgleich:** Direkt nach dem Verbindungsaufbau sendet der Pi `EVENT: DEVICE_HELLO` (Software-Version, lokaler Config-/Alarm-Hash, freier SD-Speicher, Liste lokaler Album-IDs + Versionen, aktueller Status). Der Server vergleicht mit dem Desired State und weckt bei Bedarf sofort die Sync-Queue (`COMMAND: SYNC_WAKEUP`).
+---
 
-### 6.2 Nachrichten-Übersicht
+## 5. Pi ↔ Cloud Protokoll-Spezifikation (Exakte Contracts)
 
-#### Pi → Cloud (`EVENT`)
-- `DEVICE_HELLO` – Handshake + lokaler Zustand / SD-Speicher (`disk_free_bytes`, `disk_total_bytes`) + vorhandene Wecktöne (`Alarms/*.mp3`)
-- `STATUS_SNAPSHOT` – Live-Wiedergabe, Track/Position, Radio-ICY, Lautstärke, Bedtime, Sleep, aktiver Alarm, aktive Durchsage
-- `HEARTBEAT` – Alle 30 s: WiFi-SSID/Signal, Uptime, freier SD-Speicher, CPU-Temperatur
-- `UNKNOWN_TAG_SCANNED` – Sofortiger Push einer neu aufgelegten, unbekannten NFC-Kachel → erscheint live in der Blazor-UI als **`⚡ Kachel übernehmen`**
-- `SYNC_PROGRESS` – Live-Download-Fortschritt (max. 2×/s: Datei X/Y, Bytes, %)
-- `SYNC_JOB_RESULT` – `completed` oder `failed` (+ Fehlergrund, z. B. `INSUFFICIENT_STORAGE`)
-- `PROGRESS_UPDATED` – Aktueller Hörbuch-Fortschritt (`album_id`, `saved_track_index`, `saved_time_pos`)
-- `STATISTICS_DELTA` – Gebündelte Hörstatistiken (alle 60 s / bei Session-Ende)
-- `ANNOUNCEMENT_REPLY` – *(Vorbereitet für Milestone 16 Quick-Replies)*
+Alle JSON-Payloads zwischen Python-Pi und ASP.NET-Core-Server nutzen konsequent **`snake_case`**.
 
-#### Cloud → Pi (`COMMAND`, jeweils mit `ACK`)
-- `SYNC_WAKEUP` – Signalisiert neue Einträge in der Sync-Queue (`GET /api/device/sync/jobs`)
-- `SET_VOLUME` – Live-Lautstärke (`virtual_volume`)
-- `APPLY_CONFIG` / `APPLY_ALARMS` – Konfigurations- und Wecker-Sync (bei Offline-Box zusätzlich als Sync-Job gequeued)
-- `ALARM_TEST` / `ALARM_SNOOZE` / `ALARM_DISMISS` – Live-Weckersteuerung
-- `ANNOUNCE_TTS` – Preset- oder Freitext-Durchsage (lokale Synthese per Piper TTS auf dem Pi)
-- `ANNOUNCE_AUDIO` – Sprachaufnahme: enthält Download-URL (`/api/device/ephemeral/{blobId}`), Caption & Icon
-- `ANNOUNCE_DISMISS` – Aktive Durchsage beenden
-- `RESET_ALBUM_PROGRESS` / `RESET_ALBUM_STATS` – Hörbuch-Fortschritt bzw. Statistik zurücksetzen (auch offline queuebar)
-- `RESCAN_LIBRARY` / `SYSTEM_REBOOT` / `SYSTEM_RESTART_PLAYER` / `SYSTEM_SHUTDOWN` – Wartungsaktionen
+### 5.1 Pairing Endpoints (Unauthentifiziert, Rate-Limited)
+
+1. **`POST /api/device/pairing/init`**
+   - Request: `{ "hardware_id": "rpi-10000000a1b2c3d4", "software_version": "3.0.0" }`
+   - Response `200`:
+     ```json
+     {
+       "pairing_id": "0195a8f2-...",
+       "code": "482-917",
+       "poll_secret": "ps_...",
+       "expires_in_seconds": 600,
+       "verify_url": "https://jonibox.example.com/pair?code=482917"
+     }
+     ```
+2. **`POST /api/device/pairing/poll`**
+   - Request: `{ "pairing_id": "0195a8f2-...", "poll_secret": "ps_..." }`
+   - Response `200` (solange offen): `{ "status": "pending" }`
+   - Response `200` (abgelaufen): `{ "status": "expired" }`
+   - Response `200` (einmalig nach Bestätigung in Blazor `/pair`):
+     ```json
+     {
+       "status": "approved",
+       "device_id": "0195a901-...",
+       "device_token": "jb_dev_9xK2..."
+     }
+     ```
+   - *Sicherheit:* `OneTimeToken` wird verschlüsselt (ASP.NET Core Data Protection) in `PairingSession` zwischengespeichert und unmittelbar nach einmaliger Auslieferung auf `null` gesetzt (`Status = Consumed`). `Device.TokenHash` speichert ausschließlich `SHA-256(device_token)`.
+
+### 5.2 Authentifizierte Device-HTTP-Endpoints (`Authorization: Bearer jb_dev_...`)
+
+| Methode & Pfad | Zweck |
+|---|---|
+| `GET /api/device/sync/jobs` | Liefert ausstehende Sync-Jobs (`pending` / `in_progress`) geordnet nach `priority ASC, created_at ASC`. |
+| `GET /api/device/sync/jobs/{jobId}/manifest` | Liefert Manifest für `download_album` / `update_meta` / `update_cover` inkl. `album_json`, `total_bytes` und Dateiliste (`name`, `size`, `sha256`, `url`). |
+| `GET /api/device/files/{albumId}/{fileName}` | Streamt Audio-/Cover-Datei mit **`EnableRangeProcessing = true`** (`Accept-Ranges: bytes`, HTTP `206 Partial Content`). Prüft strikt, dass `albumId` dem authentifizierten `device_id` zugewiesen ist! |
+| `GET /api/device/ephemeral/{blobId}` | Streamt kurzlebige Sprachdurchsage (prüft `device_id` + `ExpiresAt > UtcNow`). |
+
+### 5.3 Persistenter Device WebSocket (`WSS /ws/device`)
+
+- **Auth:** HTTP-Header `Authorization: Bearer jb_dev_...` beim Handshake. Ungültiges/widerrufenes Token → HTTP `401` (bzw. bei aktivem Socket Close-Code **`4001`** → Pi löscht `device_credentials.json` und wechselt in `PairingScreen`).
+- **Keepalive & Reconnect:** Ping/Pong alle 20 s; Exponential Backoff + Jitter (`1s → 2s → 5s → 10s → 30s → max 60s`).
+- **JSON-Envelope:**
+  ```json
+  {
+    "v": 1,
+    "id": "msg_uuid",
+    "type": "COMMAND | EVENT | ACK",
+    "action": "STATUS_SNAPSHOT",
+    "ts": "2026-11-26T20:30:00Z",
+    "reply_to": null,
+    "ok": true,
+    "error": null,
+    "payload": { }
+  }
+  ```
+
+#### Events (Pi → Cloud)
+
+| `action` | Payload (wesentliche Felder) |
+|---|---|
+| `DEVICE_HELLO` | `software_version`, `disk_free_bytes`, `disk_total_bytes`, `config_version`, `alarms_version`, `alarm_sounds` (`[{id, name, filename}]`), `installed_albums` (`[{album_id, folder, meta_version, content_version}]`), `status` (`DeviceStatus`) |
+| `STATUS_SNAPSHOT` | Vollständiges `DeviceStatus` (Playback, Volume, WiFi, Alarm, Announcement, Radio-ICY, Bedtime, Sleep, `current_tag`, `last_unknown_tag`) |
+| `HEARTBEAT` | `wifi` (`connected`, `ssid`, `signal_dbm`, `signal_percent`, `ip_address`), `uptime_seconds`, `disk_free_bytes`, `disk_total_bytes` |
+| `UNKNOWN_TAG_SCANNED` | `tag_id` (normalisierte dezimale ID), `scanned_at` |
+| `SYNC_PROGRESS` | `job_id`, `album_id`, `stage`, `current_file`, `completed_files`, `total_files`, `bytes_downloaded`, `bytes_total`, `percent` (gedrosselt auf max. 2/s) |
+| `SYNC_JOB_RESULT` | `job_id`, `album_id`, `status` (`completed` \| `failed`), `error_code`, `error_message`, `meta_version`, `content_version` |
+| `PROGRESS_UPDATED` | `album_id`, `saved_track_index`, `saved_time_pos` |
+| `STATISTICS_DELTA` | `albums`: `[{ album_id, album_stats, tracks }]` |
+| `ANNOUNCEMENT_REPLY` | *(Vorbereitet für Quick-Replies)* `announcement_id`, `reply_id`, `reply_text`, `dismissed_by` |
+
+#### Commands (Cloud → Pi, jeweils mit `ACK`)
+
+| `action` | Payload | Offline-Verhalten |
+|---|---|---|
+| `SYNC_WAKEUP` | `{}` | Persistent in `SyncJobs`, bei Connect automatisch getriggert |
+| `SET_VOLUME` | `{ "virtual_volume": 45 }` | Nur live |
+| `APPLY_CONFIG` | Vollständiges `config`-Objekt + `version` | Auch als `SyncConfig`-Job in `SyncJobs` |
+| `APPLY_ALARMS` | `{ "alarms": [...] }` | Auch als `SyncAlarms`-Job in `SyncJobs` |
+| `ALARM_TEST` / `ALARM_SNOOZE` / `ALARM_DISMISS` | `{ "alarm_id": "..." }` (bei Test) | Nur live |
+| `ANNOUNCE_TTS` | `{ "text": "...", "icon": "🍽️", "resume_playback": true }` | Nur live |
+| `ANNOUNCE_AUDIO` | `{ "blob_id": "...", "download_url": "/api/device/ephemeral/...", "text": "...", "icon": "🎙️", "resume_playback": true }` | Nur live |
+| `ANNOUNCE_DISMISS` | `{}` | Nur live |
+| `RESET_ALBUM_PROGRESS` / `RESET_ALBUM_STATS` | `{ "album_id": "..." }` | Auch als Sync-Job in `SyncJobs` |
+| `RESCAN_LIBRARY` / `SYSTEM_REBOOT` / `SYSTEM_RESTART_PLAYER` / `SYSTEM_SHUTDOWN` | `{}` | Nur live |
 
 ---
 
-## 7. Synchronisations-Architektur (Cloud → Pi)
+## 6. Synchronisations-Pipeline (Cloud → Pi)
 
-### 7.1 Manifest-basierter Einzeldatei-Download mit HTTP Range-Resume
-
-Statt riesiger ZIP-Archive (die bei WLAN-Abbrüchen neu starten und den doppelten SD-Speicher benötigen) synchronisiert der Pi dateiweise über ASP.NET Core File-Streaming (`EnableRangeProcessing = true` → natives HTTP `206 Partial Content`):
-
-1. Pi fragt `GET /api/device/sync/jobs` ab (geordnet nach Priorität: `SYNC_CONFIG`, `SYNC_ALARMS`, `UPDATE_META`, `UPDATE_COVER`, `DELETE_ALBUM` vor großen `DOWNLOAD_ALBUM`-Jobs).
-2. Für `DOWNLOAD_ALBUM` ruft der Pi `GET /api/device/sync/jobs/{jobId}/manifest` ab:
-   ```json
-   {
-     "job_id": "...",
-     "album_id": "...",
-     "folder_slug": "die_drei_fragezeichen_01",
-     "content_version": 1,
-     "meta_version": 2,
-     "total_bytes": 89124510,
-     "album_json": { "album_id": "...", "tag_id": "04A23B5C", "titel": "...", "interpret": "...", "audiobook": true, "tracks": [...] },
-     "files": [
-       { "name": "cover.jpg", "size": 78420, "sha256": "...", "url": "/api/device/files/.../cover.jpg" },
-       { "name": "01 - Kapitel 1.mp3", "size": 6421900, "sha256": "...", "url": "/api/device/files/.../01%20-%20Kapitel%201.mp3" }
-     ]
-   }
-   ```
-3. **SD-Speicher-Check:** Pi prüft vorab `disk_free_bytes > total_bytes + 250 MB`.
-4. **Resumable Download in `.staging/`:**
-   - Ziel: `/home/jonibox/music/.staging/<album_id>/` (vom `LibraryScanner` ignoriert).
-   - Teilweise geladene `.part`-Dateien setzen exakt per `Range: bytes=<offset>-` fort.
-   - Bereits vollständige Dateien mit passendem `sha256` werden übersprungen.
-   - Sequenziell (`concurrency = 1`, 64-KB-Chunks, optionales Bandbreitenlimit), damit Audio-Wiedergabe und 30-FPS-UI auf dem Pi 3B absolut flüssig bleiben.
-5. **Atomarer Commit:** Nach erfolgreicher SHA-256-Prüfung aller Dateien schreibt der Pi `album.json` atomar, verschiebt den Ordner nach `/home/jonibox/music/<folder_slug>/`, ruft `library_scanner.scan()` auf und meldet `SYNC_JOB_RESULT(completed)`.
-6. **Online-Dateien bleiben erhalten:** Im Gegensatz zu einem flüchtigen Cache löscht der Server die Audio-Dateien nach dem Sync **nicht**, sondern behält sie im 5-GB-Speicher des Haushalts (für Zweit-Boxen & Restore).
-
-### 7.2 Schnelle Delta-Updates
-
-- **Metadaten / NFC-Tag / Track-Titel / Radio-Sender geändert:** Job `UPDATE_META` → Pi aktualisiert ausschließlich `album.json` (~2 KB, < 200 ms).
-- **Cover getauscht:** Job `UPDATE_COVER` → Pi lädt nur `cover.jpg` (~80 KB).
-- **Webradio-Kachel zugewiesen:** Audio-freier `DOWNLOAD_ALBUM` (nur `album.json` + `cover.jpg`, < 1 s).
-- **Album von Box entfernt:** Job `DELETE_ALBUM` → Pi löscht Ordner und rescannt.
+1. **Prioritäten in `SyncJobs`:**
+   - `10`: `SyncConfig`, `SyncAlarms`
+   - `20`: `UpdateMeta`, `UpdateCover`, `ResetProgress`, `ResetStats`
+   - `30`: `DeleteAlbum`
+   - `40`: `DownloadAlbum` (große Audio-Downloads)
+2. **Download-Ablauf auf dem Pi (`jonibox/cloud/sync_manager.py`):**
+   - Prüft vorab `disk_free_bytes > total_bytes + (config.cloud.min_free_disk_mb * 1024 * 1024)`. Bei Mangel → `SYNC_JOB_RESULT(failed, error_code="INSUFFICIENT_STORAGE")`.
+   - Lädt Dateien sequenziell (`concurrency = 1`, 64-KB-Chunks, optionales `max_download_rate_kbps`-Throttling) in `/home/jonibox/music/.staging/<album_id>/`.
+   - **Range-Resume:** Existiert `<file>.part`, sendet Pi `Range: bytes=<existing_size>-` (bei `206` anhängen, bei `200` neu starten).
+   - **Integrität:** Nach Download jeder Datei `SHA-256`-Prüfung; bei Mismatch Datei löschen und bis zu 3× neu versuchen.
+   - **Atomarer Commit:** Schreibt `album.json` (inkl. `"album_id"`) atomar, verschiebt `.staging/<album_id>` atomar nach `/home/jonibox/music/<folder_slug>/` (bei Update eines bestehenden Ordners: `statistics.json` sichern & übernehmen), ruft `library_scanner.scan()` auf, sendet `SYNC_JOB_RESULT(completed)`.
+3. **Delta-Sync:**
+   - `UpdateMeta`: Aktualisiert ausschließlich `album.json` im Zielordner (`album_id`-Lookup über `LibraryScanner`), rescannt.
+   - `UpdateCover`: Lädt nur `cover.jpg` nach `.staging/`, verifiziert `SHA-256`, ersetzt `cover.jpg` atomar.
+   - `DeleteAlbum`: Stoppt Wiedergabe falls das zu löschende Album gerade aktiv ist, löscht Ordner rekursiv, rescannt.
 
 ---
 
-## 8. Medien-Pipeline & Blazor-Besonderheiten (VPS-Betrieb)
+## 7. Blazor InteractiveServer: JS-Interop & Minimal-API-Brücken
 
-### 8.1 Server-seitige Media-Discovery (alle 7 Quellen in C#)
+Um die Vorteile von Blazor InteractiveServer (kein REST-Boilerplate für UI-Logik, sofortiger State-Push via `IDeviceEventBus`) voll zu nutzen, ohne den SignalR-Circuit zu überlasten, gelten folgende feste Grenzen:
 
-Alle aus `desktop/src/main/services/media/` bekannten Quellen werden sauber als `IMediaProvider`-Implementierungen in `JoniBox.Cloud.Server` umgesetzt:
-
-1. **YouTube Music (`YouTubeMusicProvider`):** `YouTubeMusicAPI` für Album-/Künstler-/Playlist-Suche + Vorab-Verfügbarkeitsprüfung; Download per `yt-dlp` (`CliWrap`) → MP3 + ReplayGain 2.0.
-2. **ARD Audiothek (`ArdAudiothekProvider`):** GraphQL-Suche & kuratierte Kinder-Kategorien, direkter HTTP-MP3-Download (`audiobook_default = true`).
-3. **Podcasts & RSS (`PodcastProvider`):** Apple iTunes Search + `XDocument` RSS/Atom-Parsing, Schnellauswahl (`Neueste 10`, `Alle`, Sortierung).
-4. **LibriVox (`LibriVoxProvider`):** Gemeinfreie deutsche Hörbücher & Märchen.
-5. **Universeller Link (`UniversalLinkProvider`):** YT-Music, YouTube-Playlist, langes YouTube-Video inkl. automatischem **Kapitel-Split** via `ffprobe`/`ffmpeg`, direkte RSS-URLs, Bandcamp/SoundCloud.
-6. **Webradio (`RadioBrowserProvider`):** Kuratierte deutsche Kinder-Presets + `radio-browser.info`-Suche + serverseitiger Stream-Tester + Multi-Sender-Builder.
-7. **Post-Processing (`MediaPackagerService`):**
-   - `SkiaSharp`: Quadratisches `600×600` `cover.jpg` (+ Fallback-Cover-Generator)
-   - `ffmpeg` (`ebur128`) + `TagLibSharp`: Verlustfreie **ReplayGain-2.0-Normalisierung** (`-18.0 LUFS`)
-   - SHA-256-Manifest-Berechnung + exakte Quota-Verbuchung
-
-### 8.2 VPS-Strategie für `yt-dlp` (YouTube-Bot-Schutz)
-
-> [!WARNING]
-> Auf externen VPS-IPs prüft YouTube regelmäßig auf Bots (*„Sign in to confirm you're not a bot“*).
-
-Deshalb wird der `YtDlpRunner` von Anfang an VPS-tauglich konfiguriert:
-- Optionaler **`bgutil-ytdlp-pot-provider`** Sidecar-Container im `docker-compose.yml` (erzeugt automatisch YouTube PO-Tokens für `yt-dlp`).
-- Konfigurierbare Options in `appsettings.json` / Environment: `Media:YtDlpCookiesPath` (Netscape-Cookies im Volume), `Media:YtDlpProxy` (optionaler Proxy), `Media:AudioBitrateKbps` (Default `192` Musik / `128` Hörbuch zur Schonung des 5-GB-Quotas).
-- Klare Fehler-Meldungen in der UI, falls YouTube ein Video blockiert (ARD, Podcasts, LibriVox, Webradio und Browser-Upload sind davon völlig unberührt).
-
-### 8.3 Blazor InteractiveServer: Was über SignalR läuft – und was per Minimal API + JS-Interop
-
-Blazor InteractiveServer ist perfekt für UI-State, aber **große Binärdateien und Browser-Hardware-APIs** brauchen drei schlanke, gezielte Brücken (`wwwroot/js/`):
-
-1. **Chunked Browser-Upload für lokale MP3/M4B-Alben (`wwwroot/js/chunkedUploader.js`):**
-   - *Wichtig:* Niemals 400 MB über Blazor `<InputFile>` / SignalR schicken!
-   - Stattdessen: Drag-&-Drop-Zone für Ordner (`webkitdirectory` / `webkitGetAsEntry`) oder Dateien → JS teilt jede Datei in **5-MB-Chunks** und sendet sie per `fetch()` (mit dem bestehenden Auth0-Cookie!) an die Minimal API (`/api/uploads/init`, `/api/uploads/{sessionId}/chunk`, `/api/uploads/{sessionId}/complete`), mit Retry und Fortschritts-Callback an die Blazor-Komponente.
-   - Nach Abschluss analysiert der Server die Dateien mit `TagLibSharp` & `ffprobe` (inkl. `.m4b`-Kapitelerkennung) und öffnet direkt die gewohnte Blazor-Detail-Ansicht vor dem finalen Speichern & Sync.
+1. **Chunked Browser-Upload (`wwwroot/js/chunkedUploader.js` + `/api/uploads/*`):**
+   - **Verboten:** Große MP3-/M4B-Dateien über Blazor `<InputFile>` durch SignalR schicken!
+   - **Umsetzung:** Drag-&-Drop-Zone für Ordner (`webkitdirectory` / `webkitGetAsEntry`) oder Dateien → JS lädt Dateien in **5-MB-Chunks** (bis zu 3 parallel, Retry bei Netzwerkfehler) per `fetch()` mit Auth0-Cookie an:
+     - `POST /api/uploads/init` (prüft 5-GiB-Quota & reserviert `TotalExpectedBytes`)
+     - `PUT /api/uploads/{sessionId}/files/{fileIndex}/chunks/{chunkIndex}`
+     - `POST /api/uploads/{sessionId}/complete` (analysiert Tags/Cover via `TagLibSharp` & `.m4b`-Kapitel via `ffprobe`, gibt `UploadInspectResult` zurück)
+   - Live-Fortschritt ruft per `DotNetObjectReference` die Blazor-Komponente auf; nach `complete` öffnet sich direkt die Stage-2-Album-Detail-Ansicht.
 2. **Android Chrome Web NFC (`wwwroot/js/webNfc.js`):**
-   - Ruft `new NDEFReader().scan()` auf (funktioniert dank öffentlichem VPS-HTTPS nativ!) und übergibt `event.serialNumber` per `DotNetObjectReference` an Blazor → serverseitige `NfcUtils.NormalizeTagId()`.
-   - Auf iOS/Desktop wird automatisch der Echtzeit-Box-Tap-Button (**`⚡ Zuletzt gescannte Kachel übernehmen`**) angezeigt.
-3. **Sprachdurchsagen (`wwwroot/js/voiceRecorder.js`):**
-   - Nutzt `navigator.mediaDevices.getUserMedia` + `MediaRecorder` (über HTTPS zuverlässig auf iOS & Android) und lädt den kurzen Audio-Clip per `fetch()` an `POST /api/devices/{deviceId}/announce/audio` (Auth0-Cookie) → Server speichert kurzlebigen Temp-Blob (TTL 5 Min.) und schickt `COMMAND: ANNOUNCE_AUDIO` an den Pi.
-4. **Cover-Auslieferung:** Über gecachte HTTP-Route `GET /api/media/covers/{albumId}` (`ETag` + Auth0-Cookie + Haushalts-Check), statt Bilder als Base64 über SignalR zu senden.
-
-### 8.4 PWA-Konfiguration bei Blazor InteractiveServer
-
-- `wwwroot/manifest.webmanifest` + App-Icons (`192×192`, `512×512`, `maskable`) → auf iOS & Android voll als Home-Screen-App installierbar.
-- `wwwroot/sw.js`: Bewusst schlank (nur Caching statischer Assets/Icons + freundliche deutsche Offline-Fallback-Seite, niemals `/_blazor` oder `/account/*` cachen).
-- Benutzerdefinierter deutscher Blazor-Reconnect-Banner (*„Verbindung zum Server wird wiederhergestellt…“*), damit kurze Mobilfunk-Wechsel auf dem Smartphone sauber abgefangen werden.
+   - Feature-Detection `'NDEFReader' in window`; startet Scan und liefert `serialNumber` per `DotNetObjectReference` an C# `NfcUtils.NormalizeTagId()`.
+   - Fallback auf iOS/Desktop: Live-Button **`⚡ Zuletzt gescannte Kachel übernehmen`** (gespeist durch `UNKNOWN_TAG_SCANNED` über `IDeviceEventBus`).
+3. **Sprachdurchsagen (`wwwroot/js/voiceRecorder.js` + `POST /api/devices/{deviceId}/announce/audio`):**
+   - Aufzeichnung über `MediaRecorder`, Upload per `fetch()` (Auth0-Cookie) als `multipart/form-data` → Server speichert `EphemeralBlob` (TTL 5 Min.) und schickt `COMMAND: ANNOUNCE_AUDIO` an den Pi.
+4. **Cover-Auslieferung (`GET /api/media/covers/{albumId}`):**
+   - Auth0-Cookie + Haushalts-Check + `ETag` / `Cache-Control: private, max-age=86400` (niemals Covers als Base64 über SignalR schicken!).
+5. **PWA (`wwwroot/manifest.webmanifest` + `wwwroot/sw.js`):**
+   - Icons (`192`, `512`, `maskable`), schlanker Service Worker (cached nur statische Assets + deutsche Offline-Fallback-Seite, niemals `/_blazor`, `/account/*` oder `/api/*`), benutzerdefinierter deutscher Blazor-Reconnect-Banner.
 
 ---
 
-## 9. Konkrete Änderungen am Repository
+## 8. Persistenz-Entscheidung & Datenbankschema (PostgreSQL 16 + EF Core)
 
-### 9.1 Ziel-Verzeichnisstruktur
+### 8.1 Auswahl der Datenbank-Engine (PostgreSQL vs. SQLite vs. MongoDB)
+
+Auf dem VPS stehen PostgreSQL, MongoDB und lokales SQLite zur Auswahl. **Verbindliche Wahl: PostgreSQL** (Anbindung an die bestehende VPS-PostgreSQL-Instanz mit eigener Datenbank `jonibox` und dediziertem DB-User; für lokale Entwicklung optionaler `postgres`-Container via Docker-Compose-Profil `local-db`):
+
+| Kriterium | **PostgreSQL (Gewählt)** | SQLite (gemountetes Volume) | MongoDB |
+|---|---|---|---|
+| **Datenmodell** | Perfekt für strikte Relationen (`Users` ↔ `Households` ↔ `Devices` ↔ `DeviceAlbums` ↔ `Albums`) **plus** natives `JSONB` für flexible Payloads (`Tracks`, `Stations`, `Stats`, `ReportedStatus`). | Relational ok, aber eingeschränkte Nebenläufigkeit & kein echtes `JSONB`/Row-Locking. | Dokumentenmodell passt schlecht zu strengen N:M-Constraints, Foreign Keys & Unique-Tag-Regeln. |
+| **Nebenläufigkeit** | Problemlos bei parallelem Blazor-SignalR-Traffic, Pi-WebSocket-Events (`HEARTBEAT`, `SYNC_PROGRESS`), Chunked-Uploads & Background-Workern. | Risiko von Write-Lock-Konflikten (`SQLITE_BUSY`) bei parallelen Writes & mehreren Boxen/Usern. | Gut, aber unnötig komplex für ACID-Quota-Transaktionen. |
+| **5-GiB-Quota & Multi-User** | Echte ACID-Transaktionen (`FOR UPDATE`) für atomare Quota-Prüfung & zukunftssicher für spätere Multi-User-Skalierung. | Für reinen Einzelbetrieb ok, limitiert aber spätere Multi-User-/Container-Skalierung. | Mehr Aufwand für konsistente Relationen + Quota-Guards. |
+| **.NET 10 / EF Core** | Erstklassiger Provider (`Npgsql.EntityFrameworkCore.PostgreSQL`), partielle Unique-Indizes out-of-the-box. | Gut (wird weiter als schneller Test-Provider in xUnit genutzt). | EF-Core-Provider deutlich eingeschränkter. |
+| **VPS-Betrieb** | **Bereits auf dem VPS vorhanden** – kein zusätzlicher DB-Container in Produktion nötig. | Einfach, aber manueller Backup-Locking-Aufwand (`VACUUM`/WAL). | Zusätzliche Infrastruktur ohne fachlichen Mehrwert. |
+
+### 8.2 Relationales Schema
+
+```text
+Users (Id, Auth0Sub [UNIQUE], Email, DisplayName, CreatedAt)
+  └── HouseholdMembers (HouseholdId, UserId, Role [Owner|Member], JoinedAt)  [PK: HouseholdId, UserId]
+        └── Households (Id, Name, StorageQuotaBytes [Default 5 GiB], CreatedAt)
+              ├── HouseholdInvites (Id, HouseholdId, TokenHash, ExpiresAt, UsedByUserId, UsedAt)
+              ├── Devices (Id, HouseholdId, Name, HardwareId, TokenHash [UNIQUE], IsOnline,
+              │            LastSeenAt, SoftwareVersion, DiskFreeBytes, DiskTotalBytes,
+              │            DesiredConfigJson, DesiredConfigVersion, ReportedStatusJson,
+              │            AlarmSoundsJson, CreatedAt)
+              │     ├── Alarms (Id, DeviceId, Time, Label, Enabled, WeekdaysJson, Sound,
+              │     │           Volume, FadeInSeconds, SnoozeMinutes, MaxSnoozeCount, UpdatedAt)
+              │     ├── SyncJobs (Id, DeviceId, AlbumId?, JobType, Priority, Status,
+              │     │             ProgressPercent, PayloadJson, ErrorMessage, Attempts,
+              │     │             CreatedAt, UpdatedAt)
+              │     └── EphemeralBlobs (Id, DeviceId, Purpose, StorageKey, MimeType, SizeBytes, ExpiresAt)
+              ├── Albums (Id, HouseholdId, FolderSlug, MediaType [album|radio], Titel, Interpret,
+              │           Audiobook, StreamUrl, StationsJson, TracksJson, CoverStorageKey,
+              │           ManifestJson, TotalBytes, MetaVersion, ContentVersion, CreatedAt, UpdatedAt)
+              ├── DeviceAlbums (DeviceId, AlbumId, TagId, SyncStatus, SyncedMetaVersion,
+              │                 SyncedContentVersion, SyncProgressPercent, LastError,
+              │                 SavedTrackIndex, SavedTimePos, StatsJson, UpdatedAt)
+              │                 [PK: DeviceId, AlbumId; Partial UNIQUE Index on (DeviceId, TagId) WHERE TagId <> '']
+              ├── MediaJobs (Id, HouseholdId, TargetDeviceIdsJson, ProviderId, RequestJson,
+              │              ReservedBytes, Status, Stage, ProgressPercent, Message,
+              │              ResultAlbumId?, ErrorMessage, CreatedAt, UpdatedAt)
+              └── UploadSessions (Id, HouseholdId, TotalExpectedBytes, ReceivedBytes, TempPath,
+                                  Status, ExpiresAt, CreatedAt)
+
+PairingSessions (Id, Code [UNIQUE while Pending], HardwareId, PollSecretHash, Status,
+                 ExpiresAt, ClaimedByUserId, HouseholdId, DeviceId, OneTimeTokenProtected, CreatedAt)
+```
+
+---
+
+## 9. Ziel-Repository-Struktur
 
 ```text
 JoniBox/
-├── jonibox/                              # Raspberry Pi Python Core (DIREKT UMGEBAUT!)
+├── jonibox/                              # Raspberry Pi Python Core (Clean Break!)
 │   ├── main.py                           # Startet CloudAgent statt APIServer
-│   ├── config_manager.py                 # Ersetzt network-Section durch cloud-Section
-│   ├── state_machine.py                  # + Cloud-Event-Callbacks & Pairing-State
-│   ├── audio_engine.py                   # Unverändert (MPV IPC, ReplayGain)
-│   ├── rfid_service.py                   # Unverändert (RC522)
-│   ├── alarm_manager.py                  # Unverändert (lokale Offline-Wecker)
+│   ├── config_manager.py                 # cloud-Section (statt network-Section)
+│   ├── state_machine.py                  # + Cloud-Event-Callbacks & Pairing-Modus
+│   ├── audio_engine.py                   # Unverändert
+│   ├── rfid_service.py                   # Unverändert
+│   ├── alarm_manager.py                  # Unverändert (lokal offline)
 │   ├── announcement_manager.py           # Unverändert (lokales Piper TTS + Voice-Clips)
-│   ├── library_scanner.py                # Ignoriert .staging/, unterstützt album_id
+│   ├── library_scanner.py                # Ignoriert .staging/, kennt album_id
 │   ├── statistics_manager.py             # Delta-Export für Cloud-Sync
-│   ├── cloud/                            # NEU: Ausgehender Cloud Device Agent
+│   ├── nfc_utils.py                      # Unverändert
+│   ├── cloud/                            # NEU: Python Device Agent
 │   │   ├── __init__.py
 │   │   ├── credentials.py                # device_credentials.json (chmod 600)
-│   │   ├── pairing_client.py             # POST /api/device/pairing/init + /poll
-│   │   ├── protocol.py                   # JSON-Envelope & Konstanten
+│   │   ├── pairing_client.py             # /api/device/pairing/init + /poll
+│   │   ├── protocol.py                   # JSON-Envelope & Action-Konstanten
 │   │   ├── cloud_client.py               # Persistenter WSS-Client + Reconnect + Heartbeat
-│   │   ├── command_handler.py            # Dispatcht Cloud-Commands auf Pi-Core
+│   │   ├── command_handler.py            # Dispatcht Cloud-Commands auf Pi-Subsysteme
 │   │   ├── sync_manager.py               # Range-Downloads, SHA-256, .staging/, Delta-Sync
-│   │   └── unpair.py                     # CLI-Helper zum Entkoppeln am Pi
+│   │   └── unpair.py                     # CLI-Helper: python3 -m jonibox.cloud.unpair
 │   └── ui/
 │       └── screens/
-│           └── pairing_screen.py         # NEU: 800×480 QR-Code (segno) & Kopplungscode
-│   # DIREKT ENTFERNT: jonibox/api/ und jonibox/web/
-├── cloud/                                # NEU: .NET 9 Solution
+│           └── pairing_screen.py         # NEU: 800×480 QR-Code (segno) + 6-stelliger Code
+│   # ENTFERNT IN C2: jonibox/api/ und jonibox/web/
+├── cloud/                                # NEU: .NET 10 Solution
 │   ├── JoniBox.Cloud.sln
-│   ├── docker-compose.yml                # app + postgres + caddy + optional pot-provider
-│   ├── Dockerfile                        # .NET 9 Runtime + ffmpeg + yt-dlp + deno
+│   ├── Dockerfile                        # mcr.microsoft.com/dotnet/sdk:10.0 -> aspnet:10.0 + ffmpeg + yt-dlp + deno
+│   ├── docker-compose.yml                # postgres + web + caddy + optional pot-provider
+│   ├── Caddyfile
+│   ├── .env.example
 │   ├── src/
-│   │   └── JoniBox.Cloud.Web/            # Blazor InteractiveServer + Device Gateway + Worker
+│   │   └── JoniBox.Cloud.Web/
+│   │       ├── JoniBox.Cloud.Web.csproj  # <TargetFramework>net10.0</TargetFramework>
 │   │       ├── Program.cs
-│   │       ├── Auth/                     # Auth0 OIDC + HouseholdAuthorization + DeviceAuth
-│   │       ├── Data/                     # EF Core DbContext, Entities, Migrations
-│   │       ├── Realtime/                 # IDeviceEventBus, DeviceWebSocketHandler, Presence
-│   │       ├── Endpoints/                # Device API (/api/device/*), Uploads, Covers, Voice
-│   │       ├── Services/                 # Pairing, SyncQueue, Quota, Alarms, Announcements
-│   │       ├── Media/                    # YTMusic, ARD, Podcast, LibriVox, Link, Radio,
-│   │       │                             # YtDlpRunner, Packager (SkiaSharp), ReplayGain (TagLibSharp)
+│   │       ├── appsettings.json
+│   │       ├── Auth/                     # Auth0 OIDC, IHouseholdContext, DeviceTokenAuthHandler
+│   │       ├── Data/                     # AppDbContext, Entities/, Migrations/
+│   │       ├── Realtime/                 # IDeviceEventBus, DeviceConnectionManager, DeviceWebSocketHandler
+│   │       ├── Endpoints/                # DevicePairing, DeviceSync, DeviceFiles, Uploads, Covers, Voice
+│   │       ├── Services/                 # PairingService, QuotaService, SyncQueueService, LibraryService,
+│   │       │                             # AlarmService, AnnouncementService, DeviceCommandService, BackupService
+│   │       ├── Media/                    # IMediaProvider, YouTubeMusicProvider, ArdAudiothekProvider,
+│   │       │                             # PodcastProvider, LibriVoxProvider, UniversalLinkProvider,
+│   │       │                             # RadioBrowserProvider, YtDlpRunner, MediaPackagerService,
+│   │       │                             # ReplayGainService, NfcUtils
 │   │       ├── Workers/                  # MediaJobWorker, StorageCleanupWorker
-│   │       ├── Components/               # MudBlazor Layout, Pages, Dialogs (Dashboard,
-│   │       │                             # Entdecken, Bibliothek, Durchsage, Wecker, Einst., Pair)
+│   │       ├── Components/
+│   │       │   ├── Layout/               # MainLayout (MudLayout Desktop+Mobile), DeviceSelector, QuotaBar
+│   │       │   ├── Pages/                # Dashboard, Discover, Library, Announce, Alarms, Settings, Pair, Invite
+│   │       │   └── Dialogs/              # AlbumEditorDialog, TrackListEditor, RadioBuilder, NfcTagDialog
 │   │       └── wwwroot/
 │   │           ├── manifest.webmanifest
 │   │           ├── sw.js
+│   │           ├── icons/
 │   │           └── js/                   # chunkedUploader.js, webNfc.js, voiceRecorder.js
 │   └── tests/
-│       └── JoniBox.Cloud.Tests/          # xUnit Tests (Quota, Auth, Pairing, Sync, Media)
+│       └── JoniBox.Cloud.Tests/          # xUnit Testprojekt
 ├── Alarms/                               # Lokale Wecktöne für Pi
 ├── assets/                               # Pi-Assets & Mascots
 ├── docs/
 │   ├── MEDIA_DISCOVERY_UI_REDESIGN.md
-│   └── CLOUD_WEBAPP_CONCEPT.md           # Dieses Konzept
-├── tests/                                # Python-Tests (Pi Core + neue Cloud-Agent-Tests)
-├── deploy.ps1                            # Vereinfacht: nur noch Pi-Code + Alarms syncen
-└── requirements.txt                      # Pillow, httpx, websockets, segno (kein fastapi/uvicorn!)
+│   └── CLOUD_WEBAPP_CONCEPT.md           # Dieses Dokument
+├── tests/                                # Python-Tests (Pi Core + Cloud Agent)
+├── deploy.ps1                            # Vereinfacht in C8: nur noch Pi-Code + Alarms
+└── requirements.txt                      # Pillow, httpx, websockets, segno
 ```
 
-### 9.2 Direkter Rückbau (Clean Break)
+---
 
-- **Auf dem Pi (`jonibox/`):** `jonibox/api/` und `jonibox/web/` werden beim Pi-Umbau **direkt entfernt** (kein Dual-Mode!). Ebenso entfallen `fastapi`, `uvicorn`, `python-multipart` aus `requirements.txt` sowie `scripts/setup_https.sh` und `scripts/setup_smb.sh`.
-- **Legacy-Frontends:** `desktop/` und `pwa/` werden nach Abschluss der Portierung in der letzten Phase komplett gelöscht.
-- **`config.json` auf dem Pi:** `network` wird direkt durch `cloud` ersetzt:
-  ```json
-  {
-    "cloud": {
-      "server_url": "https://jonibox.example.com",
-      "heartbeat_interval_seconds": 30,
-      "max_download_rate_kbps": 0,
-      "min_free_disk_mb": 250
-    }
-  }
-  ```
+## 10. VPS-Deployment (`cloud/Dockerfile` & `cloud/docker-compose.yml`)
+
+- **All-in-One Docker-Container (Multi-Stage `cloud/Dockerfile`, alle Dependencies vorinstalliert):**
+  - **Build-Stage:** `mcr.microsoft.com/dotnet/sdk:10.0` (`dotnet restore` + `dotnet publish -c Release`)
+  - **Runtime-Stage:** `mcr.microsoft.com/dotnet/aspnet:10.0` mit allen benötigten System- & Media-Dependencies fest im Image:
+    - `ffmpeg` (inkl. `ffprobe` für EBU-R128-ReplayGain, Transkodierung & `.m4b`/YouTube-Kapitel-Split)
+    - `yt-dlp` (aktuelles Linux-Standalone-Binary, inkl. `python3` falls benötigt)
+    - `deno` (JS-Runtime für `yt-dlp` YouTube-JS-Challenges)
+    - `libfontconfig1` & `fonts-dejavu-core` (für `SkiaSharp` Text-Rendering auf Fallback-Covern unter Linux)
+    - `ca-certificates`, `curl` (HTTPS & Docker-`HEALTHCHECK` gegen `GET /health`)
+    - Non-Root-User (`app`), beschreibbare Mount-Punkte `/data/storage` und `/data/dpkeys`
+- **Docker Compose Services:**
+  - `postgres` (`postgres:16-alpine`, Volume `pg_data`, **`profiles: ["local-db"]`** – nur für lokale Entwicklung; auf dem VPS wird direkt die **bereits vorhandene PostgreSQL-Instanz** über `ConnectionStrings__Default` mit eigener DB `jonibox` & eigenem DB-User angebunden!)
+  - `pot-provider` (`brainicism/bgutil-ytdlp-pot-provider:latest`, optional via Docker-Profil oder aktiv als Schutz gegen VPS-YouTube-Bot-Checks)
+  - `web` (Volumes `storage_data:/data/storage`, `dp_keys:/data/dpkeys`)
+  - `caddy` (`caddy:2-alpine`, Ports `80`/`443`, automatisches Let's Encrypt HTTPS + WebSocket-Forwarding für `/_blazor` und `/ws/device` – optional, falls auf dem VPS bereits ein Reverse Proxy läuft)
+- **ASP.NET Core Pflicht-Middleware für VPS hinter Reverse Proxy:**
+  - `UseForwardedHeaders()` (`XForwardedFor | XForwardedProto`, `KnownNetworks`/`KnownProxies` konfiguriert)
+  - `AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(dpKeysPath))`
+  - Automatische EF-Core-Migration beim Start (konfigurierbar)
 
 ---
 
-## 10. Datenbankschema (PostgreSQL + EF Core)
+## 11. Detaillierter Umsetzungsplan (Milestones C1 – C8)
 
-| Entity / Tabelle | Zentrale Felder | Zweck |
-|---|---|---|
-| `User` | `Id (Guid)`, `Auth0Sub (UNIQUE)`, `Email`, `DisplayName`, `CreatedAt` | Auth0-Benutzerprofil |
-| `Household` | `Id`, `Name`, `StorageQuotaBytes` (Default `5 GiB`), `CreatedAt` | Mandanten- & Quota-Einheit |
-| `HouseholdMember` | `HouseholdId`, `UserId`, `Role` (`Owner`\|`Member`), `JoinedAt` | Mehreltern-Zugriff |
-| `HouseholdInvite` | `Id`, `HouseholdId`, `TokenHash`, `ExpiresAt`, `UsedByUserId`, `UsedAt` | Einladung für 2. Elternteil |
-| `Device` | `Id`, `HouseholdId`, `Name`, `HardwareId`, `TokenHash`, `IsOnline`, `LastSeenAt`, `SoftwareVersion`, `DiskFreeBytes`, `DiskTotalBytes`, `DesiredConfigJson`, `DesiredConfigVersion`, `ReportedStatusJson`, `AlarmSoundsJson`, `CreatedAt` | Gekoppelte JoniBox(en) |
-| `PairingSession` | `Id`, `Code`, `HardwareId`, `PollSecretHash`, `Status`, `ExpiresAt`, `ClaimedByUserId`, `HouseholdId`, `DeviceId`, `OneTimeTokenProtected` | Temporärer Kopplungs-Flow |
-| `Album` | `Id`, `HouseholdId`, `FolderSlug`, `MediaType` (`album`\|`radio`), `Titel`, `Interpret`, `Audiobook`, `StreamUrl`, `StationsJson`, `TracksJson`, `CoverStorageKey`, `ManifestJson`, `TotalBytes`, `MetaVersion`, `ContentVersion`, `CreatedAt`, `UpdatedAt` | Persistente Cloud-Mediathek (zählt gegen 5-GB-Quota!) |
-| `DeviceAlbum` | `DeviceId`, `AlbumId`, `TagId`, `SyncStatus` (`Pending`\|`Downloading`\|`Synced`\|`Error`\|`PendingDelete`), `SyncedMetaVersion`, `SyncedContentVersion`, `SyncProgressPercent`, `LastError`, `SavedTrackIndex`, `SavedTimePos`, `StatsJson`, `UpdatedAt` | **N:M Zuweisung** Album ↔ Box (eigene Kachel, Fortschritt & Stats je Box!) |
-| `SyncJob` | `Id`, `DeviceId`, `AlbumId?`, `JobType` (`DownloadAlbum`\|`UpdateMeta`\|`UpdateCover`\|`DeleteAlbum`\|`SyncConfig`\|`SyncAlarms`\|`ResetProgress`\|`ResetStats`), `Priority`, `Status`, `ProgressPercent`, `PayloadJson`, `ErrorMessage`, `Attempts`, `CreatedAt`, `UpdatedAt` | Persistente Auftrags-Queue |
-| `Alarm` | `Id`, `DeviceId`, `Time`, `Label`, `Enabled`, `WeekdaysJson`, `Sound`, `Volume`, `FadeInSeconds`, `SnoozeMinutes`, `MaxSnoozeCount`, `UpdatedAt` | Wecker je Box |
-| `MediaJob` | `Id`, `HouseholdId`, `TargetDeviceIdsJson`, `ProviderId`, `RequestJson`, `ReservedBytes`, `Status`, `Stage`, `ProgressPercent`, `Message`, `ResultAlbumId?`, `ErrorMessage`, `CreatedAt` | Server-seitige Download-/Upload-Jobs |
-| `UploadSession` | `Id`, `HouseholdId`, `TotalExpectedBytes`, `ReceivedBytes`, `TempPath`, `Status`, `ExpiresAt` | Chunked-Upload-Tracking (Quota-Reservierung) |
-| `EphemeralBlob` | `Id`, `DeviceId`, `Purpose`, `StorageKey`, `MimeType`, `SizeBytes`, `ExpiresAt` | Kurzlebige Voice-Durchsagen (TTL 5 Min.) |
+### Phase C1: .NET 10 Cloud-Fundament, Auth0, EF Core & MudBlazor-Shell `[DONE]`
+- **Aufgaben:**
+  1. Solution `cloud/JoniBox.Cloud.sln`, Web-Projekt `JoniBox.Cloud.Web` (`net10.0`) und xUnit-Projekt `JoniBox.Cloud.Tests` anlegen.
+  2. Alle EF-Core-Entities (`User`, `Household`, `HouseholdMember`, `HouseholdInvite`, `Device`, `PairingSession`, `Album`, `DeviceAlbum`, `SyncJob`, `Alarm`, `MediaJob`, `UploadSession`, `EphemeralBlob`), Indizes (inkl. partiellem Unique-Index auf `(DeviceId, TagId)`), `AppDbContext` und Initial-Migration erstellen.
+  3. `Auth0.AspNetCore.Authentication` (OIDC + Cookie), `/account/login`, `/account/logout`, Just-in-Time Provisioning, `IHouseholdContext` (strikte Mandantentrennung) und `/invite/{token}`-Flow implementieren.
+  4. `QuotaService` (`5 GiB` Default-Limit, atomare Prüfung/Reservierung) inkl. xUnit-Tests umsetzen.
+  5. Responsive MudBlazor-Shell (`MainLayout`, Dark-Theme, Desktop-Drawer, Mobile-Bottom-Nav, Geräte-Umschalter, Quota-Balken, PWA `manifest.webmanifest`, `sw.js`, deutscher Blazor-Reconnect-Banner) bauen.
+  6. `Dockerfile`, `docker-compose.yml`, `Caddyfile` und `.env.example` anlegen.
+- **Exit Criteria:** `dotnet build` & `dotnet test` grün; Login über Auth0 funktioniert; neuer User erhält automatisch einen 5-GiB-Haushalt; Einladung eines 2. Elternteils funktioniert; Mandanten-Isolation durch xUnit-Tests nachgewiesen.
 
----
+### Phase C2: Device-Pairing, WSS-Gateway & Direkter Pi-Umbau (Clean Break!) `[PLANNED]`
+- **Aufgaben (Cloud):**
+  1. `PairingService` & Minimal-API-Endpoints `POST /api/device/pairing/init`, `POST /api/device/pairing/poll` (Rate-Limited, 6-stelliger Code, 10 Min. TTL, Einmal-Auslieferung via Data Protection).
+  2. Blazor-Seite `/pair` (unterstützt `?code=...` QR-Deep-Link & manuelle Eingabe, Geräte-Name, Haushalts-Zuordnung).
+  3. `DeviceTokenAuthHandler` (`Authorization: Bearer jb_dev_...`, SHA-256-Hash-Vergleich), `DeviceConnectionManager`, `IDeviceEventBus` und `DeviceWebSocketHandler` (`WSS /ws/device`, JSON-Envelope, Ping/Pong, Close-Code `4001` bei Revoke).
+- **Aufgaben (Raspberry Pi – Clean Break ohne Rückwärtskompatibilität!):**
+  1. **Löschen:** `jonibox/api/`, `jonibox/web/`, `scripts/setup_https.sh`, `scripts/setup_smb.sh`; `fastapi`, `uvicorn`, `python-multipart` aus `requirements.txt` entfernen und durch `websockets`, `segno` ersetzen.
+  2. `jonibox/config_manager.py`: `network`-Section direkt durch `cloud`-Section (`server_url`, `heartbeat_interval_seconds`, `max_download_rate_kbps`, `min_free_disk_mb`) ersetzen.
+  3. `jonibox/cloud/` implementieren: `credentials.py` (`chmod 600`), `pairing_client.py`, `protocol.py`, `cloud_client.py` (WSS + Exponential Backoff Reconnect + Heartbeat + `4001`-Revoke-Handling), `unpair.py`.
+  4. `jonibox/ui/screens/pairing_screen.py` bauen (800×480, großer QR-Code via `segno` + `Pillow`, klarer Code `XXX-XXX`, `↻ Neuen Code`-Touch-Button ≥ 60×60 px, WLAN-Fehlerhinweis) und in `StateMachine` + `UIRenderer` integrieren.
+  5. `jonibox/main.py` direkt auf `CloudClient`/`PairingClient` statt `APIServer` umstellen.
+  6. Veraltete FastAPI/PWA-Tests in `tests/` entfernen und neue Unit-Tests (`tests/test_cloud_pairing.py`, `tests/test_cloud_client.py`) schreiben.
+- **Exit Criteria:** Pi startet ohne API/offene Ports, zeigt QR & Code auf dem Display, koppelt sich über `/pair`, speichert `device_credentials.json`, verbindet sich per WSS und erscheint live als **Online** im Blazor-Header; Entkoppeln aus der WebApp setzt den Pi sofort zurück in den `PairingScreen`.
 
-## 11. VPS-Deployment (Docker Compose)
+### Phase C3: Live-Dashboard, Fernsteuerung, Wecker, Settings & Statistiken `[PLANNED]`
+- **Aufgaben (Pi):**
+  1. `jonibox/cloud/command_handler.py`: Implementiert `SET_VOLUME`, `APPLY_CONFIG`, `APPLY_ALARMS`, `ALARM_TEST`/`SNOOZE`/`DISMISS`, `RESCAN_LIBRARY`, `RESET_ALBUM_PROGRESS`, `RESET_ALBUM_STATS`, `SYSTEM_REBOOT`/`RESTART_PLAYER`/`SHUTDOWN`.
+  2. `StateMachine`-Event-Hooks an `CloudClient`: sendet `DEVICE_HELLO` (inkl. `alarm_sounds` & SD-Speicher), `STATUS_SNAPSHOT` (bei Zustandsänderungen), `HEARTBEAT`, `UNKNOWN_TAG_SCANNED`, `PROGRESS_UPDATED`, `STATISTICS_DELTA`.
+  3. `jonibox/cloud/sync_manager.py` (Teil 1): Verarbeitet `SyncConfig`, `SyncAlarms`, `ResetProgress`, `ResetStats` aus `GET /api/device/sync/jobs`.
+- **Aufgaben (Cloud & Blazor UI):**
+  1. `DeviceCommandService`, `AlarmService`, `SyncQueueService` (Basis) mit Offline-Queueing für Config & Wecker.
+  2. `Dashboard.razor`: Live-Player-Karte (Track/Kapitel, Play-Status, Radio-ICY), Lautstärke-Slider, nächster Wecker, WiFi/SD-Speicher-Karten, Online/Offline-Banner, Hörstatistiken-Charts (aus `DeviceAlbum.StatsJson`, auch offline sichtbar).
+  3. `Alarms.razor`: Wecker CRUD, Wochentage, Klingelton-Auswahl (aus `Device.AlarmSoundsJson`), Test/Snooze/Dismiss.
+  4. `Settings.razor`: Alle `config.json`-Einstellungen (Volume Cap, Schlafenszeit, Display/Ambient UI, Webradio, Piper TTS, ReplayGain), Geräte-Verwaltung (Umbenennen, Neustart, Herunterfahren, Entkoppeln), Haushalts-Mitglieder & Einladungslinks.
+- **Exit Criteria:** Live-Status, Lautstärke, Wecker, Einstellungen und Statistiken laufen Ende-zu-Ende über Blazor Server ↔ WSS ↔ Pi; offline geänderte Wecker/Settings syncen sich automatisch beim Reconnect.
 
-```yaml
-# Zielbild: cloud/docker-compose.yml
-services:
-  postgres:
-    image: postgres:16-alpine
-    restart: unless-stopped
-    volumes:
-      - pg_data:/var/lib/postgresql/data
+### Phase C4: Eltern-Durchsagen (TTS & Sprachaufnahme) `[PLANNED]`
+- **Aufgaben (Cloud & JS-Interop):**
+  1. `AnnouncementService`: Curated German Presets, Freitext-TTS (`COMMAND: ANNOUNCE_TTS`), Dismiss (`COMMAND: ANNOUNCE_DISMISS`).
+  2. Minimal API `POST /api/devices/{deviceId}/announce/audio` (Cookie-Auth + Haushalts-Check, speichert `EphemeralBlob` mit TTL 5 Min., sendet `COMMAND: ANNOUNCE_AUDIO`), `GET /api/device/ephemeral/{blobId}` (Device-Auth) sowie `StorageCleanupWorker` (bereinigt abgelaufene Blobs/Upload-Sessions/Pairing-Sessions).
+  3. `wwwroot/js/voiceRecorder.js` (`MediaRecorder` → `fetch()` Upload) + `Announce.razor` (Presets, Freitext, Sprachaufnahme mit Aufnahme-Timer, Live-Statusanzeige).
+- **Aufgaben (Pi):**
+  1. `command_handler.py`: `ANNOUNCE_TTS` (lokales Piper TTS), `ANNOUNCE_AUDIO` (Download via `httpx` nach `/tmp/jonibox_announce/`, Übergabe an `AnnouncementManager`, Cleanup), `ANNOUNCE_DISMISS`.
+- **Exit Criteria:** Presets, Freitext-TTS und Smartphone-Sprachaufnahmen spielen zuverlässig auf der JoniBox (inkl. Unterbrechen & Auto-Resume der Wiedergabe) und Temp-Blobs werden automatisch bereinigt.
 
-  pot-provider: # Optionaler Sidecar für YouTube PO-Tokens auf VPS-IPs
-    image: brainicism/bgutil-ytdlp-pot-provider:latest
-    restart: unless-stopped
+### Phase C5: Cloud-Mediathek, Resumable Album-Sync, Editor & Android Web NFC `[PLANNED]`
+- **Aufgaben (Cloud):**
+  1. `LibraryService` & `SyncQueueService` (vollständig): N:M Zuweisung (`DeviceAlbums`), Manifest-Erstellung (SHA-256 pro Datei), `GET /api/device/sync/jobs/{jobId}/manifest`, `GET /api/device/files/{albumId}/{fileName}` (`EnableRangeProcessing = true`), `GET /api/media/covers/{albumId}` (`ETag` + Cookie-Auth).
+  2. Delta-Endpunkte/Services: Metadaten-Update (`UpdateMeta`), Cover-Upload (`SkiaSharp` 600×600 → `UpdateCover`), NFC-Tag-Zuweisung (mit Duplikat-Schutz pro Box + `ForceReassign`), Entfernen von Box (`DeleteAlbum`) vs. endgültiges Löschen aus Cloud (Quota-Freigabe).
+- **Aufgaben (Pi):**
+  1. `jonibox/library_scanner.py`: Versteckte `.`-Ordner (`.staging`) sicher ignorieren; `album_id` aus `album.json` parsen & per `album_id` lookupbar machen.
+  2. `jonibox/cloud/sync_manager.py` (vollständig): Resumable Einzeldatei-Download (`Range: bytes=...` in `.staging/<album_id>/`), `SHA-256`-Prüfung + Retry, SD-Speicher-Check, atomarer Move, `UpdateMeta`, `UpdateCover`, `DeleteAlbum`, gedrosselte `SYNC_PROGRESS`-Events & `SYNC_JOB_RESULT`.
+  3. Python-Unit-Tests (`tests/test_cloud_sync.py`) für Resume nach Abbruch, SHA-256-Fehler, Disk-Full, atomares Update & Delete.
+- **Aufgaben (Blazor UI & JS-Interop):**
+  1. `wwwroot/js/webNfc.js` (**Android Web NFC `NDEFReader`**).
+  2. `Library.razor` + `AlbumEditorDialog.razor` + `TrackListEditor.razor` + `NfcTagDialog.razor`: 5-GiB-Quota-Balken, Sortierung nach Größe, Filter (`Alle`, `Auf dieser Box`, `Ohne Kachel`, `Alben`, `Hörbücher`, `Radio`), Live-Sync-%-Balken, Box-Zuweisungen, Web NFC + Echtzeit-**`⚡ Zuletzt gescannte Kachel übernehmen`**.
+- **Exit Criteria:** Alben synchronisieren verlustfrei inkl. Range-Resume nach WLAN-Abbruch; Metadaten/Cover/NFC-Tags aktualisieren sich in < 1 s ohne Audio-Re-Download; Multi-Box-Zuweisung und 5-GiB-Quota funktionieren exakt.
 
-  web:
-    build: .
-    restart: unless-stopped
-    depends_on: [postgres]
-    environment:
-      - ConnectionStrings__Default=Host=postgres;Database=jonibox;Username=...;Password=...
-      - Auth0__Domain=...
-      - Auth0__ClientId=...
-      - Auth0__ClientSecret=...
-      - Storage__RootPath=/data/storage
-      - Storage__DefaultQuotaBytes=5368709120
-      - Media__PotProviderUrl=http://pot-provider:4416
-    volumes:
-      - storage_data:/data/storage
-      - dp_keys:/data/dpkeys
+### Phase C6: Server-seitige Media-Discovery & Background Worker (Entdecken-Tab) `[PLANNED]`
+- **Aufgaben (Cloud `Media/` & `Workers/`):**
+  1. `IMediaProvider` + alle 6 Online-Provider in C# (orientiert an den Referenzdateien in `desktop/src/main/services/media/`):
+     - `YouTubeMusicProvider` (`YouTubeMusicAPI` + `YtDlpRunner` mit VPS-PO-Token/Cookie/Proxy-Option)
+     - `ArdAudiothekProvider` (GraphQL + kuratierte Kinder-Kategorien + direkter HTTP-MP3-Download)
+     - `PodcastProvider` (iTunes Search + `XDocument` RSS/Atom)
+     - `LibriVoxProvider` (deutsche gemeinfreie Hörbücher)
+     - `UniversalLinkProvider` (`yt-dlp` + automatischer `ffprobe`/`ffmpeg`-Kapitel-Split + RSS-URLs)
+     - `RadioBrowserProvider` (kuratierte deutsche Kinder-Presets + `radio-browser.info` + Stream-Tester)
+  2. `MediaPackagerService` (`SkiaSharp` 600×600 Cover + Fallback-Generator) & `ReplayGainService` (`ffmpeg` `ebur128` `-18.0 LUFS` + `TagLibSharp` Tags) + SHA-256-Manifest + exakte Quota-Verbuchung.
+  3. `MediaJobWorker` (`Channel<Guid>` + `BackgroundService`, Abbruch via `CancellationToken`, Live-Fortschritt über `IDeviceEventBus`).
+- **Aufgaben (Blazor UI):**
+  1. `Discover.razor` (2-stufiges responsives Layout: Such-/Karten-Raster → Album-Detail mit Track-Auswahl, Hörbuch-Toggle, Ziel-Box-Auswahl & NFC-Tag) + `RadioBuilder.razor` + Live-Job-Drawer.
+- **Exit Criteria:** Suche, Download, ReplayGain-Normalisierung, Speicherung im 5-GiB-Quota und automatischer Pi-Sync funktionieren Ende-zu-Ende für alle Quellen (YTMusic, ARD, Podcasts, LibriVox, Link, Webradio).
 
-  caddy: # Automatisches Let's Encrypt HTTPS + WebSocket-Forwarding
-    image: caddy:2-alpine
-    restart: unless-stopped
-    ports: ["80:80", "443:443"]
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-```
+### Phase C7: Chunked Browser-Upload für lokale MP3 / M4B Alben `[PLANNED]`
+- **Aufgaben (Cloud):**
+  1. Minimal-API-Endpoints `/api/uploads/init` (Quota-Vorabprüfung + Reservierung), `/api/uploads/{sessionId}/files/{fileIndex}/chunks/{chunkIndex}` (5-MB-Chunks), `/api/uploads/{sessionId}/complete`, `DELETE /api/uploads/{sessionId}` (Abbruch).
+  2. Serverseitige Analyse via `TagLibSharp` (ID3/MP4-Tags, Dauern, eingebettetes Cover), `album.json`-Erkennung, `.m4b`-Kapitelerkennung (`ffprobe`) + optionaler `ffmpeg`-Kapitel-Split, Online-Cover-Lookup (iTunes / MusicBrainz).
+- **Aufgaben (Blazor UI & JS-Interop):**
+  1. `wwwroot/js/chunkedUploader.js` (Drag-&-Drop ganzer Ordner + Dateiauswahl, 5-MB-Chunks, Retry, Fortschritts-Callback).
+  2. Integration als Upload-Tab in `Discover.razor` mit nahtlosem Übergang in Stage 2 (Album-Detail-Vorschau → Finalisierung via `MediaPackagerService` → Auto-Sync auf gewählte Box(en)).
+- **Exit Criteria:** Ein lokales 400-MB-MP3- oder `.m4b`-Hörbuch lässt sich im Browser zuverlässig (auch hinter Proxy-Größenlimits) hochladen, prüfen, normalisieren, im 5-GiB-Quota verbuchen und auf die JoniBox synchronisieren.
 
-**Wichtige ASP.NET Core VPS-Einstellungen (`Program.cs`):**
-- `UseForwardedHeaders()` (`X-Forwarded-For`, `X-Forwarded-Proto`) für korrekte HTTPS-Redirect-URIs gegenüber Auth0 hinter Caddy/Nginx.
-- `PersistKeysToFileSystem("/data/dpkeys")` für dauerhafte Login-Cookies über Deployments hinweg.
-- `EnableRangeProcessing = true` auf dem Device-File-Download-Endpoint.
-- `Kestrel.Limits.MaxRequestBodySize` passend für 5-MB-Chunks (z. B. 16 MB).
-
----
-
-## 12. Umsetzungsplan (Clean-Break Milestones C1 – C8)
-
-Da keine Rückwärtskompatibilität benötigt wird, gehen wir direkt, gradlinig und ohne Dual-Mode-Ballast vor:
-
-### Phase C1: .NET 9 Cloud-Fundament, Auth0, EF Core & MudBlazor-Shell
-- Solution `cloud/JoniBox.Cloud.sln` + Projekt `JoniBox.Cloud.Web` (`.NET 9`, Blazor InteractiveServer, `MudBlazor`, `Auth0.AspNetCore.Authentication`, `Npgsql.EntityFrameworkCore.PostgreSQL`).
-- Komplettes EF-Core-Datenmodell + Initial-Migration (inkl. `Household`, `StorageQuotaBytes = 5 GiB`, `Device`, `Album`, `DeviceAlbum`, `SyncJob`, `Alarm`, `MediaJob`, `UploadSession`, `EphemeralBlob`).
-- Auth0 OIDC Login/Logout, Just-in-Time User-/Haushalts-Provisioning, Haushalts-Einladungslink, strikter Tenant-Guard (`IHouseholdContext`).
-- Responsive `MudLayout`-Shell (Desktop-Drawer + Mobile-Bottom-Nav, Dark Theme, Geräte-Umschalter im Header, Quota-Anzeige, PWA-Manifest + `sw.js` + deutscher Reconnect-Overlay).
-- `Dockerfile` (inkl. `ffmpeg`, `yt-dlp`, `deno`) + `docker-compose.yml` + `Caddyfile`.
-- **Exit Criteria:** Auth0-Login funktioniert lokal & per Docker, Mandantentrennung & Einladung funktionieren, App ist als PWA installierbar.
-
-### Phase C2: Device-Pairing, WSS-Gateway & Direkter Pi-Umbau (Clean Break!)
-- **Cloud:** Pairing-Endpoints (`/api/device/pairing/init`, `/poll`), Blazor-Seite `/pair` (QR-Deep-Link `?code=...` & manuelle Eingabe), Device-Token-Auth (`Authorization: Bearer jb_dev_...`), Device-Revoke, Raw-WebSocket-Gateway (`/ws/device`) + `IDeviceEventBus` + Presence-Tracking.
-- **Raspberry Pi (Direkter Umbau ohne Kompatibilität):**
-  - **Entfernen:** `jonibox/api/`, `jonibox/web/`, `scripts/setup_https.sh`, `scripts/setup_smb.sh`, `fastapi`/`uvicorn`/`python-multipart` aus `requirements.txt`.
-  - **Neu:** `jonibox/cloud/` (`credentials.py`, `pairing_client.py`, `protocol.py`, `cloud_client.py`, `command_handler.py`, `unpair.py`), `jonibox/ui/screens/pairing_screen.py` (QR via `segno` + großer 6-stelliger Code auf 800×480), `config_manager.py` direkt auf `cloud`-Section umstellen, `main.py` auf `CloudAgent` umstellen.
-- **Exit Criteria:** Pi startet ohne eigene API, zeigt Code + QR auf dem Display, koppelt sich über `/pair`, verbindet sich per WSS und erscheint in Echtzeit als **Online** in der Blazor-App; Entkoppeln setzt den Pi sofort auf den Pairing-Screen zurück.
-
-### Phase C3: Live-Dashboard, Fernsteuerung, Wecker, Settings & Statistiken
-- **Pi (`command_handler.py` & `sync_manager.py` Basis):**
-  - `DEVICE_HELLO` (inkl. `Alarms/*.mp3`-Liste & SD-Speicher), `STATUS_SNAPSHOT`, `HEARTBEAT`, `UNKNOWN_TAG_SCANNED`, `PROGRESS_UPDATED`, `STATISTICS_DELTA`.
-  - Commands: `SET_VOLUME`, `APPLY_CONFIG`, `APPLY_ALARMS`, `ALARM_*`, `SYSTEM_*`, `RESCAN_LIBRARY`, `RESET_ALBUM_PROGRESS`, `RESET_ALBUM_STATS`.
-- **Blazor UI:**
-  - `DashboardPage`: Live-Wiedergabe, Lautstärke-Slider, Radio-ICY, WiFi/SD-Speicher, nächster Wecker, Online/Offline-Banner, Hörstatistiken-Charts.
-  - `AlarmsPage`: Wecker CRUD, Test, Snooze, Dismiss (Offline-Änderungen landen automatisch in `SyncJobs`).
-  - `SettingsPage`: Alle `config.json`-Einstellungen, Geräte-Verwaltung (Umbenennen, Neustart, Entkoppeln), Haushalts-Mitglieder & Einladungen.
-- **Exit Criteria:** Komplette Live-Steuerung, Wecker, Einstellungen und Statistiken laufen nahtlos über den Blazor-Server-Circuit & Pi-WSS; offline geänderte Wecker/Settings synchronisieren automatisch beim nächsten Reconnect.
-
-### Phase C4: Eltern-Durchsagen (TTS & Sprachaufnahme via JS-Interop)
-- **Cloud:** `AnnouncementService` (Presets + Freitext-TTS via `ANNOUNCE_TTS`), `POST /api/devices/{id}/announce/audio` (Cookie-geschützt, speichert Temp-Blob in `EphemeralBlob` mit TTL 5 Min.), `GET /api/device/ephemeral/{blobId}` (Device-Token-geschützt), `CleanupWorker`.
-- **Browser JS-Interop:** `wwwroot/js/voiceRecorder.js` (`MediaRecorder` → `fetch()` Upload).
-- **Pi:** `ANNOUNCE_TTS`, `ANNOUNCE_AUDIO` (Download + Abspielen + Temp-Cleanup), `ANNOUNCE_DISMISS` (inkl. Vorbereitung für Quick-Reply-Event).
-- **Blazor UI:** `AnnouncePage` mit Quick-Buttons, Freitext-TTS, Sprachaufnahme-Button & Live-Status.
-- **Exit Criteria:** Presets, Freitext-TTS und aufgenommene Sprachnachrichten funktionieren von unterwegs (Smartphone) direkt auf der JoniBox.
-
-### Phase C5: Persistente Cloud-Mediathek, Sync-Pipeline, Bibliotheks-Editor & Android Web NFC
-- **Cloud:**
-  - `SyncQueueService`, Manifest-Generator (SHA-256), `GET /api/device/files/{albumId}/{fileName}` (`EnableRangeProcessing = true`), `GET /api/media/covers/{albumId}` (`ETag` + Cookie-Auth).
-  - `QuotaService` (strikte 5-GB-Prüfung, Berechnung & Freigabe).
-  - Volle N:M Zuweisung (`DeviceAlbums`): Album einer/mehreren Boxen zuweisen, von Box entfernen oder endgültig aus Cloud löschen; Delta-Updates (`UPDATE_META`, `UPDATE_COVER`, `DELETE_ALBUM`).
-- **Pi (`sync_manager.py` vollständig):**
-  - Resumable Einzeldatei-Download in `music/.staging/<album_id>/`, SHA-256-Verifizierung, SD-Speicher-Check, atomarer Move, `SYNC_PROGRESS` & `SYNC_JOB_RESULT`, Delta-Handler (`UPDATE_META`, `UPDATE_COVER`, `DELETE_ALBUM`).
-- **Blazor UI + JS-Interop:**
-  - `LibraryPage` mit 5-GB-Quota-Anzeige, Filtern (`Alle`, `Auf dieser Box`, `Ohne Kachel`, `Alben`, `Hörbücher`, `Radio`), Live-Sync-%-Balken, vollem Editor-Dialog (Metadaten, Trackliste, Cover-Upload mit `SkiaSharp`, Multi-Sender-Radio, Box-Zuweisungen, Fortschritt/Stats-Reset).
-  - `wwwroot/js/webNfc.js` (**Android Web NFC `NDEFReader`**) + Echtzeit-**`⚡ Zuletzt gescannte Kachel übernehmen`** (via `UNKNOWN_TAG_SCANNED`-Push).
-- **Exit Criteria:** Alben synchronisieren robust inkl. Resume nach WLAN-Abbruch; Metadaten-/Cover-/NFC-Tag-Updates landen in < 1 s auf dem Pi; Multi-Box-Zuweisung und 5-GB-Quota-Rechnung funktionieren fehlerfrei.
-
-### Phase C6: Server-seitige Media-Discovery & Background Worker (Entdecken-Tab)
-- **Cloud (`Media/` + `MediaJobWorker`):**
-  - Implementierung aller Provider in C#: `YouTubeMusicProvider` (`YouTubeMusicAPI` + `yt-dlp`), `ArdAudiothekProvider`, `PodcastProvider`, `LibriVoxProvider`, `UniversalLinkProvider` (inkl. Kapitel-Split), `RadioBrowserProvider` (inkl. Stream-Test).
-  - `MediaPackagerService`: `SkiaSharp` (`600×600` Cover), `ffmpeg` + `TagLibSharp` (ReplayGain 2.0 `-18.0 LUFS`), Quota-Reservierung & -Abrechnung, Abbruch-Support (`CancellationToken`).
-  - VPS-Konfiguration für `yt-dlp` (PO-Token-Sidecar, optional Cookies/Proxy, konfigurierbare Bitrate).
-- **Blazor UI:** 2-stufige responsive `DiscoverPage` (Karten-Raster → Album-Detail mit Track-Auswahl, Hörbuch-Toggle, Ziel-Box-Auswahl & NFC-Tag) + `RadioBuilderPanel` + Live-Job-Fortschritts-Drawer.
-- **Exit Criteria:** Alben/Hörspiele/Podcasts/Webradio lassen sich vom Smartphone & Desktop suchen, serverseitig mit ReplayGain 2.0 aufbereiten, im 5-GB-Speicher ablegen und automatisch auf die JoniBox synchronisieren.
-
-### Phase C7: Chunked Browser-Upload für lokale MP3 / M4B Alben
-- **Cloud:** Minimal-API-Endpoints `/api/uploads/init`, `/api/uploads/{id}/chunk` (5-MB-Blöcke), `/api/uploads/{id}/complete` mit Quota-Vorabprüfung, `TagLibSharp`-Tag-/Cover-Analyse, `ffprobe`-`.m4b`-Kapitelerkennung + `ffmpeg`-Kapitel-Split, Online-Cover-Lookup.
-- **Browser JS-Interop:** `wwwroot/js/chunkedUploader.js` (Ordner-Drag-&-Drop, paralleler Chunk-Upload mit Retry & Live-%-Callback).
-- **Blazor UI:** Upload-Tab in `DiscoverPage` mit Übergang in die identische Stage-2-Album-Detail-Ansicht.
-- **Exit Criteria:** Große lokale MP3-/M4B-Hörbücher (z. B. 400 MB) lassen sich zuverlässig über den Browser auf den VPS hochladen, prüfen, normalisieren, im 5-GB-Quota verbuchen und auf die JoniBox synchronisieren.
-
-### Phase C8: Legacy-Aufräumen, Tests, Backup & Produktions-Go-Live
-- **Aufräumen:** `desktop/` und `pwa/` komplett aus dem Repository entfernen; `deploy.ps1` auf schlanken Pi-Sync bereinigen; `INSTALL.md` (VPS Docker + schlankes Pi-Setup) und `PROJECT.md` aktualisieren.
-- **Export/Backup:** Metadaten-/Config-/Wecker-Export als ZIP für volle Datenhoheit.
-- **Automatisierte Tests:**
-  - `cloud/tests/JoniBox.Cloud.Tests/` (xUnit): Mandanten-Isolation, 5-GB-Quota-Grenzen & Reservierungen, Pairing & Revoke, Sync-Queue & Manifest, Media-Provider & Packager.
-  - `tests/` (Python unittest): Pairing, WSS-Reconnect, Range-Resume-Download, SHA-256-Mismatch, Disk-Full, Command-Dispatch (alte FastAPI/PWA-Tests ersetzt).
-- **Produktions-Abnahme auf VPS:** End-to-End-Test über echte HTTPS-Domain (Auth0 Login, Pi-Pairing, Media-Download, MP3-Upload, Android Web NFC, Voice-Durchsage aus Mobilfunknetz, Offline-Wiedergabetest ohne WLAN).
+### Phase C8: Legacy-Entfernung, Backup/Export, Tests & VPS-Go-Live `[PLANNED]`
+- **Aufgaben:**
+  1. **Legacy komplett entfernen:** `desktop/` und `pwa/` löschen; `deploy.ps1` auf reinen Pi-Python- + `Alarms/`-Sync vereinfachen.
+  2. **Cloud-Backup:** `BackupService` (Export/Import eines kompakten Metadaten-/Config-/Wecker-/Cover-/Statistik-ZIPs pro Haushalt/Box für volle Datenhoheit).
+  3. **Test-Härtung:** Vollständige xUnit-Suite (`cloud/tests/JoniBox.Cloud.Tests`) und Python-Suite (`tests/`) ausführen und sicherstellen, dass keine Alt-Referenzen auf `jonibox/api`, `desktop/`, `pwa/` oder `fastapi` verbleiben.
+  4. **Dokumentation:** `INSTALL.md` (VPS Docker-Deployment inkl. Auth0-Setup & `bgutil-pot-provider` + neues, stark vereinfachtes Raspberry-Pi-Setup ohne Caddy/CA/Samba) und `PROJECT.md` auf den neuen Zielzustand aktualisieren.
+- **Exit Criteria:** Alle .NET- und Python-Tests sind grün; VPS-Docker-Stack startet sauber über HTTPS; End-to-End-Abnahme (Auth0 Login, Pi-Pairing, Discovery, MP3-Upload, Android Web NFC, Voice-Durchsage mobil, Offline-Wiedergabe ohne WLAN) erfolgreich abgeschlossen.
