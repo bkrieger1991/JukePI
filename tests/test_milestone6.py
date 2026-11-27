@@ -293,9 +293,10 @@ class TestDeployScriptIntegration(unittest.TestCase):
         self.assertIn('[Alias("RunInstall")]', content)
         self.assertIn("[switch]$Provision", content)
         self.assertIn("[switch]$KioskOnly", content)
-        self.assertIn("[switch]$FixSmb", content)
+        self.assertIn("[string]$TargetHost", content)
+        self.assertIn("[string]$CloudServerUrl", content)
+        self.assertIn("[switch]$Unpair", content)
         self.assertIn("jonibox-install.sh", content)
-        self.assertIn("setup_smb.sh", content)
         self.assertIn("--kiosk-only", content)
         self.assertIn("--no-restart", content)
 

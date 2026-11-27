@@ -6,28 +6,60 @@
     Compiles local Python modules as a pre-flight check, packages runtime code
     and assets into a tar.gz archive (excluding caches, tests, and local album
     folders), uploads via scp, extracts atomically on the Raspberry Pi while
-    preserving existing albums and config.json, and restarts the JoniBox service
-    or standalone process.
+    preserving existing albums, config.json, and device_credentials.json,
+    optionally sets cloud.server_url / unpairs the device, ensures required
+    Python cloud dependencies (websockets, segno, httpx) are installed, and
+    restarts the JoniBox service or standalone process.
+
+.EXAMPLE
+    .\deploy.ps1 -TargetHost 192.168.178.50
+    .\deploy.ps1 192.168.178.50 -CloudServerUrl http://192.168.178.20:5000 -Unpair
+    .\deploy.ps1 -TargetHost jonibox.local -CloudHost https://jonibox.example.com
 #>
 [CmdletBinding()]
 param(
+    [Parameter(Position = 0)]
+    [Alias("PiHost", "SshHost")]
     [string]$TargetHost = $(if ($env:JONIBOX_SSH_HOST) { $env:JONIBOX_SSH_HOST } else { "jonibox" }),
     [string]$User = $(if ($env:JONIBOX_SSH_USER) { $env:JONIBOX_SSH_USER } else { "jonibox" }),
     [int]$Port = 22,
     [string]$RemoteDir = "/home/jonibox",
     [string]$ServiceName = "jonibox.service",
+    [Alias("CloudHost", "ServerUrl")]
+    [string]$CloudServerUrl = $(if ($env:JONIBOX_CLOUD_URL) { $env:JONIBOX_CLOUD_URL } else { "" }),
     [switch]$OverwriteConfig,
+    [switch]$Unpair,
+    [switch]$SkipDeps,
     [switch]$SkipRestart,
-    [switch]$SkipWebBuild,
     [Alias("RunInstall")]
     [switch]$Provision,
-    [switch]$KioskOnly,
-    [switch]$FixSmb
+    [switch]$KioskOnly
 )
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = $PSScriptRoot
 $SshTarget = "${User}@${TargetHost}"
+
+function Normalize-CloudServerUrl {
+    param([string]$Value)
+    if ([string]::IsNullOrWhiteSpace($Value)) {
+        return ""
+    }
+    $trimmed = $Value.Trim().TrimEnd("/")
+    if ($trimmed.Contains("'") -or $trimmed.Contains('"') -or ($trimmed -match '\s')) {
+        throw "CloudServerUrl '$Value' contains invalid characters."
+    }
+    if ($trimmed -notmatch '^https?://') {
+        if ($trimmed -match '^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)') {
+            $trimmed = "http://$trimmed"
+        } else {
+            $trimmed = "https://$trimmed"
+        }
+    }
+    return $trimmed
+}
+
+$NormalizedCloudUrl = Normalize-CloudServerUrl -Value $CloudServerUrl
 
 function Assert-ToolAvailable {
     param([Parameter(Mandatory = $true)][string]$Name)
@@ -55,27 +87,7 @@ $tarExe = Assert-ToolAvailable -Name "tar.exe"
 $scpExe = Assert-ToolAvailable -Name "scp.exe"
 $sshExe = Assert-ToolAvailable -Name "ssh.exe"
 
-$pwaDir = Join-Path $RepoRoot "pwa"
-if ((-not $SkipWebBuild) -and (Test-Path (Join-Path $pwaDir "package.json"))) {
-    Write-Host "==> Step 1/5: Building React PWA WebApp into jonibox/web/..." -ForegroundColor Cyan
-    $npmExe = Assert-ToolAvailable -Name "npm"
-    Push-Location $pwaDir
-    try {
-        if (-not (Test-Path (Join-Path $pwaDir "node_modules"))) {
-            Invoke-CheckedCommand -Executable $npmExe -Arguments @("install") `
-                -FailureMessage "PWA npm install failed"
-        }
-        Invoke-CheckedCommand -Executable $npmExe -Arguments @("run", "build") `
-            -FailureMessage "PWA React/Vite build failed"
-    }
-    finally {
-        Pop-Location
-    }
-} else {
-    Write-Host "==> Step 1/5: Skipping PWA WebApp build." -ForegroundColor Yellow
-}
-
-Write-Host "==> Step 2/5: Running local syntax pre-flight check..." -ForegroundColor Cyan
+Write-Host "==> Step 1/4: Running local Python syntax pre-flight check..." -ForegroundColor Cyan
 Push-Location $RepoRoot
 try {
     Invoke-CheckedCommand -Executable $pythonExe -Arguments @("-m", "compileall", "-q", "jonibox") `
@@ -89,9 +101,9 @@ $archivePath = Join-Path ([System.IO.Path]::GetTempPath()) ("jonibox_deploy_{0}.
 $configLocalPath = Join-Path $RepoRoot "config.json"
 
 try {
-    Write-Host "==> Step 3/5: Packaging runtime files into $archivePath..." -ForegroundColor Cyan
+    Write-Host "==> Step 2/4: Packaging runtime files into $archivePath..." -ForegroundColor Cyan
     $includeItems = New-Object System.Collections.Generic.List[string]
-    foreach ($candidate in @("jonibox", "assets", "Alarms", "scripts", "INSTALL.md", "jonibox-install.sh", "music/idle_mascot_day.jpg", "music/idle_mascot_evening.jpg", "music/bedtime_mascot.jpg")) {
+    foreach ($candidate in @("jonibox", "assets", "Alarms", "scripts", "requirements.txt", "INSTALL.md", "jonibox-install.sh", "music/idle_mascot_day.jpg", "music/idle_mascot_evening.jpg", "music/bedtime_mascot.jpg")) {
         $fullCandidate = Join-Path $RepoRoot $candidate
         if (Test-Path $fullCandidate) {
             $includeItems.Add($candidate)
@@ -119,7 +131,7 @@ try {
         Pop-Location
     }
 
-    Write-Host "==> Step 4/5: Uploading package to ${SshTarget}:${Port}..." -ForegroundColor Cyan
+    Write-Host "==> Step 3/4: Uploading package to ${SshTarget}:${Port}..." -ForegroundColor Cyan
     $remoteArchive = "/tmp/jonibox_deploy.tar.gz"
     $remoteConfig = "/tmp/jonibox_deploy_config.json"
 
@@ -139,12 +151,13 @@ try {
         ) -FailureMessage "Failed to upload config.json via scp"
     }
 
-    Write-Host "==> Step 5/5: Installing files on Raspberry Pi and updating runtime..." -ForegroundColor Cyan
+    Write-Host "==> Step 4/4: Installing files on Raspberry Pi and updating runtime..." -ForegroundColor Cyan
     $overwriteFlag = if ($OverwriteConfig) { "1" } else { "0" }
     $skipRestartFlag = if ($SkipRestart) { "1" } else { "0" }
     $provisionFlag = if ($Provision) { "1" } else { "0" }
     $kioskOnlyFlag = if ($KioskOnly) { "1" } else { "0" }
-    $fixSmbFlag = if ($FixSmb) { "1" } else { "0" }
+    $unpairFlag = if ($Unpair) { "1" } else { "0" }
+    $skipDepsFlag = if ($SkipDeps) { "1" } else { "0" }
 
     $remoteScript = @'
 set -euo pipefail
@@ -154,7 +167,9 @@ OVERWRITE_CFG="$3"
 SKIP_RESTART="$4"
 PROVISION="$5"
 KIOSK_ONLY="$6"
-FIX_SMB="$7"
+CLOUD_URL="$7"
+UNPAIR="$8"
+SKIP_DEPS="$9"
 ARCHIVE="/tmp/jonibox_deploy.tar.gz"
 TMP_CFG="/tmp/jonibox_deploy_config.json"
 
@@ -168,9 +183,7 @@ rm -rf "$REMOTE_DIR/jonibox"
 tar -xzf "$ARCHIVE" -C "$REMOTE_DIR"
 chmod +x "$REMOTE_DIR/jonibox/main.py"
 chmod +x "$REMOTE_DIR/jonibox-install.sh" 2>/dev/null || true
-chmod +x "$REMOTE_DIR/scripts/setup_https.sh" 2>/dev/null || true
 chmod +x "$REMOTE_DIR/scripts/setup_piper.sh" 2>/dev/null || true
-chmod +x "$REMOTE_DIR/scripts/setup_smb.sh" 2>/dev/null || true
 
 if [ -f "$TMP_CFG" ]; then
   if [ "$OVERWRITE_CFG" = "1" ] || [ ! -f "$REMOTE_DIR/config.json" ]; then
@@ -178,6 +191,42 @@ if [ -f "$TMP_CFG" ]; then
     echo "[Pi] Installed config.json into $REMOTE_DIR/config.json"
   else
     echo "[Pi] Preserved existing $REMOTE_DIR/config.json (use -OverwriteConfig to replace)"
+  fi
+fi
+
+if [ -n "$CLOUD_URL" ] && [ -f "$REMOTE_DIR/config.json" ]; then
+  python3 - "$REMOTE_DIR/config.json" "$CLOUD_URL" <<'PY'
+import json, sys
+cfg_path, cloud_url = sys.argv[1], sys.argv[2]
+with open(cfg_path, "r", encoding="utf-8") as f:
+    data = json.load(f)
+data.pop("network", None)
+cloud = data.get("cloud")
+if not isinstance(cloud, dict):
+    cloud = {}
+cloud["server_url"] = cloud_url
+data["cloud"] = cloud
+with open(cfg_path, "w", encoding="utf-8") as f:
+    json.dump(data, f, indent=2, ensure_ascii=False)
+    f.write("\n")
+PY
+  echo "[Pi] Updated cloud.server_url in $REMOTE_DIR/config.json -> $CLOUD_URL"
+fi
+
+if [ "$UNPAIR" = "1" ]; then
+  if [ -f "$REMOTE_DIR/device_credentials.json" ]; then
+    rm -f "$REMOTE_DIR/device_credentials.json"
+    echo "[Pi] Removed $REMOTE_DIR/device_credentials.json (-Unpair)."
+  else
+    echo "[Pi] No existing device_credentials.json to remove (-Unpair)."
+  fi
+fi
+
+if [ "$SKIP_DEPS" != "1" ]; then
+  if ! python3 -c "import websockets, segno, httpx" >/dev/null 2>&1; then
+    echo "[Pi] Installing missing Python cloud dependencies (websockets, segno, httpx)..."
+    python3 -m pip install --user --break-system-packages -r "$REMOTE_DIR/requirements.txt" \
+      || python3 -m pip install --user -r "$REMOTE_DIR/requirements.txt"
   fi
 fi
 
@@ -192,11 +241,6 @@ if [ "$PROVISION" = "1" ]; then
   fi
   sudo JONIBOX_USER="$(id -un)" JONIBOX_DIR="$REMOTE_DIR" bash "$REMOTE_DIR/jonibox-install.sh" ${INSTALL_ARGS[@]+"${INSTALL_ARGS[@]}"}
   exit 0
-fi
-
-if [ "$FIX_SMB" = "1" ]; then
-  echo "[Pi] Repairing Samba [Musik] share configuration and Windows SMB credentials..."
-  sudo JONIBOX_USER="$(id -un)" JONIBOX_DIR="$REMOTE_DIR" bash "$REMOTE_DIR/scripts/setup_smb.sh"
 fi
 
 if [ "$SKIP_RESTART" = "1" ]; then
@@ -234,7 +278,7 @@ fi
 
     $lfScript = $remoteScript -replace "`r`n", "`n"
     $encodedScript = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($lfScript))
-    $remoteCmd = "printf '%s' '$encodedScript' | base64 -d | bash -s -- '$RemoteDir' '$ServiceName' '$overwriteFlag' '$skipRestartFlag' '$provisionFlag' '$kioskOnlyFlag' '$fixSmbFlag'"
+    $remoteCmd = "printf '%s' '$encodedScript' | base64 -d | bash -s -- '$RemoteDir' '$ServiceName' '$overwriteFlag' '$skipRestartFlag' '$provisionFlag' '$kioskOnlyFlag' '$NormalizedCloudUrl' '$unpairFlag' '$skipDepsFlag'"
 
     Invoke-CheckedCommand -Executable $sshExe -Arguments @(
         "-p", "$Port",
