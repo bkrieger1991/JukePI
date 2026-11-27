@@ -1,0 +1,231 @@
+@page "/settings"
+@attribute [Authorize]
+@implements IDisposable
+@using Microsoft.EntityFrameworkCore
+@inject AppDbContext Db
+@inject IHouseholdContext HouseholdContext
+@inject IHouseholdInviteService InviteService
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+<PageTitle>Einstellungen – JoniBox Cloud</PageTitle>
+
+<MudText Typo="Typo.h4" Style="font-weight: 700;" Class="mb-4">Einstellungen</MudText>
+
+<MudGrid Spacing="3">
+    <MudItem xs="12" md="6">
+        <MudCard Elevation="1" Style="border: 1px solid #2E374A;">
+            <MudCardHeader>
+                <CardHeaderAvatar>
+                    <MudIcon Icon="@Icons.Material.Rounded.People" Color="Color.Primary" />
+                </CardHeaderAvatar>
+                <CardHeaderContent>
+                    <MudText Typo="Typo.h6">Haushalt & Mitglieder</MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">@HouseholdContext.HouseholdName</MudText>
+                </CardHeaderContent>
+            </MudCardHeader>
+            <MudCardContent>
+                <MudStack Spacing="2" Class="mb-4">
+                    @foreach (var member in _members)
+                    {
+                        <div class="d-flex align-center justify-space-between pa-2 rounded" style="background: #161A23;">
+                            <div>
+                                <MudText Typo="Typo.body1">@member.DisplayName</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">@member.Email</MudText>
+                            </div>
+                            <MudChip T="string" Size="Size.Small" Color="@(member.Role == HouseholdRole.Owner ? Color.Primary : Color.Default)" Variant="Variant.Outlined">
+                                @(member.Role == HouseholdRole.Owner ? "Eigentümer" : "Mitglied")
+                            </MudChip>
+                        </div>
+                    }
+                </MudStack>
+
+                @if (HouseholdContext.Role == HouseholdRole.Owner)
+                {
+                    <MudDivider Class="my-3" />
+                    <MudText Typo="Typo.subtitle2" Class="mb-2">Zweites Elternteil einladen</MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mb-3 d-block">
+                        Erstelle einen einmaligen Einladungslink (24 Stunden gültig), damit ein weiteres Elternteil diesem Haushalt beitreten kann.
+                    </MudText>
+
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               StartIcon="@Icons.Material.Rounded.PersonAdd"
+                               Disabled="_creatingInvite"
+                               OnClick="CreateInviteAsync">
+                        Einladungslink erstellen
+                    </MudButton>
+
+                    @if (!string.IsNullOrEmpty(_createdInviteUrl))
+                    {
+                        <MudAlert Severity="Severity.Success" Variant="Variant.Outlined" Class="mt-3">
+                            <MudText Typo="Typo.body2" Class="mb-1">
+                                <strong>Einmaliger Link erstellt:</strong>
+                            </MudText>
+                            <MudText Typo="Typo.caption" Style="word-break: break-all;">@_createdInviteUrl</MudText>
+                            <div class="mt-2">
+                                <MudButton Size="Size.Small"
+                                           Variant="Variant.Outlined"
+                                           Color="Color.Success"
+                                           StartIcon="@Icons.Material.Rounded.ContentCopy"
+                                           OnClick="CopyInviteUrlAsync">
+                                    Link kopieren
+                                </MudButton>
+                            </div>
+                        </MudAlert>
+                    }
+
+                    @if (_activeInvites.Count > 0)
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-4 mb-1 d-block">
+                            Offene Einladungen (@_activeInvites.Count)
+                        </MudText>
+                        <MudStack Spacing="1">
+                            @foreach (var invite in _activeInvites)
+                            {
+                                <div class="d-flex align-center justify-space-between pa-2 rounded" style="background: #161A23;">
+                                    <MudText Typo="Typo.caption">
+                                        Gültig bis @invite.ExpiresAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")
+                                    </MudText>
+                                    <MudIconButton Icon="@Icons.Material.Rounded.DeleteOutline"
+                                                   Size="Size.Small"
+                                                   Color="Color.Error"
+                                                   aria-label="Einladung widerrufen"
+                                                   OnClick="@(() => RevokeInviteAsync(invite.Id))" />
+                                </div>
+                            }
+                        </MudStack>
+                    }
+                }
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" md="6">
+        <MudCard Elevation="1" Style="border: 1px solid #2E374A;">
+            <MudCardHeader>
+                <CardHeaderAvatar>
+                    <MudIcon Icon="@Icons.Material.Rounded.Storage" Color="Color.Info" />
+                </CardHeaderAvatar>
+                <CardHeaderContent>
+                    <MudText Typo="Typo.h6">Cloud-Speicherkontingent</MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">5 GiB Standardlimit pro Haushalt</MudText>
+                </CardHeaderContent>
+            </MudCardHeader>
+            <MudCardContent>
+                <QuotaBar />
+                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="mt-4" Dense="true">
+                    Geräteeinstellungen (Lautstärkebegrenzung, Schlafenszeit, Display, Piper TTS, ReplayGain) werden in Phase C3 ergänzt.
+                </MudAlert>
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+</MudGrid>
+
+@code {
+    private List<MemberInfo> _members = new();
+    private IReadOnlyList<HouseholdInvite> _activeInvites = Array.Empty<HouseholdInvite>();
+    private bool _creatingInvite;
+    private string? _createdInviteUrl;
+
+    protected override async Task OnInitializedAsync()
+    {
+        HouseholdContext.StateChanged += OnContextChanged;
+        await LoadDataAsync();
+    }
+
+    private async Task LoadDataAsync()
+    {
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null)
+        {
+            return;
+        }
+
+        _members = await Db.HouseholdMembers
+            .AsNoTracking()
+            .Include(m => m.User)
+            .Where(m => m.HouseholdId == scope.HouseholdId)
+            .Select(m => new MemberInfo(m.User.DisplayName, m.User.Email, m.Role))
+            .ToListAsync();
+
+        _activeInvites = await InviteService.GetActiveInvitesAsync(scope.HouseholdId);
+    }
+
+    private async Task CreateInviteAsync()
+    {
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null)
+        {
+            return;
+        }
+
+        _creatingInvite = true;
+        try
+        {
+            var result = await InviteService.CreateInviteAsync(scope.HouseholdId, scope.UserId);
+            _createdInviteUrl = result.InviteUrl;
+            _activeInvites = await InviteService.GetActiveInvitesAsync(scope.HouseholdId);
+            Snackbar.Add("Einladungslink wurde erstellt.", Severity.Success);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            Snackbar.Add("Nur Eigentümer eines Haushalts dürfen Einladungen erstellen.", Severity.Error);
+        }
+        finally
+        {
+            _creatingInvite = false;
+        }
+    }
+
+    private async Task CopyInviteUrlAsync()
+    {
+        if (string.IsNullOrEmpty(_createdInviteUrl))
+        {
+            return;
+        }
+
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", _createdInviteUrl);
+            Snackbar.Add("Einladungslink in die Zwischenablage kopiert.", Severity.Success);
+        }
+        catch
+        {
+            Snackbar.Add("Bitte kopiere den Link manuell.", Severity.Warning);
+        }
+    }
+
+    private async Task RevokeInviteAsync(Guid inviteId)
+    {
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null)
+        {
+            return;
+        }
+
+        var revoked = await InviteService.RevokeInviteAsync(scope.HouseholdId, inviteId, scope.UserId);
+        if (revoked)
+        {
+            _activeInvites = await InviteService.GetActiveInvitesAsync(scope.HouseholdId);
+            Snackbar.Add("Einladung widerrufen.", Severity.Info);
+        }
+    }
+
+    private async void OnContextChanged()
+    {
+        await InvokeAsync(async () =>
+        {
+            _createdInviteUrl = null;
+            await LoadDataAsync();
+            StateHasChanged();
+        });
+    }
+
+    public void Dispose()
+    {
+        HouseholdContext.StateChanged -= OnContextChanged;
+    }
+
+    private sealed record MemberInfo(string DisplayName, string Email, HouseholdRole Role);
+}

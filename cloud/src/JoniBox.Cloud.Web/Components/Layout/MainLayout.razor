@@ -1,0 +1,192 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject IHouseholdContext HouseholdContext
+@inject NavigationManager Navigation
+
+<MudThemeProvider IsDarkMode="true" Theme="JoniBoxTheme.Theme" />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+<MudLayout>
+    <MudAppBar Elevation="0" Style="border-bottom: 1px solid #2E374A;">
+        <AuthorizeView>
+            <Authorized>
+                <MudIconButton Icon="@Icons.Material.Rounded.Menu"
+                               Color="Color.Inherit"
+                               Edge="Edge.Start"
+                               Class="d-none d-md-inline-flex mr-2"
+                               OnClick="ToggleDrawer"
+                               aria-label="Menü umschalten" />
+            </Authorized>
+        </AuthorizeView>
+
+        <a href="/" class="d-flex align-center gap-2 text-decoration-none" style="color: inherit;">
+            <img src="/icons/icon-192.png" alt="JoniBox" style="width: 28px; height: 28px; border-radius: 7px;" />
+            <MudText Typo="Typo.h6" Style="font-weight: 700; letter-spacing: -0.01em;">JoniBox</MudText>
+        </a>
+
+        <MudSpacer />
+
+        <AuthorizeView>
+            <Authorized>
+                <DeviceSelector />
+
+                @if (HouseholdContext.AvailableHouseholds.Count > 1)
+                {
+                    <MudMenu Dense="true" Class="ml-2" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                        <ActivatorContent Context="householdMenuCtx">
+                            <MudIconButton Icon="@Icons.Material.Rounded.HomeWork"
+                                           Color="Color.Inherit"
+                                           OnClick="@householdMenuCtx.ToggleAsync"
+                                           aria-label="Haushalt wechseln" />
+                        </ActivatorContent>
+                        <ChildContent>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="px-4 py-1 d-block">
+                                Haushalt wechseln
+                            </MudText>
+                            @foreach (var hh in HouseholdContext.AvailableHouseholds)
+                            {
+                                <MudMenuItem OnClick="@(() => SwitchHouseholdAsync(hh.HouseholdId))">
+                                    <div class="d-flex align-center justify-space-between gap-3">
+                                        <span>@hh.Name</span>
+                                        @if (hh.HouseholdId == HouseholdContext.HouseholdId)
+                                        {
+                                            <MudIcon Icon="@Icons.Material.Rounded.Check" Size="Size.Small" Color="Color.Primary" />
+                                        }
+                                    </div>
+                                </MudMenuItem>
+                            }
+                        </ChildContent>
+                    </MudMenu>
+                }
+
+                <MudMenu Dense="true" Class="ml-1" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                    <ActivatorContent Context="accountMenuCtx">
+                        <MudIconButton Icon="@Icons.Material.Rounded.AccountCircle"
+                                       Color="Color.Inherit"
+                                       OnClick="@accountMenuCtx.ToggleAsync"
+                                       aria-label="Benutzerkonto" />
+                    </ActivatorContent>
+                    <ChildContent>
+                        <div class="px-4 py-2">
+                            <MudText Typo="Typo.subtitle2">@HouseholdContext.DisplayName</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@HouseholdContext.HouseholdName</MudText>
+                        </div>
+                        <MudDivider />
+                        <MudMenuItem Href="/settings" Icon="@Icons.Material.Rounded.Settings">
+                            Einstellungen
+                        </MudMenuItem>
+                        <MudMenuItem OnClick="Logout" Icon="@Icons.Material.Rounded.Logout">
+                            Abmelden
+                        </MudMenuItem>
+                    </ChildContent>
+                </MudMenu>
+            </Authorized>
+        </AuthorizeView>
+    </MudAppBar>
+
+    <AuthorizeView>
+        <Authorized>
+            <MudDrawer @bind-Open="_drawerOpen"
+                       Breakpoint="Breakpoint.Md"
+                       ClipMode="DrawerClipMode.Always"
+                       Elevation="0"
+                       Class="d-none d-md-flex"
+                       Style="border-right: 1px solid #2E374A;">
+                <div class="d-flex flex-column" style="height: 100%;">
+                    <MudNavMenu Class="mt-2 flex-grow-1">
+                        <MudNavLink Href="/" Match="NavLinkMatch.All" Icon="@Icons.Material.Rounded.Dashboard">
+                            Übersicht
+                        </MudNavLink>
+                        <MudNavLink Href="/discover" Icon="@Icons.Material.Rounded.Explore">
+                            Entdecken
+                        </MudNavLink>
+                        <MudNavLink Href="/library" Icon="@Icons.Material.Rounded.LibraryMusic">
+                            Mediathek
+                        </MudNavLink>
+                        <MudNavLink Href="/announce" Icon="@Icons.Material.Rounded.Campaign">
+                            Durchsagen
+                        </MudNavLink>
+                        <MudNavLink Href="/alarms" Icon="@Icons.Material.Rounded.Alarm">
+                            Wecker
+                        </MudNavLink>
+                        <MudDivider Class="my-2" />
+                        <MudNavLink Href="/pair" Icon="@Icons.Material.Rounded.AddLink">
+                            Box koppeln
+                        </MudNavLink>
+                        <MudNavLink Href="/settings" Icon="@Icons.Material.Rounded.Settings">
+                            Einstellungen
+                        </MudNavLink>
+                    </MudNavMenu>
+
+                    <div class="pa-4" style="border-top: 1px solid #2E374A;">
+                        <QuotaBar />
+                    </div>
+                </div>
+            </MudDrawer>
+        </Authorized>
+    </AuthorizeView>
+
+    <MudMainContent Class="jb-main-content">
+        <MudContainer MaxWidth="MaxWidth.Large" Class="py-4 px-3 px-sm-6">
+            @Body
+        </MudContainer>
+    </MudMainContent>
+
+    <AuthorizeView>
+        <Authorized>
+            <nav class="jb-mobile-bottom-nav d-flex d-md-none" aria-label="Hauptnavigation">
+                <NavLink href="/" Match="NavLinkMatch.All" class="jb-bottom-nav-item">
+                    <MudIcon Icon="@Icons.Material.Rounded.Dashboard" Size="Size.Small" />
+                    <span>Übersicht</span>
+                </NavLink>
+                <NavLink href="/discover" class="jb-bottom-nav-item">
+                    <MudIcon Icon="@Icons.Material.Rounded.Explore" Size="Size.Small" />
+                    <span>Entdecken</span>
+                </NavLink>
+                <NavLink href="/library" class="jb-bottom-nav-item">
+                    <MudIcon Icon="@Icons.Material.Rounded.LibraryMusic" Size="Size.Small" />
+                    <span>Mediathek</span>
+                </NavLink>
+                <NavLink href="/announce" class="jb-bottom-nav-item">
+                    <MudIcon Icon="@Icons.Material.Rounded.Campaign" Size="Size.Small" />
+                    <span>Durchsage</span>
+                </NavLink>
+                <NavLink href="/settings" class="jb-bottom-nav-item">
+                    <MudIcon Icon="@Icons.Material.Rounded.Settings" Size="Size.Small" />
+                    <span>Mehr</span>
+                </NavLink>
+            </nav>
+        </Authorized>
+    </AuthorizeView>
+</MudLayout>
+
+@code {
+    private bool _drawerOpen = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        HouseholdContext.StateChanged += OnContextChanged;
+        await HouseholdContext.ResolveAsync();
+    }
+
+    private void ToggleDrawer() => _drawerOpen = !_drawerOpen;
+
+    private void Logout() => Navigation.NavigateTo("/account/logout", forceLoad: true);
+
+    private async Task SwitchHouseholdAsync(Guid householdId)
+    {
+        await HouseholdContext.SwitchHouseholdAsync(householdId);
+    }
+
+    private void OnContextChanged()
+    {
+        InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        HouseholdContext.StateChanged -= OnContextChanged;
+    }
+}

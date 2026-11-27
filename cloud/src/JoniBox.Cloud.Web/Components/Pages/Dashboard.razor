@@ -1,0 +1,144 @@
+@page "/"
+@attribute [Authorize]
+@implements IDisposable
+@using Microsoft.EntityFrameworkCore
+@inject AppDbContext Db
+@inject IHouseholdContext HouseholdContext
+@inject IQuotaService Quota
+
+<PageTitle>Übersicht – JoniBox Cloud</PageTitle>
+
+<div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-4">
+    <div>
+        <MudText Typo="Typo.h4" Style="font-weight: 700;">Übersicht</MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary">
+            @HouseholdContext.HouseholdName
+        </MudText>
+    </div>
+    <MudButton Href="/pair"
+               Variant="Variant.Filled"
+               Color="Color.Primary"
+               StartIcon="@Icons.Material.Rounded.AddLink">
+        JoniBox koppeln
+    </MudButton>
+</div>
+
+<MudGrid Spacing="3">
+    <MudItem xs="12" md="6">
+        <MudCard Elevation="1" Style="border: 1px solid #2E374A;">
+            <MudCardHeader>
+                <CardHeaderAvatar>
+                    <MudIcon Icon="@Icons.Material.Rounded.Speaker" Color="Color.Primary" />
+                </CardHeaderAvatar>
+                <CardHeaderContent>
+                    <MudText Typo="Typo.h6">Gekoppelte Boxen</MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                        @_deviceCount Box(en) in diesem Haushalt
+                    </MudText>
+                </CardHeaderContent>
+            </MudCardHeader>
+            <MudCardContent>
+                @if (_devices.Count == 0)
+                {
+                    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                        Noch keine JoniBox gekoppelt. Starte deine JoniBox und scanne den QR-Code auf dem Display.
+                    </MudAlert>
+                }
+                else
+                {
+                    <MudStack Spacing="2">
+                        @foreach (var device in _devices)
+                        {
+                            <div class="d-flex align-center justify-space-between pa-2 rounded" style="background: #161A23;">
+                                <div class="d-flex align-center gap-2">
+                                    <MudIcon Icon="@Icons.Material.Rounded.Circle"
+                                             Size="Size.Small"
+                                             Color="@(device.IsOnline ? Color.Success : Color.Default)"
+                                             Style="font-size: 10px;" />
+                                    <MudText Typo="Typo.body1">@device.Name</MudText>
+                                </div>
+                                <MudChip T="string" Size="Size.Small" Color="@(device.IsOnline ? Color.Success : Color.Default)" Variant="Variant.Outlined">
+                                    @(device.IsOnline ? "Online" : "Offline")
+                                </MudChip>
+                            </div>
+                        }
+                    </MudStack>
+                }
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" md="6">
+        <MudCard Elevation="1" Style="border: 1px solid #2E374A;">
+            <MudCardHeader>
+                <CardHeaderAvatar>
+                    <MudIcon Icon="@Icons.Material.Rounded.CloudDone" Color="Color.Info" />
+                </CardHeaderAvatar>
+                <CardHeaderContent>
+                    <MudText Typo="Typo.h6">Cloud-Mediathek & Speicher</MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                        @_albumCount Album/Alben gespeichert
+                    </MudText>
+                </CardHeaderContent>
+            </MudCardHeader>
+            <MudCardContent>
+                <QuotaBar />
+                @if (_quota is not null)
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-3 d-block">
+                        Freier Speicher: @QuotaService.FormatBytes(_quota.AvailableBytes) von @QuotaService.FormatBytes(_quota.QuotaBytes)
+                    </MudText>
+                }
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+</MudGrid>
+
+@code {
+    private List<Device> _devices = new();
+    private int _deviceCount;
+    private int _albumCount;
+    private QuotaSnapshot? _quota;
+
+    protected override async Task OnInitializedAsync()
+    {
+        HouseholdContext.StateChanged += OnContextChanged;
+        await LoadDataAsync();
+    }
+
+    private async Task LoadDataAsync()
+    {
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null)
+        {
+            return;
+        }
+
+        _devices = await Db.Devices
+            .AsNoTracking()
+            .Where(d => d.HouseholdId == scope.HouseholdId)
+            .OrderBy(d => d.Name)
+            .ToListAsync();
+
+        _deviceCount = _devices.Count;
+        _albumCount = await Db.Albums
+            .AsNoTracking()
+            .CountAsync(a => a.HouseholdId == scope.HouseholdId);
+
+        _quota = await Quota.GetUsageAsync(scope.HouseholdId);
+    }
+
+    private async void OnContextChanged()
+    {
+        await InvokeAsync(async () =>
+        {
+            await LoadDataAsync();
+            StateHasChanged();
+        });
+    }
+
+    public void Dispose()
+    {
+        HouseholdContext.StateChanged -= OnContextChanged;
+    }
+}

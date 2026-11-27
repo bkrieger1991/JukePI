@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#161A23" />
+    <title>JoniBox – Keine Internetverbindung</title>
+    <style>
+        :root { color-scheme: dark; }
+        body {
+            margin: 0;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #12151C;
+            color: #F1F5F9;
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            padding: 1.5rem;
+        }
+        .card {
+            max-width: 420px;
+            width: 100%;
+            background: #1B202B;
+            border: 1px solid #2E374A;
+            border-radius: 16px;
+            padding: 2rem;
+            text-align: center;
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+        }
+        .icon {
+            width: 64px;
+            height: 64px;
+            border-radius: 16px;
+            margin-bottom: 1rem;
+        }
+        h1 {
+            font-size: 1.35rem;
+            margin: 0 0 0.75rem;
+        }
+        p {
+            color: #94A3B8;
+            line-height: 1.5;
+            margin: 0 0 1.5rem;
+        }
+        button {
+            background: #2B7DE9;
+            color: #fff;
+            border: none;
+            border-radius: 10px;
+            padding: 0.75rem 1.5rem;
+            font-size: 0.95rem;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        button:hover { background: #1F66C2; }
+    </style>
+</head>
+<body>
+    <main class="card">
+        <img class="icon" src="/icons/icon-192.png" alt="JoniBox Logo" />
+        <h1>Du bist momentan offline</h1>
+        <p>
+            Die JoniBox Cloud-App benötigt eine Internetverbindung.
+            Deine JoniBox zu Hause spielt bereits synchronisierte Alben natürlich weiterhin offline ab.
+        </p>
+        <button type="button" onclick="window.location.reload()">Erneut versuchen</button>
+    </main>
+</body>
+</html>

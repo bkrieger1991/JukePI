@@ -1,6 +1,149 @@
+using Auth0.AspNetCore.Authentication;
+using JoniBox.Cloud.Web.Auth;
+using JoniBox.Cloud.Web.Components;
+using JoniBox.Cloud.Web.Data;
+using JoniBox.Cloud.Web.Endpoints;
+using JoniBox.Cloud.Web.Options;
+using JoniBox.Cloud.Web.Services;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.EntityFrameworkCore;
+using MudBlazor.Services;
+
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.Configure<CloudOptions>(builder.Configuration.GetSection(CloudOptions.SectionName));
+builder.Services.Configure<DatabaseOptions>(builder.Configuration.GetSection(DatabaseOptions.SectionName));
+builder.Services.Configure<Auth0Options>(builder.Configuration.GetSection(Auth0Options.SectionName));
+builder.Services.Configure<StorageOptions>(builder.Configuration.GetSection(StorageOptions.SectionName));
+builder.Services.Configure<MediaOptions>(builder.Configuration.GetSection(MediaOptions.SectionName));
+
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
+var storageOptions = builder.Configuration.GetSection(StorageOptions.SectionName).Get<StorageOptions>() ?? new StorageOptions();
+var dpKeysPath = string.IsNullOrWhiteSpace(storageOptions.DataProtectionKeysPath)
+    ? Path.Combine(AppContext.BaseDirectory, "dpkeys")
+    : storageOptions.DataProtectionKeysPath;
+
+try
+{
+    Directory.CreateDirectory(dpKeysPath);
+    builder.Services.AddDataProtection()
+        .SetApplicationName("JoniBox.Cloud")
+        .PersistKeysToFileSystem(new DirectoryInfo(dpKeysPath));
+}
+catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+{
+    var fallbackPath = Path.Combine(Path.GetTempPath(), "jonibox-dpkeys");
+    Directory.CreateDirectory(fallbackPath);
+    builder.Services.AddDataProtection()
+        .SetApplicationName("JoniBox.Cloud")
+        .PersistKeysToFileSystem(new DirectoryInfo(fallbackPath));
+}
+
+var connectionString = builder.Configuration.GetConnectionString("Default")
+    ?? "Host=localhost;Port=5432;Database=jonibox;Username=jonibox;Password=changeme";
+
+builder.Services.AddDbContext<AppDbContext>(options =>
+    options.UseNpgsql(connectionString));
+
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<IUserProvisioningService, UserProvisioningService>();
+builder.Services.AddScoped<IHouseholdContext, HouseholdContext>();
+builder.Services.AddScoped<IHouseholdInviteService, HouseholdInviteService>();
+builder.Services.AddScoped<IQuotaService, QuotaService>();
+
+var auth0Options = builder.Configuration.GetSection(Auth0Options.SectionName).Get<Auth0Options>() ?? new Auth0Options();
+if (auth0Options.IsConfigured)
+{
+    builder.Services.AddAuth0WebAppAuthentication(options =>
+    {
+        options.Domain = auth0Options.Domain;
+        options.ClientId = auth0Options.ClientId;
+        options.ClientSecret = auth0Options.ClientSecret;
+        options.Scope = "openid profile email";
+        options.OpenIdConnectEvents = new OpenIdConnectEvents
+        {
+            OnTokenValidated = async context =>
+            {
+                if (context.Principal is null)
+                {
+                    return;
+                }
+
+                var provisioning = context.HttpContext.RequestServices.GetRequiredService<IUserProvisioningService>();
+                context.Request.Cookies.TryGetValue(AuthEndpoints.PendingInviteCookieName, out var pendingInviteToken);
+
+                await provisioning.EnsureUserProvisionedAsync(
+                    context.Principal,
+                    pendingInviteToken,
+                    context.HttpContext.RequestAborted);
+
+                if (!string.IsNullOrEmpty(pendingInviteToken))
+                {
+                    context.Response.Cookies.Delete(AuthEndpoints.PendingInviteCookieName);
+                }
+            }
+        };
+    });
+}
+else
+{
+    builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+        .AddCookie(options =>
+        {
+            options.LoginPath = "/account/login";
+            options.LogoutPath = "/account/logout";
+        });
+}
+
+builder.Services.AddAuthorization();
+builder.Services.AddCascadingAuthenticationState();
+
+builder.Services.AddRazorComponents()
+    .AddInteractiveServerComponents();
+
+builder.Services.AddMudServices();
+
 var app = builder.Build();
 
-app.MapGet("/", () => "Hello World!");
+var databaseOptions = builder.Configuration.GetSection(DatabaseOptions.SectionName).Get<DatabaseOptions>() ?? new DatabaseOptions();
+if (databaseOptions.AutoMigrate)
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    if (db.Database.IsNpgsql())
+    {
+        await db.Database.MigrateAsync();
+    }
+}
+
+app.UseForwardedHeaders();
+
+if (!app.Environment.IsDevelopment())
+{
+    app.UseExceptionHandler("/Error", createScopeForErrors: true);
+    app.UseHsts();
+}
+
+app.UseStaticFiles();
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseAntiforgery();
+
+app.MapAuthEndpoints();
+app.MapRazorComponents<App>()
+    .AddInteractiveServerRenderMode();
 
 app.Run();
+
+public partial class Program
+{
+}

@@ -1,0 +1,113 @@
+html, body {
+    background-color: #12151C;
+    color: #F1F5F9;
+    margin: 0;
+    padding: 0;
+}
+
+.jb-main-content {
+    padding-bottom: 84px;
+}
+
+@media (min-width: 960px) {
+    .jb-main-content {
+        padding-bottom: 24px;
+    }
+}
+
+.jb-mobile-bottom-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 1200;
+    background-color: #161A23;
+    border-top: 1px solid #2E374A;
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+    display: flex;
+    justify-content: space-around;
+    align-items: center;
+}
+
+.jb-bottom-nav-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    flex: 1;
+    min-height: 52px;
+    color: #94A3B8;
+    text-decoration: none;
+    font-size: 0.72rem;
+    font-weight: 500;
+    border-radius: 10px;
+    transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.jb-bottom-nav-item.active {
+    color: #70AEFF;
+    background-color: rgba(43, 125, 233, 0.14);
+}
+
+/* Custom German Blazor SignalR Reconnect Banner */
+#components-reconnect-modal {
+    display: none;
+    position: fixed;
+    left: 50%;
+    bottom: 84px;
+    transform: translateX(-50%);
+    z-index: 9999;
+    width: min(92vw, 440px);
+    background: #1B202B;
+    color: #F1F5F9;
+    border: 1px solid #2B7DE9;
+    border-radius: 14px;
+    padding: 14px 18px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+
+#components-reconnect-modal.components-reconnect-show,
+#components-reconnect-modal.components-reconnect-failed,
+#components-reconnect-modal.components-reconnect-rejected,
+#components-reconnect-modal.components-reconnect-retrying {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+#components-reconnect-modal .jb-reconnect-state {
+    display: none;
+    font-size: 0.9rem;
+    line-height: 1.4;
+}
+
+#components-reconnect-modal.components-reconnect-show .jb-reconnect-show,
+#components-reconnect-modal.components-reconnect-retrying .jb-reconnect-show {
+    display: block;
+}
+
+#components-reconnect-modal.components-reconnect-failed .jb-reconnect-failed {
+    display: block;
+}
+
+#components-reconnect-modal.components-reconnect-rejected .jb-reconnect-rejected {
+    display: block;
+}
+
+#components-reconnect-modal .jb-reconnect-btn {
+    background: #2B7DE9;
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    padding: 6px 12px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+#components-reconnect-modal .jb-reconnect-btn:hover {
+    background: #1F66C2;
+}

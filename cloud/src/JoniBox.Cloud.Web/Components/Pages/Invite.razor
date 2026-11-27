@@ -1,0 +1,175 @@
+@page "/invite/{Token}"
+@attribute [AllowAnonymous]
+@inject IHouseholdInviteService InviteService
+@inject IHouseholdContext HouseholdContext
+@inject NavigationManager Navigation
+@inject ISnackbar Snackbar
+
+<PageTitle>Haushalts-Einladung – JoniBox Cloud</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.ExtraSmall" Class="py-12">
+    <MudPaper Class="pa-8 text-center" Elevation="3" Style="border: 1px solid #2E374A;">
+        <img src="/icons/icon-192.png" alt="JoniBox Logo" style="width: 64px; height: 64px; border-radius: 14px;" class="mb-4" />
+
+        @if (_loading)
+        {
+            <MudProgressCircular Color="Color.Primary" Indeterminate="true" Class="my-4" />
+            <MudText Typo="Typo.body2" Color="Color.Secondary">Einladung wird geprüft …</MudText>
+        }
+        else if (_redeemed)
+        {
+            <MudIcon Icon="@Icons.Material.Rounded.CheckCircle" Size="Size.Large" Color="Color.Success" Class="mb-2" />
+            <MudText Typo="Typo.h5" Class="mb-2">Beitritt erfolgreich</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-6">@_resultMessage</MudText>
+            <MudButton Href="/" Variant="Variant.Filled" Color="Color.Primary" FullWidth="true">
+                Zur Übersicht
+            </MudButton>
+        }
+        else if (_validation is null || _validation.Status == InviteValidationStatus.NotFound)
+        {
+            <MudIcon Icon="@Icons.Material.Rounded.ErrorOutline" Size="Size.Large" Color="Color.Error" Class="mb-2" />
+            <MudText Typo="Typo.h5" Class="mb-2">Einladung ungültig</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-6">
+                Dieser Einladungslink existiert nicht oder wurde widerrufen.
+            </MudText>
+            <MudButton Href="/" Variant="Variant.Outlined" Color="Color.Primary" FullWidth="true">
+                Zur Startseite
+            </MudButton>
+        }
+        else if (_validation.Status == InviteValidationStatus.Expired)
+        {
+            <MudIcon Icon="@Icons.Material.Rounded.Schedule" Size="Size.Large" Color="Color.Warning" Class="mb-2" />
+            <MudText Typo="Typo.h5" Class="mb-2">Einladung abgelaufen</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-6">
+                Einladungslinks sind 24 Stunden gültig. Bitte lass dir einen neuen Link zusenden.
+            </MudText>
+            <MudButton Href="/" Variant="Variant.Outlined" Color="Color.Primary" FullWidth="true">
+                Zur Startseite
+            </MudButton>
+        }
+        else if (_validation.Status == InviteValidationStatus.AlreadyUsed)
+        {
+            @if (_alreadyMember)
+            {
+                <MudIcon Icon="@Icons.Material.Rounded.CheckCircle" Size="Size.Large" Color="Color.Success" Class="mb-2" />
+                <MudText Typo="Typo.h5" Class="mb-2">Willkommen im Haushalt</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-6">
+                    Du bist bereits Mitglied im Haushalt „@_validation.HouseholdName“.
+                </MudText>
+                <MudButton Href="/" Variant="Variant.Filled" Color="Color.Primary" FullWidth="true">
+                    Zur Übersicht
+                </MudButton>
+            }
+            else
+            {
+                <MudIcon Icon="@Icons.Material.Rounded.Block" Size="Size.Large" Color="Color.Warning" Class="mb-2" />
+                <MudText Typo="Typo.h5" Class="mb-2">Bereits verwendet</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-6">
+                    Dieser Einladungslink wurde bereits eingelöst.
+                </MudText>
+                <MudButton Href="/" Variant="Variant.Outlined" Color="Color.Primary" FullWidth="true">
+                    Zur Startseite
+                </MudButton>
+            }
+        }
+        else
+        {
+            <MudText Typo="Typo.h5" Class="mb-2">Haushalts-Einladung</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-6">
+                Du wurdest eingeladen, dem Haushalt <strong>„@_validation.HouseholdName“</strong> beizutreten.
+            </MudText>
+
+            @if (_scope is null)
+            {
+                <MudButton OnClick="LoginAndAccept"
+                           Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           FullWidth="true"
+                           Size="Size.Large"
+                           StartIcon="@Icons.Material.Rounded.Login">
+                    Mit Auth0 anmelden & beitreten
+                </MudButton>
+            }
+            else
+            {
+                <MudButton OnClick="RedeemAsync"
+                           Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           FullWidth="true"
+                           Size="Size.Large"
+                           Disabled="_redeeming"
+                           StartIcon="@Icons.Material.Rounded.GroupAdd">
+                    Haushalt beitreten
+                </MudButton>
+            }
+        }
+    </MudPaper>
+</MudContainer>
+
+@code {
+    [Parameter] public string Token { get; set; } = string.Empty;
+
+    private bool _loading = true;
+    private bool _redeeming;
+    private bool _redeemed;
+    private bool _alreadyMember;
+    private string _resultMessage = string.Empty;
+    private InviteValidationResult? _validation;
+    private HouseholdScope? _scope;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        _scope = await HouseholdContext.ResolveAsync();
+        _validation = await InviteService.ValidateInviteAsync(Token);
+
+        if (_scope is not null && _validation.HouseholdId.HasValue)
+        {
+            _alreadyMember = HouseholdContext.AvailableHouseholds
+                .Any(h => h.HouseholdId == _validation.HouseholdId.Value);
+
+            if (_alreadyMember && _scope.HouseholdId != _validation.HouseholdId.Value)
+            {
+                await HouseholdContext.SwitchHouseholdAsync(_validation.HouseholdId.Value);
+            }
+        }
+
+        _loading = false;
+    }
+
+    private void LoginAndAccept()
+    {
+        var returnUrl = $"/invite/{Uri.EscapeDataString(Token)}";
+        Navigation.NavigateTo($"/account/login?returnUrl={Uri.EscapeDataString(returnUrl)}", forceLoad: true);
+    }
+
+    private async Task RedeemAsync()
+    {
+        if (_scope is null)
+        {
+            return;
+        }
+
+        _redeeming = true;
+        try
+        {
+            var result = await InviteService.RedeemInviteAsync(Token, _scope.UserId);
+            if (result.Succeeded && result.HouseholdId.HasValue)
+            {
+                await HouseholdContext.SwitchHouseholdAsync(result.HouseholdId.Value);
+                _redeemed = true;
+                _resultMessage = result.Message;
+                Snackbar.Add(result.Message, Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add(result.Message, Severity.Error);
+                _validation = await InviteService.ValidateInviteAsync(Token);
+            }
+        }
+        finally
+        {
+            _redeeming = false;
+        }
+    }
+}

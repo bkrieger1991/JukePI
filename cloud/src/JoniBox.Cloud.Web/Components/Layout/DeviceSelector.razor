@@ -1,0 +1,113 @@
+@implements IDisposable
+@using Microsoft.EntityFrameworkCore
+@inject AppDbContext Db
+@inject IHouseholdContext HouseholdContext
+
+@if (_devices.Count == 0)
+{
+    <MudButton Href="/pair"
+               Variant="Variant.Outlined"
+               Color="Color.Primary"
+               Size="Size.Small"
+               StartIcon="@Icons.Material.Rounded.AddLink">
+        Box koppeln
+    </MudButton>
+}
+else
+{
+    <MudMenu Dense="true" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+        <ActivatorContent Context="deviceMenuCtx">
+            <MudButton Variant="Variant.Outlined"
+                       Color="Color.Default"
+                       Size="Size.Small"
+                       OnClick="@deviceMenuCtx.ToggleAsync"
+                       EndIcon="@Icons.Material.Rounded.KeyboardArrowDown"
+                       Style="border-color: #2E374A; text-transform: none;">
+                <MudIcon Icon="@Icons.Material.Rounded.Circle"
+                         Size="Size.Small"
+                         Color="@(SelectedDevice?.IsOnline == true ? Color.Success : Color.Default)"
+                         Class="mr-2"
+                         Style="font-size: 10px;" />
+                <span>@(SelectedDevice?.Name ?? "Box wählen")</span>
+            </MudButton>
+        </ActivatorContent>
+        <ChildContent>
+            @foreach (var device in _devices)
+            {
+                <MudMenuItem OnClick="@(() => SelectDevice(device.Id))">
+                    <div class="d-flex align-center gap-2">
+                        <MudIcon Icon="@Icons.Material.Rounded.Circle"
+                                 Size="Size.Small"
+                                 Color="@(device.IsOnline ? Color.Success : Color.Default)"
+                                 Style="font-size: 10px;" />
+                        <MudText Typo="Typo.body2">@device.Name</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                            @(device.IsOnline ? "Online" : "Offline")
+                        </MudText>
+                    </div>
+                </MudMenuItem>
+            }
+            <MudDivider />
+            <MudMenuItem Href="/pair" Icon="@Icons.Material.Rounded.AddLink">
+                Weitere Box koppeln
+            </MudMenuItem>
+        </ChildContent>
+    </MudMenu>
+}
+
+@code {
+    private List<DeviceSummary> _devices = new();
+
+    private DeviceSummary? SelectedDevice =>
+        _devices.FirstOrDefault(d => d.Id == HouseholdContext.SelectedDeviceId)
+        ?? _devices.FirstOrDefault();
+
+    protected override async Task OnInitializedAsync()
+    {
+        HouseholdContext.StateChanged += OnContextChanged;
+        await LoadDevicesAsync();
+    }
+
+    private async Task LoadDevicesAsync()
+    {
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null)
+        {
+            _devices = new();
+            return;
+        }
+
+        _devices = await Db.Devices
+            .AsNoTracking()
+            .Where(d => d.HouseholdId == scope.HouseholdId)
+            .OrderBy(d => d.Name)
+            .Select(d => new DeviceSummary(d.Id, d.Name, d.IsOnline))
+            .ToListAsync();
+
+        if (_devices.Count > 0 && (!_devices.Any(d => d.Id == HouseholdContext.SelectedDeviceId)))
+        {
+            HouseholdContext.SelectDevice(_devices[0].Id);
+        }
+    }
+
+    private void SelectDevice(Guid deviceId)
+    {
+        HouseholdContext.SelectDevice(deviceId);
+    }
+
+    private async void OnContextChanged()
+    {
+        await InvokeAsync(async () =>
+        {
+            await LoadDevicesAsync();
+            StateHasChanged();
+        });
+    }
+
+    public void Dispose()
+    {
+        HouseholdContext.StateChanged -= OnContextChanged;
+    }
+
+    private sealed record DeviceSummary(Guid Id, string Name, bool IsOnline);
+}

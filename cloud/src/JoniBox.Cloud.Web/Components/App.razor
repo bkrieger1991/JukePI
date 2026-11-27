@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <base href="/" />
+    <meta name="theme-color" content="#161A23" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="JoniBox" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" type="image/png" href="icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="icons/icon-192.png" />
+    <link href="_content/MudBlazor/MudBlazor.min.css" rel="stylesheet" />
+    <link href="app.css" rel="stylesheet" />
+    <HeadOutlet @rendermode="InteractiveServer" />
+    <title>JoniBox Cloud</title>
+</head>
+<body>
+    <Routes @rendermode="InteractiveServer" />
+
+    <div id="components-reconnect-modal" role="status" aria-live="polite">
+        <div class="jb-reconnect-state jb-reconnect-show">
+            Verbindung zum Server unterbrochen – Verbindung wird wiederhergestellt …
+        </div>
+        <div class="jb-reconnect-state jb-reconnect-failed">
+            Verbindung fehlgeschlagen. Bitte prüfe deine Internetverbindung.
+        </div>
+        <div class="jb-reconnect-state jb-reconnect-rejected">
+            Sitzung abgelaufen. Bitte lade die Seite neu.
+        </div>
+        <button type="button" class="jb-reconnect-btn" onclick="window.location.reload()">
+            Neu laden
+        </button>
+    </div>
+
+    <script src="_framework/blazor.web.js"></script>
+    <script src="_content/MudBlazor/MudBlazor.min.js"></script>
+    <script>
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/sw.js').catch(() => {});
+            });
+        }
+    </script>
+</body>
+</html>

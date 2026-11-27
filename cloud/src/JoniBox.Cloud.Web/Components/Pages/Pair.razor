@@ -1,0 +1,25 @@
+@page "/pair"
+@attribute [Authorize]
+
+<PageTitle>JoniBox koppeln – JoniBox Cloud</PageTitle>
+
+<MudText Typo="Typo.h4" Style="font-weight: 700;" Class="mb-2">JoniBox koppeln</MudText>
+<MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
+    Gib den 6-stelligen Kopplungscode vom Display deiner JoniBox ein, um sie mit deinem Haushalt zu verbinden.
+</MudText>
+
+@if (!string.IsNullOrWhiteSpace(Code))
+{
+    <MudAlert Severity="Severity.Success" Variant="Variant.Outlined" Class="mb-4">
+        Erkannter Kopplungscode: <strong>@Code</strong>
+    </MudAlert>
+}
+
+<MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+    Die Geräte-Kopplung und der WebSocket-Gateway-Anschluss werden in Phase C2 umgesetzt.
+</MudAlert>
+
+@code {
+    [SupplyParameterFromQuery(Name = "code")]
+    public string? Code { get; set; }
+}

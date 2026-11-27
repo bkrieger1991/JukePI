@@ -1,0 +1,76 @@
+@implements IDisposable
+@inject IHouseholdContext HouseholdContext
+@inject IQuotaService Quota
+
+@if (_snapshot is not null)
+{
+    <div class="@Class">
+        <div class="d-flex justify-space-between align-center mb-1">
+            <MudText Typo="Typo.caption" Color="Color.Secondary">Cloud-Speicher</MudText>
+            <MudText Typo="Typo.caption">
+                @QuotaService.FormatBytes(_snapshot.UsedBytes) / @QuotaService.FormatBytes(_snapshot.QuotaBytes)
+            </MudText>
+        </div>
+        <MudTooltip Text="@TooltipText">
+            <MudProgressLinear Color="@ProgressColor"
+                               Value="@_snapshot.UsedPercent"
+                               Rounded="true"
+                               Size="Size.Medium" />
+        </MudTooltip>
+        @if (_snapshot.ReservedBytes > 0)
+        {
+            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-1 d-block">
+                +@QuotaService.FormatBytes(_snapshot.ReservedBytes) reserviert
+            </MudText>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public string? Class { get; set; }
+
+    private QuotaSnapshot? _snapshot;
+
+    private Color ProgressColor => _snapshot?.UsedPercent switch
+    {
+        >= 90 => Color.Error,
+        >= 75 => Color.Warning,
+        _ => Color.Primary
+    };
+
+    private string TooltipText => _snapshot is null
+        ? string.Empty
+        : $"Belegt: {QuotaService.FormatBytes(_snapshot.UsedBytes)} · Reserviert: {QuotaService.FormatBytes(_snapshot.ReservedBytes)} · Frei: {QuotaService.FormatBytes(_snapshot.AvailableBytes)}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        HouseholdContext.StateChanged += OnContextChanged;
+        await LoadQuotaAsync();
+    }
+
+    private async Task LoadQuotaAsync()
+    {
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null)
+        {
+            _snapshot = null;
+            return;
+        }
+
+        _snapshot = await Quota.GetUsageAsync(scope.HouseholdId);
+    }
+
+    private async void OnContextChanged()
+    {
+        await InvokeAsync(async () =>
+        {
+            await LoadQuotaAsync();
+            StateHasChanged();
+        });
+    }
+
+    public void Dispose()
+    {
+        HouseholdContext.StateChanged -= OnContextChanged;
+    }
+}
