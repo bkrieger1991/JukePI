@@ -245,11 +245,15 @@ public sealed class HouseholdInviteService : IHouseholdInviteService
         CancellationToken cancellationToken = default)
     {
         var now = DateTimeOffset.UtcNow;
-        return await _db.HouseholdInvites
+        var unusedInvites = await _db.HouseholdInvites
             .AsNoTracking()
-            .Where(i => i.HouseholdId == householdId && i.UsedAt == null && i.ExpiresAt > now)
-            .OrderByDescending(i => i.CreatedAt)
+            .Where(i => i.HouseholdId == householdId && i.UsedAt == null)
             .ToListAsync(cancellationToken);
+
+        return unusedInvites
+            .Where(i => i.ExpiresAt > now)
+            .OrderByDescending(i => i.CreatedAt)
+            .ToList();
     }
 
     public async Task<bool> RevokeInviteAsync(

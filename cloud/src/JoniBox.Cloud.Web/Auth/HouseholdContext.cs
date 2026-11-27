@@ -202,13 +202,16 @@ public sealed class HouseholdContext : IHouseholdContext
 
     private async Task LoadHouseholdsForUserAsync(User user, Guid preferredHouseholdId, CancellationToken cancellationToken)
     {
-        var memberships = await _db.HouseholdMembers
+        var rawMemberships = await _db.HouseholdMembers
             .AsNoTracking()
             .Include(m => m.Household)
             .Where(m => m.UserId == user.Id)
+            .ToListAsync(cancellationToken);
+
+        var memberships = rawMemberships
             .OrderByDescending(m => m.Role == HouseholdRole.Owner)
             .ThenBy(m => m.JoinedAt)
-            .ToListAsync(cancellationToken);
+            .ToList();
 
         _availableHouseholds = memberships
             .Select(m => new HouseholdSummary(
