@@ -54,6 +54,7 @@ dmypy.json
 # Virtual environments & environment variables
 .env
 .env.*
+!.env.example
 .venv
 env/
 venv/
@@ -92,3 +93,15 @@ desktop/resources/bin/
 
 # Mobile Parent PWA (built into jonibox/web/)
 pwa/node_modules/
+
+# .NET Cloud WebApp
+cloud/**/bin/
+cloud/**/obj/
+cloud/**/.vs/
+cloud/**/*.user
+cloud/**/*.suo
+cloud/**/appsettings.Development.json
+cloud/**/appsettings.Local.json
+!cloud/**/appsettings.Development.json.example
+cloud/data/
+TestResults/

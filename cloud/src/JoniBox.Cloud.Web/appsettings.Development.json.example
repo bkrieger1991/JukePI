@@ -1,0 +1,32 @@
+{
+  "Logging": {
+    "LogLevel": {
+      "Default": "Information",
+      "Microsoft.AspNetCore": "Information",
+      "Microsoft.EntityFrameworkCore.Database.Command": "Warning"
+    }
+  },
+  "ConnectionStrings": {
+    "Default": "Host=localhost;Port=5432;Database=jonibox;Username=jonibox;Password=changeme"
+  },
+  "Database": {
+    "AutoMigrate": true
+  },
+  "Cloud": {
+    "PublicBaseUrl": "https://localhost:5001"
+  },
+  "Auth0": {
+    "Domain": "your-tenant.eu.auth0.com",
+    "ClientId": "replace-with-auth0-client-id",
+    "ClientSecret": "replace-with-auth0-client-secret"
+  },
+  "Storage": {
+    "RootPath": "./data/storage",
+    "DataProtectionKeysPath": "./data/dpkeys",
+    "DefaultQuotaBytes": 5368709120,
+    "MaxSingleFileBytes": 157286400,
+    "MaxUploadSessionBytes": 2147483648,
+    "UploadChunkMaxBytes": 16777216,
+    "EphemeralBlobTtlMinutes": 5
+  }
+}
