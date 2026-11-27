@@ -10,14 +10,11 @@ import types
 import unittest
 from unittest.mock import MagicMock, patch
 
-from fastapi.testclient import TestClient
-
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
 from jonibox.announcement_manager import AnnouncementManager
-from jonibox.api.server import create_app
 from jonibox.audio_engine import AudioEngine
 from jonibox.config_manager import (
     DEFAULT_PIPER_MODEL_PATH,
@@ -428,64 +425,8 @@ class TestPresetWavCachingAndCleanup(unittest.TestCase):
             self.assertFalse(os.path.exists(cached_wav))
 
 
-class TestPiperAPIAndUI(unittest.TestCase):
-    """Tests for FastAPI /api/announce/* Piper integration, SettingsView, and setup_piper.sh."""
-
-    def test_api_tts_and_presets_diagnostics(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir:
-            piper_dir = os.path.join(tmpdir, "piper")
-            model_path = _create_dummy_onnx(piper_dir, "de_DE-thorsten-medium.onnx")
-            cm = ConfigManager(config_path=os.path.join(tmpdir, "config.json"))
-            cm.update(
-                {
-                    "announcement": {
-                        "tts_engine": "auto",
-                        "piper_model": model_path,
-                        "piper_length_scale": 0.9,
-                    }
-                }
-            )
-            scanner = LibraryScanner(tmpdir)
-            engine = MagicMock(spec=AudioEngine)
-            engine.max_hardware_limit = 60
-            engine.virtual_volume = 35.0
-            ann_mgr = AnnouncementManager(
-                temp_dir=os.path.join(tmpdir, "ann_tmp"),
-                piper_dir=piper_dir,
-            )
-            sm = StateMachine(cm, scanner, engine, announcement_manager=ann_mgr)
-            client = TestClient(create_app(cm, sm, scanner, announcement_manager=ann_mgr))
-
-            def fake_piper_run(cmd: list[str], **_kwargs: object) -> types.SimpleNamespace:
-                out_idx = cmd.index("--output_file") + 1
-                with open(cmd[out_idx], "wb") as handle:
-                    handle.write(b"RIFF" + b"\x00" * 64)
-                return types.SimpleNamespace(returncode=0, stderr="")
-
-            with patch(
-                "jonibox.announcement_manager.shutil.which",
-                side_effect=lambda name: "/opt/piper/piper" if name == "piper" else None,
-            ), patch("jonibox.announcement_manager.subprocess.run", side_effect=fake_piper_run):
-                presets_resp = client.get("/api/announce/presets")
-                self.assertEqual(presets_resp.status_code, 200)
-                tts_diag = presets_resp.json()["tts"]
-                self.assertEqual(tts_diag["active_backend"], "piper")
-                self.assertTrue(tts_diag["piper_model_found"])
-
-                tts_resp = client.post(
-                    "/api/announce/tts",
-                    json={"text": "Abendessen!", "icon": "🍽️"},
-                )
-                self.assertEqual(tts_resp.status_code, 200)
-                self.assertEqual(tts_resp.json()["tts_backend"], "piper")
-                sm.dismiss_announcement()
-
-            # Chime-only config returns "chime_only" in tts_backend.
-            cm.update({"announcement": {"tts_engine": "chime_only"}})
-            chime_resp = client.post("/api/announce/tts", json={"text": "Nur Gong"})
-            self.assertEqual(chime_resp.status_code, 200)
-            self.assertEqual(chime_resp.json()["tts_backend"], "chime_only")
-            sm.dismiss_announcement()
+class TestPiperSetupScript(unittest.TestCase):
+    """Tests for scripts/setup_piper.sh line endings and shell syntax."""
 
     def test_setup_piper_script_uses_lf_and_valid_bash_syntax(self) -> None:
         script_path = os.path.join(_PROJECT_ROOT, "scripts", "setup_piper.sh")

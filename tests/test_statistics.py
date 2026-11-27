@@ -6,9 +6,6 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock
 
-from fastapi.testclient import TestClient
-
-from jonibox.api.server import create_app
 from jonibox.audio_engine import AudioEngine, PlaybackStatus
 from jonibox.config_manager import ConfigManager
 from jonibox.library_scanner import LibraryScanner
@@ -310,60 +307,6 @@ class TestPlaybackStatistics(unittest.TestCase):
         self.assertEqual(data["album_stats"]["play_count"], 1)
         self.assertEqual(data["tracks"]["01 - Lied 1.mp3"]["aborted_count"], 1)
         self.assertAlmostEqual(data["tracks"]["01 - Lied 1.mp3"]["total_listen_seconds"], 25.0)
-
-    def test_api_statistics_endpoint_and_upload_preservation(self) -> None:
-        # Accumulate stats for Album A
-        self.sm.on_tag_placed("TAG_A", now=1000.0)
-        self.driver.time_pos = 95.0
-        self.sm.update(now=1095.0)
-        self.sm.on_tag_removed("TAG_A", now=1095.0)
-        self.sm.update(now=1110.0)
-
-        app = create_app(
-            config_manager=self.config_manager,
-            state_machine=self.sm,
-            library_scanner=self.scanner,
-        )
-        client = TestClient(app)
-
-        # Fetch by tag_id and by folder name
-        resp_by_tag = client.get("/api/library/TAG_A/statistics")
-        self.assertEqual(resp_by_tag.status_code, 200)
-        payload = resp_by_tag.json()
-        self.assertEqual(payload["tag_id"], "TAG_A")
-        self.assertEqual(payload["album_stats"]["play_count"], 1)
-        self.assertEqual(payload["tracks"]["01 - Intro.mp3"]["completed_count"], 1)
-
-        resp_by_folder = client.get("/api/library/Album_A/statistics")
-        self.assertEqual(resp_by_folder.status_code, 200)
-        self.assertEqual(resp_by_folder.json(), payload)
-
-        # Unknown album returns 404
-        missing_resp = client.get("/api/library/DOES_NOT_EXIST/statistics")
-        self.assertEqual(missing_resp.status_code, 404)
-
-        # Re-upload Album A without statistics.json -> existing statistics.json must be preserved
-        upload_resp = client.post(
-            "/api/library/upload",
-            data={
-                "tag_id": "TAG_A",
-                "titel": "Die drei ??? - Gespensterschloss (Neu)",
-                "interpret": "Die drei ???",
-                "folder_name": "Album_A",
-            },
-            files=[
-                ("audio", ("01 - Intro.mp3", b"ID3NEW", "audio/mpeg")),
-                ("audio", ("02 - Hauptteil.mp3", b"ID3NEW", "audio/mpeg")),
-            ],
-        )
-        self.assertEqual(upload_resp.status_code, 200)
-
-        after_resp = client.get("/api/library/TAG_A/statistics")
-        self.assertEqual(after_resp.status_code, 200)
-        after_data = after_resp.json()
-        self.assertEqual(after_data["titel"], "Die drei ??? - Gespensterschloss (Neu)")
-        self.assertEqual(after_data["album_stats"]["play_count"], 1)
-        self.assertEqual(after_data["tracks"]["01 - Intro.mp3"]["completed_count"], 1)
 
     def test_prev_track_skip_seek_completion_and_bedtime_abort(self) -> None:
         self.sm.on_tag_placed("TAG_A", now=1000.0)

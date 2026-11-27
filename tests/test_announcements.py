@@ -11,8 +11,6 @@ import unittest
 from unittest.mock import MagicMock, patch
 import wave
 
-from fastapi.testclient import TestClient
-
 from jonibox.announcement_manager import (
     DEFAULT_ANNOUNCEMENT_PRESETS,
     DEFAULT_VOICE_CAPTION,
@@ -21,7 +19,6 @@ from jonibox.announcement_manager import (
     MAX_AUDIO_UPLOAD_BYTES,
     AnnouncementManager,
 )
-from jonibox.api.server import create_app
 from jonibox.audio_engine import AudioEngine, PlaybackStatus
 from jonibox.config_manager import AnnouncementConfig, ConfigManager, JoniBoxConfig
 from jonibox.display_manager import DisplayManager
@@ -451,109 +448,6 @@ class TestAnnouncementOverlayAndRenderer(unittest.TestCase):
                 fake_pg.event.get.return_value = [dismiss_event]
                 renderer._process_events(ScreenMode.IDLE)
                 self.assertFalse(sm.is_announcement_active())
-
-
-class TestAnnouncementAPIAndWebApp(unittest.TestCase):
-    """Tests for /announce HTML web-app and /api/announce/* FastAPI endpoints."""
-
-    def _build_client(
-        self,
-        tmpdir: str,
-        api_token: str = "",
-    ) -> tuple[TestClient, StateMachine, ConfigManager]:
-        _create_album(tmpdir, "Alb", "TAG1", "Album")
-        cm = ConfigManager(config_path=os.path.join(tmpdir, "config.json"))
-        if api_token:
-            cm.update({"network": {"api_token": api_token}})
-        scanner = LibraryScanner(tmpdir)
-        scanner.scan()
-        engine = MagicMock(spec=AudioEngine)
-        engine.max_hardware_limit = 60
-        engine.virtual_volume = 35.0
-        sm = StateMachine(cm, scanner, engine)
-        ann_mgr = AnnouncementManager(temp_dir=os.path.join(tmpdir, "ann_tmp"))
-        app = create_app(cm, sm, scanner, announcement_manager=ann_mgr)
-        return (TestClient(app), sm, cm)
-
-    def test_public_webapp_and_authenticated_api_flow(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir:
-            client, sm, cm = self._build_client(tmpdir, api_token="geheim123")
-
-            # Unified root PWA HTML and assets load without auth; /announce legacy route is removed.
-            html_resp = client.get("/")
-            self.assertEqual(html_resp.status_code, 200)
-            self.assertIn("JoniBox Eltern-App", html_resp.text)
-            self.assertEqual(client.get("/announce").status_code, 404)
-
-            match = re.search(r'/web/assets/[^"\']+\.js', html_resp.text)
-            self.assertIsNotNone(match, f"Expected Vite JS bundle in HTML, got: {html_resp.text}")
-            assert match is not None
-
-            bundle_resp = client.get(match.group(0))
-            self.assertEqual(bundle_resp.status_code, 200)
-            self.assertIn("X-API-Token", bundle_resp.text)
-            self.assertIn("MediaRecorder", bundle_resp.text)
-            self.assertIn("capture", bundle_resp.text)
-
-            # Protected API rejects missing token.
-            self.assertEqual(client.get("/api/announce/presets").status_code, 401)
-
-            headers = {"X-API-Token": "geheim123"}
-            presets_resp = client.get("/api/announce/presets", headers=headers)
-            self.assertEqual(presets_resp.status_code, 200)
-            self.assertEqual(len(presets_resp.json()["presets"]), len(DEFAULT_ANNOUNCEMENT_PRESETS))
-
-            with patch.object(AnnouncementManager, "detect_tts_backend", return_value=None):
-                tts_resp = client.post(
-                    "/api/announce/tts",
-                    headers=headers,
-                    json={"preset_id": "essen", "resume_playback": True},
-                )
-            self.assertEqual(tts_resp.status_code, 200)
-            body = tts_resp.json()
-            self.assertTrue(body["announcement"]["active"])
-            self.assertEqual(body["announcement"]["text"], "Essen ist fertig!")
-
-            status_resp = client.get("/api/status", headers=headers)
-            self.assertEqual(status_resp.status_code, 200)
-            self.assertTrue(status_resp.json()["announcement"]["active"])
-
-            dismiss_resp = client.post("/api/announce/dismiss", headers=headers)
-            self.assertEqual(dismiss_resp.status_code, 200)
-            self.assertTrue(dismiss_resp.json()["dismissed"])
-            self.assertFalse(sm.is_announcement_active())
-
-            # Empty text -> HTTP 400
-            bad_tts = client.post("/api/announce/tts", headers=headers, json={"text": "   "})
-            self.assertEqual(bad_tts.status_code, 400)
-
-            # Audio upload (.wav)
-            audio_resp = client.post(
-                "/api/announce/audio",
-                headers=headers,
-                files={"file": ("clip.wav", b"RIFF1234", "audio/wav")},
-                data={"text": "Hallo Schatz!", "resume_playback": "true"},
-            )
-            self.assertEqual(audio_resp.status_code, 200)
-            self.assertEqual(audio_resp.json()["announcement"]["text"], "Hallo Schatz!")
-            sm.dismiss_announcement()
-
-            # Unsupported extension -> HTTP 400
-            bad_audio = client.post(
-                "/api/announce/audio",
-                headers=headers,
-                files={"file": ("virus.exe", b"MZ", "application/octet-stream")},
-            )
-            self.assertEqual(bad_audio.status_code, 400)
-
-            # Disabled announcements -> HTTP 403
-            cm.update({"announcement": {"enabled": False}})
-            disabled_resp = client.post(
-                "/api/announce/tts",
-                headers=headers,
-                json={"text": "Test"},
-            )
-            self.assertEqual(disabled_resp.status_code, 403)
 
 
 if __name__ == "__main__":

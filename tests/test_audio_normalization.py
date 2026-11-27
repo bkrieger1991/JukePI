@@ -8,13 +8,10 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from fastapi.testclient import TestClient
-
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
-from jonibox.api.server import create_app
 from jonibox.audio_engine import AudioEngine
 from jonibox.config_manager import AudioNormalizationConfig, ConfigManager, JoniBoxConfig
 from jonibox.library_scanner import LibraryScanner
@@ -214,44 +211,6 @@ class TestAudioEngineNormalization(unittest.TestCase):
             self.assertIn(["set_property", "replaygain-clip", "no"], commands)
             self.assertIn(["set_property", "af", ""], commands)
             self.assertLessEqual(sm.get_real_volume(), 50.0)
-
-
-class TestSettingsRESTAndWebApp(unittest.TestCase):
-    """Tests for /api/settings audio_normalization round-trip and PWA settings view."""
-
-    def test_settings_api_and_pwa_controls(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir:
-            cfg_mgr = ConfigManager(config_path=os.path.join(tmpdir, "config.json"))
-            scanner = LibraryScanner(music_dir=os.path.join(tmpdir, "music"))
-            scanner.scan()
-            engine = AudioEngine(socket_path=os.path.join(tmpdir, "mpv.sock"))
-            engine.send_command = lambda cmd, timeout=0.2: {"error": "success"}  # type: ignore[method-assign]
-            sm = StateMachine(config_manager=cfg_mgr, library_scanner=scanner, audio_engine=engine)
-            app = create_app(config_manager=cfg_mgr, state_machine=sm, library_scanner=scanner)
-            client = TestClient(app)
-
-            res = client.post(
-                "/api/settings",
-                json={
-                    "audio_normalization": {
-                        "enabled": True,
-                        "mode": "track",
-                        "radio_leveling_enabled": False,
-                    }
-                },
-            )
-            self.assertEqual(res.status_code, 200)
-            body = res.json()
-            self.assertEqual(body["audio_normalization"]["mode"], "track")
-            self.assertFalse(body["audio_normalization"]["radio_leveling_enabled"])
-
-            idx_resp = client.get("/")
-            self.assertEqual(idx_resp.status_code, 200)
-            js_assets = [a for a in re.findall(r'src="(/web/assets/[^"]+\.js)"', idx_resp.text)]
-            self.assertTrue(js_assets)
-            bundle_resp = client.get(js_assets[0])
-            self.assertEqual(bundle_resp.status_code, 200)
-            self.assertIn("ReplayGain", bundle_resp.text)
 
 
 if __name__ == "__main__":

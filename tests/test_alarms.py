@@ -10,8 +10,6 @@ import types
 import unittest
 from unittest.mock import MagicMock, patch
 
-from fastapi.testclient import TestClient
-
 from jonibox.alarm_manager import (
     AlarmEntry,
     AlarmManager,
@@ -19,7 +17,6 @@ from jonibox.alarm_manager import (
     validate_sound_filename,
 )
 from jonibox.announcement_manager import AnnouncementManager
-from jonibox.api.server import create_app
 from jonibox.audio_engine import AudioEngine
 from jonibox.config_manager import ConfigManager
 from jonibox.display_manager import DisplayManager
@@ -369,68 +366,6 @@ class TestAlarmOverlayAPIAndManager(unittest.TestCase):
                 ]
                 renderer._process_events(ScreenMode.IDLE)
                 self.assertFalse(sm.is_alarm_active())
-
-    def test_alarm_rest_api_and_manager_views(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir:
-            alarms_dir = os.path.join(tmpdir, "Alarms")
-            os.makedirs(alarms_dir, exist_ok=True)
-            with open(os.path.join(alarms_dir, "guten_morgen.mp3"), "wb") as handle:
-                handle.write(b"ID3")
-
-            cm = ConfigManager(config_path=os.path.join(tmpdir, "config.json"))
-            cm.update({"network": {"api_token": "secret"}})
-            scanner = LibraryScanner(tmpdir)
-            engine = MagicMock(spec=AudioEngine)
-            engine.max_hardware_limit = 60
-            engine.virtual_volume = 35.0
-            alarm_mgr = AlarmManager(
-                alarms_file=os.path.join(tmpdir, "alarms.json"),
-                alarms_dir=alarms_dir,
-            )
-            sm = StateMachine(cm, scanner, engine, alarm_manager=alarm_mgr)
-            app = create_app(cm, sm, scanner, alarm_manager=alarm_mgr)
-            client = TestClient(app)
-
-            self.assertEqual(client.get("/api/alarms").status_code, 401)
-            headers = {"X-API-Token": "secret"}
-
-            sounds_resp = client.get("/api/alarms/sounds", headers=headers)
-            self.assertEqual(sounds_resp.status_code, 200)
-            self.assertEqual(sounds_resp.json()["sounds"][0]["filename"], "guten_morgen.mp3")
-
-            create_resp = client.post(
-                "/api/alarms",
-                headers=headers,
-                json={
-                    "label": "Schultag",
-                    "time": "06:45",
-                    "weekdays": [0, 1, 2, 3, 4],
-                    "sound": "guten_morgen.mp3",
-                    "target_volume": 60,
-                },
-            )
-            self.assertEqual(create_resp.status_code, 200)
-            alarm_id = create_resp.json()["alarm"]["id"]
-
-            # Reject path traversal or non-mp3 sound.
-            bad_sound = client.post(
-                "/api/alarms",
-                headers=headers,
-                json={"label": "Bad", "time": "07:00", "sound": "../hack.mp3"},
-            )
-            self.assertEqual(bad_sound.status_code, 400)
-
-            self.assertEqual(
-                client.post(f"/api/alarms/{alarm_id}/test", headers=headers).status_code,
-                200,
-            )
-            status_json = client.get("/api/status", headers=headers).json()
-            self.assertEqual(status_json["alarm"]["state"], "ringing")
-            self.assertEqual(status_json["alarm"]["label"], "Schultag")
-
-            # Dismiss via API.
-            self.assertEqual(client.post("/api/alarms/dismiss", headers=headers).status_code, 200)
-            self.assertFalse(sm.is_alarm_active())
 
 
 if __name__ == "__main__":

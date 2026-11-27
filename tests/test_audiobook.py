@@ -6,9 +6,6 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock
 
-from fastapi.testclient import TestClient
-
-from jonibox.api.server import create_app
 from jonibox.audio_engine import AudioEngine, PlaybackStatus
 from jonibox.config_manager import ConfigManager
 from jonibox.library_scanner import LibraryScanner
@@ -307,46 +304,6 @@ class TestStateMachineAudiobookResume(unittest.TestCase):
             self.audio.load_album_files.call_args.kwargs,
             {"start_index": 1, "start_time_pos": 0.0},
         )
-
-
-class TestAudiobookUploadAPI(unittest.TestCase):
-    """Tests for uploading audiobooks with audiobook=true via the REST API."""
-
-    def test_api_upload_audiobook_flag(self) -> None:
-        tmpdir = tempfile.TemporaryDirectory()
-        self.addCleanup(tmpdir.cleanup)
-
-        music_dir = os.path.join(tmpdir.name, "music")
-        os.makedirs(music_dir, exist_ok=True)
-        config_manager = ConfigManager(config_path=os.path.join(tmpdir.name, "config.json"))
-        config_manager.save()
-        scanner = LibraryScanner(music_dir=music_dir)
-        scanner.scan()
-
-        audio_engine = AudioEngine(socket_path=os.path.join(tmpdir.name, "mpvsocket"))
-        audio_engine.send_command = lambda cmd, timeout=0.2: {"error": "success"}  # type: ignore[method-assign]
-        audio_engine.poll_status = lambda fallback_time_pos=0.0: PlaybackStatus()  # type: ignore[method-assign]
-        sm = StateMachine(config_manager, scanner, audio_engine)
-
-        # Direct API upload with audiobook form parameter
-        app_fastapi = create_app(
-            config_manager=config_manager,
-            state_machine=sm,
-            library_scanner=scanner,
-        )
-        client = TestClient(app_fastapi)
-        upload_resp = client.post(
-            "/api/library/upload",
-            data={
-                "tag_id": "API_BOOK",
-                "titel": "API Hörbuch",
-                "interpret": "Sprecher",
-                "audiobook": "true",
-            },
-            files={"audio": ("01 - Start.mp3", _make_minimal_mp3_bytes(), "audio/mpeg")},
-        )
-        self.assertEqual(upload_resp.status_code, 200)
-        self.assertTrue(upload_resp.json()["album"]["audiobook"])
 
 
 if __name__ == "__main__":

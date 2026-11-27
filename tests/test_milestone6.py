@@ -115,25 +115,6 @@ class TestInstallScriptAndKioskConfig(unittest.TestCase):
         for token in required_tokens:
             self.assertIn(token, self.text, f"Missing expected directive: {token}")
 
-    def test_setup_smb_script_uses_unix_lf_and_valid_bash_syntax(self) -> None:
-        setup_smb_path = os.path.join(REPO_ROOT, "scripts", "setup_smb.sh")
-        self.assertTrue(os.path.isfile(setup_smb_path))
-        with open(setup_smb_path, "rb") as handle:
-            raw_bytes = handle.read()
-        self.assertNotIn(b"\r\n", raw_bytes, "scripts/setup_smb.sh must use LF line endings.")
-        self.assertTrue(raw_bytes.startswith(b"#!/usr/bin/env bash\n"))
-
-        bash_exe = _find_posix_bash()
-        if bash_exe:
-            proc = subprocess.run(
-                [bash_exe, "-n", "scripts/setup_smb.sh"],
-                cwd=REPO_ROOT,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertEqual(proc.returncode, 0, f"bash -n setup_smb.sh failed: {proc.stderr}")
-
     def test_bash_helpers_are_idempotent_on_repeated_runs(self) -> None:
         bash_exe = _find_posix_bash()
         if not bash_exe:

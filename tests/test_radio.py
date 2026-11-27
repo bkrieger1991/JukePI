@@ -8,9 +8,6 @@ import unittest
 from unittest.mock import MagicMock, patch
 import zipfile
 
-from fastapi.testclient import TestClient
-
-from jonibox.api.server import create_app
 from jonibox.audio_engine import AudioEngine, PlaybackStatus
 from jonibox.config_manager import ConfigManager, JoniBoxConfig, RadioConfig
 from jonibox.library_scanner import (
@@ -394,102 +391,6 @@ class TestRadioTouchUI(unittest.TestCase):
             ps.handle_event(ev, state)
             state.next_track.assert_not_called()
 
-
-class TestRadioAPIEndpoints(unittest.TestCase):
-    """Tests for FastAPI radio upload, library listing, status, and statistics."""
-
-    def setUp(self) -> None:
-        self.tmpdir = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmpdir.cleanup)
-        self.music_dir = os.path.join(self.tmpdir.name, "music")
-        os.makedirs(self.music_dir, exist_ok=True)
-        self.cfg = ConfigManager(config_path=os.path.join(self.tmpdir.name, "config.json"))
-        self.cfg.save()
-        self.scanner = LibraryScanner(self.music_dir)
-        self.scanner.scan()
-        self.audio = AudioEngine(socket_path=os.path.join(self.tmpdir.name, "mpvsock"))
-        self.audio.send_command = lambda cmd, timeout=0.2: {"error": "success"}  # type: ignore[method-assign]
-        self.audio.poll_status = lambda fallback_time_pos=0.0: PlaybackStatus(  # type: ignore[method-assign]
-            time_pos=5.0,
-            duration=0.0,
-            icy_title="Maus-Song",
-        )
-        self.sm = StateMachine(self.cfg, self.scanner, self.audio)
-        self.app = create_app(self.cfg, self.sm, self.scanner)
-        self.client = TestClient(self.app)
-
-    def test_upload_radio_zip_and_status_and_statistics(self) -> None:
-        # Reject audio-less regular album upload
-        bad_album_zip = _build_zip_bytes(
-            {"Broken/album.json": json.dumps({"tag_id": "T_BAD", "titel": "Empty"}).encode("utf-8")}
-        )
-        res_bad = self.client.post(
-            "/api/library/upload",
-            files={"file": ("empty.zip", bad_album_zip, "application/zip")},
-        )
-        self.assertEqual(res_bad.status_code, 400)
-
-        # Reject unsafe radio URL
-        bad_radio_zip = _build_zip_bytes(
-            {
-                "Unsafe/album.json": json.dumps(
-                    {"tag_id": "T_UNSAFE", "type": "radio", "titel": "Bad", "stream_url": "file:///x.mp3"}
-                ).encode("utf-8")
-            }
-        )
-        res_unsafe = self.client.post(
-            "/api/library/upload",
-            files={"file": ("bad_radio.zip", bad_radio_zip, "application/zip")},
-        )
-        self.assertEqual(res_unsafe.status_code, 400)
-
-        # Accept valid audio-less radio ZIP
-        radio_manifest = {
-            "tag_id": "TAG_RADIO_API",
-            "type": "radio",
-            "titel": "Radio TEDDY",
-            "interpret": "Kinderradio",
-            "stream_url": "https://stream.radioteddy.de/live.mp3",
-            "stations": [
-                {
-                    "name": "Radio TEDDY",
-                    "stream_url": "https://stream.radioteddy.de/live.mp3",
-                    "subtitle": "Hits",
-                }
-            ],
-        }
-        radio_zip = _build_zip_bytes(
-            {
-                "Radio_TEDDY/album.json": json.dumps(radio_manifest).encode("utf-8"),
-                "Radio_TEDDY/cover.jpg": b"JPG",
-            }
-        )
-        res_ok = self.client.post(
-            "/api/library/upload",
-            files={"file": ("radio.zip", radio_zip, "application/zip")},
-        )
-        self.assertEqual(res_ok.status_code, 200)
-        uploaded = res_ok.json()["album"]
-        self.assertEqual(uploaded["type"], "radio")
-        self.assertEqual(uploaded["station_count"], 1)
-
-        lib_res = self.client.get("/api/library")
-        self.assertEqual(lib_res.status_code, 200)
-        self.assertEqual(lib_res.json()["albums"][0]["media_type"], "radio")
-
-        self.sm.on_tag_placed("TAG_RADIO_API", now=100.0)
-        self.sm.update(now=101.0)
-        self.sm.update(now=115.0)
-        status_res = self.client.get("/api/status").json()
-        self.assertEqual(status_res["media_type"], "radio")
-        self.assertTrue(status_res["is_live"])
-        self.assertEqual(status_res["radio_state"], "live")
-        self.assertEqual(status_res["playback"]["station_name"], "Radio TEDDY")
-
-        stats_res = self.client.get("/api/library/statistics").json()
-        self.assertEqual(stats_res["summary"]["total_album_plays"], 1)
-        self.assertEqual(stats_res["summary"]["total_track_plays"], 0)
-        self.assertEqual(stats_res["summary"]["total_album_completions"], 0)
 
 if __name__ == "__main__":
     unittest.main()

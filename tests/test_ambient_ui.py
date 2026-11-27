@@ -9,9 +9,6 @@ import types
 import unittest
 from unittest.mock import MagicMock, patch
 
-from fastapi.testclient import TestClient
-
-from jonibox.api.server import create_app
 from jonibox.audio_engine import AudioEngine
 from jonibox.config_manager import ConfigManager, DisplayConfig, JoniBoxConfig
 from jonibox.library_scanner import Album, LibraryScanner
@@ -441,42 +438,18 @@ class TestAmbientPlayerAndOverlayIntegration(unittest.TestCase):
 
 
 class TestAmbientSettingsIntegration(unittest.TestCase):
-    """Tests for DisplayConfig, /api/settings, SettingsView, and Mobile Web-App."""
+    """Tests for DisplayConfig ambient_ui_enabled persistence."""
 
-    def test_config_and_api_settings_roundtrip_plus_webapp_toggle(self) -> None:
+    def test_config_roundtrip_ambient_ui_toggle(self) -> None:
         self.assertTrue(DisplayConfig().ambient_ui_enabled)
         self.assertFalse(DisplayConfig.from_dict({"ambient_ui_enabled": "false"}).ambient_ui_enabled)
 
         with tempfile.TemporaryDirectory() as tmpdir:
             cfg_path = os.path.join(tmpdir, "config.json")
-            music_dir = os.path.join(tmpdir, "music")
-            os.makedirs(music_dir, exist_ok=True)
             cfg_mgr = ConfigManager(config_path=cfg_path)
-            scanner = LibraryScanner(music_dir=music_dir)
-            audio = MagicMock(spec=AudioEngine)
-            sm = StateMachine(cfg_mgr, scanner, audio)
-            app = create_app(cfg_mgr, sm, scanner)
-
-            client = TestClient(app)
-            initial = client.get("/api/settings").json()
-            self.assertTrue(initial["display"]["ambient_ui_enabled"])
-
-            updated = client.post(
-                "/api/settings",
-                json={"display": {"ambient_ui_enabled": False}},
-            ).json()
-            self.assertFalse(updated["display"]["ambient_ui_enabled"])
-
+            cfg_mgr.update({"display": {"ambient_ui_enabled": False}})
             reloaded = ConfigManager(config_path=cfg_path).get_config()
             self.assertFalse(reloaded.display.ambient_ui_enabled)
-
-            idx_resp = client.get("/")
-            self.assertEqual(idx_resp.status_code, 200)
-            js_assets = [a for a in re.findall(r'src="(/web/assets/[^"]+\.js)"', idx_resp.text)]
-            self.assertTrue(js_assets)
-            bundle_resp = client.get(js_assets[0])
-            self.assertEqual(bundle_resp.status_code, 200)
-            self.assertIn("Dynamische Cover-Farben (Ambient UI)", bundle_resp.text)
 
 
 if __name__ == "__main__":

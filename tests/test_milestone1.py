@@ -54,7 +54,10 @@ class TestConfigManager(unittest.TestCase):
         self.assertEqual(cfg.display.idle_timeout_seconds, 300)
         self.assertTrue(cfg.display.sleep_mode_enabled)
         self.assertFalse(cfg.usage_limits.enabled)
-        self.assertEqual(cfg.network.api_port, 8080)
+        self.assertEqual(cfg.cloud.server_url, "https://jonibox.example.com")
+        self.assertEqual(cfg.cloud.heartbeat_interval_seconds, 30)
+        self.assertEqual(cfg.cloud.max_download_rate_kbps, 0)
+        self.assertEqual(cfg.cloud.min_free_disk_mb, 500)
 
     def test_missing_and_corrupt_config_fallback_to_defaults(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -81,7 +84,12 @@ class TestConfigManager(unittest.TestCase):
                 "playback": {"grace_period_seconds": 0, "seek_step_seconds": -5},
                 "display": {"idle_timeout_seconds": 2, "sleep_mode_enabled": "false"},
                 "usage_limits": {"enabled": "true", "morning_start": "99:99"},
-                "network": {"api_port": 70000, "api_token": None},
+                "cloud": {
+                    "server_url": "ftp://invalid.local",
+                    "heartbeat_interval_seconds": 999,
+                    "max_download_rate_kbps": -10,
+                    "min_free_disk_mb": 10,
+                },
             }
         )
 
@@ -96,8 +104,10 @@ class TestConfigManager(unittest.TestCase):
         self.assertFalse(cfg.display.sleep_mode_enabled)
         self.assertTrue(cfg.usage_limits.enabled)
         self.assertEqual(cfg.usage_limits.morning_start, "07:00")
-        self.assertEqual(cfg.network.api_port, 65535)
-        self.assertEqual(cfg.network.api_token, "")
+        self.assertEqual(cfg.cloud.server_url, "https://jonibox.example.com")
+        self.assertEqual(cfg.cloud.heartbeat_interval_seconds, 300)
+        self.assertEqual(cfg.cloud.max_download_rate_kbps, 0)
+        self.assertEqual(cfg.cloud.min_free_disk_mb, 50)
 
     def test_partial_update_and_atomic_save(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
