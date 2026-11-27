@@ -24,9 +24,11 @@
     "weekend_morning_start": "08:00",
     "weekend_evening_end": "21:00"
   },
-  "network": {
-    "api_port": 8080,
-    "api_token": ""
+  "cloud": {
+    "server_url": "https://jonibox.example.com",
+    "heartbeat_interval_seconds": 30,
+    "max_download_rate_kbps": 0,
+    "min_free_disk_mb": 500
   },
   "radio": {
     "enabled": true,

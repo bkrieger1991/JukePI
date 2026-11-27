@@ -173,20 +173,32 @@ class UsageLimitsConfig:
 
 
 @dataclass
-class NetworkConfig:
-    """Local REST API server networking configuration."""
+class CloudConfig:
+    """Outbound JoniBox Cloud server connection and sync throttling configuration."""
 
-    api_port: int = 8080
-    api_token: str = ""
+    server_url: str = "https://jonibox.example.com"
+    heartbeat_interval_seconds: int = 30
+    max_download_rate_kbps: int = 0
+    min_free_disk_mb: int = 500
 
     @classmethod
-    def from_dict(cls, data: Any) -> "NetworkConfig":
-        """Build a validated NetworkConfig from a raw dictionary."""
+    def from_dict(cls, data: Any) -> "CloudConfig":
+        """Build a validated CloudConfig from a raw dictionary."""
         raw = data if isinstance(data, dict) else {}
-        token = raw.get("api_token", "")
+        raw_url = str(raw.get("server_url") or "https://jonibox.example.com").strip().rstrip("/")
+        if not raw_url.startswith(("http://", "https://")):
+            raw_url = "https://jonibox.example.com"
         return cls(
-            api_port=_clamp_int(raw.get("api_port"), 8080, 1, 65535),
-            api_token=str(token) if token is not None else "",
+            server_url=raw_url,
+            heartbeat_interval_seconds=_clamp_int(
+                raw.get("heartbeat_interval_seconds"), 30, 5, 300
+            ),
+            max_download_rate_kbps=_clamp_int(
+                raw.get("max_download_rate_kbps"), 0, 0, 100000
+            ),
+            min_free_disk_mb=_clamp_int(
+                raw.get("min_free_disk_mb"), 500, 50, 50000
+            ),
         )
 
 
@@ -287,7 +299,7 @@ class JoniBoxConfig:
     playback: PlaybackConfig = field(default_factory=PlaybackConfig)
     display: DisplayConfig = field(default_factory=DisplayConfig)
     usage_limits: UsageLimitsConfig = field(default_factory=UsageLimitsConfig)
-    network: NetworkConfig = field(default_factory=NetworkConfig)
+    cloud: CloudConfig = field(default_factory=CloudConfig)
     radio: RadioConfig = field(default_factory=RadioConfig)
     announcement: AnnouncementConfig = field(default_factory=AnnouncementConfig)
     audio_normalization: AudioNormalizationConfig = field(default_factory=AudioNormalizationConfig)
@@ -304,7 +316,7 @@ class JoniBoxConfig:
             playback=PlaybackConfig.from_dict(raw.get("playback")),
             display=DisplayConfig.from_dict(raw.get("display")),
             usage_limits=UsageLimitsConfig.from_dict(raw.get("usage_limits")),
-            network=NetworkConfig.from_dict(raw.get("network")),
+            cloud=CloudConfig.from_dict(raw.get("cloud")),
             radio=RadioConfig.from_dict(raw.get("radio")),
             announcement=AnnouncementConfig.from_dict(raw.get("announcement")),
             audio_normalization=AudioNormalizationConfig.from_dict(
@@ -366,18 +378,15 @@ def resolve_alarms_file() -> str:
     return os.path.join(_REPO_ROOT, "alarms.json")
 
 
-def resolve_ca_cert_path() -> str:
-    """Resolve the public Local Root CA certificate path for HTTPS onboarding."""
-    env_path = os.environ.get("JONIBOX_CA_CERT_PATH")
+def resolve_credentials_path() -> str:
+    """Resolve the persistent device_credentials.json path (chmod 600 on POSIX)."""
+    env_path = os.environ.get("JONIBOX_CREDENTIALS_PATH")
     if env_path:
         return env_path
-    for candidate in (
-        "/etc/jonibox/certs/rootCA.crt",
-        "/home/jonibox/certs/rootCA.crt",
-    ):
-        if os.path.isfile(candidate):
-            return candidate
-    return "/etc/jonibox/certs/rootCA.crt"
+    pi_home = "/home/jonibox"
+    if os.path.isdir(pi_home):
+        return os.path.join(pi_home, "device_credentials.json")
+    return os.path.join(_REPO_ROOT, "device_credentials.json")
 
 
 def resolve_piper_dir() -> str:

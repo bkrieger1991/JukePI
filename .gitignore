@@ -67,6 +67,7 @@ venv.bak/
 *.tmp
 *.pid
 *.sock
+device_credentials.json
 
 # IDE & OS metadata
 .vscode/

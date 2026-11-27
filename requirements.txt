@@ -1,9 +1,8 @@
-# JoniBox Core / REST API & Tests
+# JoniBox Core, Cloud Device Agent & Tests
 Pillow>=10.0.0
-fastapi>=0.110.0
-uvicorn>=0.23.0
-python-multipart>=0.0.9
 httpx>=0.27.0
+websockets>=13.0
+segno>=1.6.0
 
 # Raspberry Pi hardware/kiosk packages (installed on the Pi via jonibox-install.sh / apt):
 # pygame>=2.5.0
