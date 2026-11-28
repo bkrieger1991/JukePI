@@ -3,6 +3,7 @@ using JoniBox.Cloud.Web.Auth;
 using JoniBox.Cloud.Web.Components;
 using JoniBox.Cloud.Web.Data;
 using JoniBox.Cloud.Web.Endpoints;
+using JoniBox.Cloud.Web.Media;
 using JoniBox.Cloud.Web.Options;
 using JoniBox.Cloud.Web.Realtime;
 using JoniBox.Cloud.Web.Services;
@@ -69,6 +70,9 @@ builder.Services.AddScoped(sp =>
     sp.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContext());
 
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddHttpClient();
+builder.Services.AddHttpClient(RadioBrowserProvider.HttpClientName);
+builder.Services.AddHttpClient(CoverLookupService.HttpClientName);
 builder.Services.AddSingleton<IDeviceEventBus, DeviceEventBus>();
 builder.Services.AddSingleton<IDeviceConnectionManager, DeviceConnectionManager>();
 builder.Services.AddSingleton<DeviceWebSocketHandler>();
@@ -82,6 +86,11 @@ builder.Services.AddScoped<IDeviceCommandService, DeviceCommandService>();
 builder.Services.AddScoped<IAlarmService, AlarmService>();
 builder.Services.AddScoped<IAnnouncementService, AnnouncementService>();
 builder.Services.AddScoped<ILibraryService, LibraryService>();
+builder.Services.AddScoped<IRadioBrowserProvider, RadioBrowserProvider>();
+builder.Services.AddScoped<ICoverLookupService, CoverLookupService>();
+builder.Services.AddScoped<IReplayGainService, ReplayGainService>();
+builder.Services.AddScoped<IUploadInspectService, UploadInspectService>();
+builder.Services.AddScoped<IMediaPackagerService, MediaPackagerService>();
 builder.Services.AddSingleton<IStorageCleanupService, StorageCleanupService>();
 builder.Services.AddHostedService<StorageCleanupWorker>();
 
@@ -231,6 +240,7 @@ app.MapDeviceGatewayEndpoints();
 app.MapDeviceSyncEndpoints();
 app.MapAnnouncementEndpoints();
 app.MapMediaEndpoints();
+app.MapUploadEndpoints();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 
