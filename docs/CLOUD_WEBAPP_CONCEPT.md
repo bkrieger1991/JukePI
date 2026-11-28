@@ -564,7 +564,7 @@ JoniBox/
   4. `Settings.razor`: Alle `config.json`-Einstellungen (Volume Cap, Schlafenszeit, Display/Ambient UI, Webradio, Piper TTS, ReplayGain), Geräte-Verwaltung (Umbenennen, Neustart, Herunterfahren, Entkoppeln), Haushalts-Mitglieder & Einladungslinks.
 - **Exit Criteria:** Live-Status, Lautstärke, Wecker, Einstellungen und Statistiken laufen Ende-zu-Ende über Blazor Server ↔ WSS ↔ Pi; offline geänderte Wecker/Settings syncen sich automatisch beim Reconnect.
 
-### Phase C4: Eltern-Durchsagen (TTS & Sprachaufnahme) `[PLANNED]`
+### Phase C4: Eltern-Durchsagen (TTS & Sprachaufnahme) `[DONE]`
 - **Aufgaben (Cloud & JS-Interop):**
   1. `AnnouncementService`: Curated German Presets, Freitext-TTS (`COMMAND: ANNOUNCE_TTS`), Dismiss (`COMMAND: ANNOUNCE_DISMISS`).
   2. Minimal API `POST /api/devices/{deviceId}/announce/audio` (Cookie-Auth + Haushalts-Check, speichert `EphemeralBlob` mit TTL 5 Min., sendet `COMMAND: ANNOUNCE_AUDIO`), `GET /api/device/ephemeral/{blobId}` (Device-Auth) sowie `StorageCleanupWorker` (bereinigt abgelaufene Blobs/Upload-Sessions/Pairing-Sessions).
