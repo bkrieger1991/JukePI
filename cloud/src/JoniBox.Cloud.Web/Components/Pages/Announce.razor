@@ -1,13 +1,780 @@
 @page "/announce"
 @attribute [Authorize]
+@implements IAsyncDisposable
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject IHouseholdContext HouseholdContext
+@inject IAnnouncementService Announcements
+@inject IDeviceEventBus EventBus
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
 
 <PageTitle>Durchsagen – JoniBox Cloud</PageTitle>
 
-<MudText Typo="Typo.h4" Style="font-weight: 700;" Class="mb-2">Eltern-Durchsagen</MudText>
-<MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
-    Sende gesprochene Textdurchsagen oder persönliche Sprachnachrichten direkt an deine JoniBox.
-</MudText>
+<div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-4">
+    <div>
+        <MudText Typo="Typo.h4" Style="font-weight: 700;">Eltern-Durchsagen</MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary">
+            Sende schnelle Text-Durchsagen oder persönliche Sprachnachrichten direkt an deine JoniBox.
+            @if (_selectedDevice is not null)
+            {
+                <span> · @_selectedDevice.Name</span>
+            }
+        </MudText>
+    </div>
+</div>
 
-<MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
-    Text-to-Speech-Presets und mobile Sprachaufnahmen werden in Phase C4 aktiviert.
-</MudAlert>
+@if (_selectedDevice is null)
+{
+    <MudPaper Class="pa-6" Elevation="1" Style="border: 1px solid #2E374A;">
+        <MudStack Spacing="3">
+            <div class="d-flex align-center gap-3">
+                <MudIcon Icon="@Icons.Material.Rounded.Campaign" Size="Size.Large" Color="Color.Primary" />
+                <div>
+                    <MudText Typo="Typo.h6">Keine JoniBox ausgewählt</MudText>
+                    <MudText Typo="Typo.body2" Color="Color.Secondary">
+                        Kopple zuerst eine JoniBox, um Durchsagen und Sprachnachrichten zu senden.
+                    </MudText>
+                </div>
+            </div>
+            <div>
+                <MudButton Href="/pair"
+                           Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           StartIcon="@Icons.Material.Rounded.AddLink">
+                    JoniBox koppeln
+                </MudButton>
+            </div>
+        </MudStack>
+    </MudPaper>
+}
+else
+{
+    @* Online / Offline status banner *@
+    @if (!_selectedDevice.IsOnline)
+    {
+        <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mb-4">
+            <strong>@_selectedDevice.Name</strong> ist aktuell offline. Durchsagen und Sprachnachrichten können nur gesendet werden, solange die JoniBox verbunden ist.
+        </MudAlert>
+    }
+
+    @* Live active announcement banner *@
+    @if (_status.Announcement?.Active == true)
+    {
+        <MudAlert Severity="Severity.Info" Variant="Variant.Filled" Class="mb-4">
+            <div class="d-flex flex-wrap align-center justify-space-between gap-3">
+                <div class="d-flex align-center gap-3">
+                    <span style="font-size: 1.8rem; line-height: 1;">
+                        @(!string.IsNullOrWhiteSpace(_status.Announcement.Icon) ? _status.Announcement.Icon : "📢")
+                    </span>
+                    <div>
+                        <div class="d-flex align-center gap-2 flex-wrap">
+                            <MudText Typo="Typo.subtitle1" Style="font-weight: 700;">
+                                Aktive Durchsage auf @_selectedDevice.Name
+                            </MudText>
+                            <MudChip T="string" Size="Size.Small" Color="Color.Dark" Variant="Variant.Filled">
+                                @GetAnnouncementPhaseLabel(_status.Announcement.Phase)
+                            </MudChip>
+                        </div>
+                        <MudText Typo="Typo.body2">@_status.Announcement.Text</MudText>
+                    </div>
+                </div>
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Dark"
+                           StartIcon="@Icons.Material.Rounded.StopCircle"
+                           Disabled="_busyDismiss"
+                           OnClick="DismissAnnouncementAsync">
+                    Durchsage beenden
+                </MudButton>
+            </div>
+        </MudAlert>
+    }
+
+    @* Shared playback resume setting *@
+    <MudPaper Class="px-4 py-2 mb-4" Elevation="0" Style="border: 1px solid #2E374A; background: #1B202B;">
+        <MudSwitch T="bool"
+                   @bind-Value="_resumePlayback"
+                   Color="Color.Primary"
+                   Label="Vorherige Wiedergabe nach der Durchsage automatisch fortsetzen" />
+    </MudPaper>
+
+    <MudGrid Spacing="3">
+        @* Curated German Presets *@
+        <MudItem xs="12" lg="6">
+            <MudCard Elevation="1" Style="border: 1px solid #2E374A; height: 100%;">
+                <MudCardHeader>
+                    <CardHeaderAvatar>
+                        <MudIcon Icon="@Icons.Material.Rounded.Bolt" Color="Color.Warning" />
+                    </CardHeaderAvatar>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">Schnell-Durchsagen</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                            Mit einem Tipp sofort auf der JoniBox vorlesen
+                        </MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <MudGrid Spacing="2">
+                        @foreach (var preset in _presets)
+                        {
+                            var isSendingThis = _sendingPresetId == preset.Id;
+                            <MudItem xs="6" sm="4">
+                                <MudButton Variant="Variant.Outlined"
+                                           Color="Color.Primary"
+                                           FullWidth="true"
+                                           Class="jb-preset-btn pa-3"
+                                           Disabled="@(!_selectedDevice.IsOnline || _busyTts || _busyVoiceUpload)"
+                                           OnClick="@(() => SendPresetAsync(preset))">
+                                    <MudStack AlignItems="AlignItems.Center" Spacing="1">
+                                        @if (isSendingThis)
+                                        {
+                                            <MudProgressCircular Size="Size.Small" Indeterminate="true" Color="Color.Primary" />
+                                        }
+                                        else
+                                        {
+                                            <span style="font-size: 1.65rem; line-height: 1.1;">@preset.Icon</span>
+                                        }
+                                        <MudText Typo="Typo.body2" Style="font-weight: 600; text-align: center;">
+                                            @preset.Label
+                                        </MudText>
+                                    </MudStack>
+                                </MudButton>
+                            </MudItem>
+                        }
+                    </MudGrid>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        @* Custom TTS Announcement *@
+        <MudItem xs="12" lg="6">
+            <MudCard Elevation="1" Style="border: 1px solid #2E374A; height: 100%;">
+                <MudCardHeader>
+                    <CardHeaderAvatar>
+                        <MudIcon Icon="@Icons.Material.Rounded.RecordVoiceOver" Color="Color.Primary" />
+                    </CardHeaderAvatar>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">Freitext vorlesen</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                            Wird lokal per Piper TTS auf der JoniBox gesprochen
+                        </MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <MudStack Spacing="3">
+                        <MudTextField T="string"
+                                      @bind-Value="_ttsText"
+                                      Label="Durchsage-Text"
+                                      Placeholder="z. B. Oma und Opa sind da!"
+                                      Variant="Variant.Outlined"
+                                      Lines="3"
+                                      MaxLength="@AnnouncementService.MaxTextLength"
+                                      Counter="@AnnouncementService.MaxTextLength"
+                                      Immediate="true"
+                                      Disabled="@(!_selectedDevice.IsOnline || _busyTts)" />
+
+                        <div class="d-flex flex-wrap align-center gap-3">
+                            <MudSelect T="string"
+                                       @bind-Value="_ttsIcon"
+                                       Label="Symbol"
+                                       Variant="Variant.Outlined"
+                                       Dense="true"
+                                       Style="max-width: 120px;">
+                                @foreach (var emoji in _availableIcons)
+                                {
+                                    <MudSelectItem Value="@emoji">@emoji</MudSelectItem>
+                                }
+                            </MudSelect>
+
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Primary"
+                                       Size="Size.Large"
+                                       Class="flex-grow-1"
+                                       StartIcon="@Icons.Material.Rounded.Send"
+                                       Disabled="@(!_selectedDevice.IsOnline || _busyTts || string.IsNullOrWhiteSpace(_ttsText))"
+                                       OnClick="SendCustomTtsAsync">
+                                @if (_busyTts && _sendingPresetId is null)
+                                {
+                                    <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+                                    <span>Wird gesendet …</span>
+                                }
+                                else
+                                {
+                                    <span>Durchsage senden</span>
+                                }
+                            </MudButton>
+                        </div>
+                    </MudStack>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        @* Voice Recording & File Upload *@
+        <MudItem xs="12">
+            <MudCard Elevation="1" Style="border: 1px solid #2E374A;">
+                <MudCardHeader>
+                    <CardHeaderAvatar>
+                        <MudIcon Icon="@Icons.Material.Rounded.Mic" Color="Color.Secondary" />
+                    </CardHeaderAvatar>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">Persönliche Sprachnachricht</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                            Direkt im Browser aufnehmen (über HTTPS) oder eine Audiodatei vom Smartphone senden (max. 10 MB).
+                        </MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <MudStack Spacing="3">
+                        <MudTextField T="string"
+                                      @bind-Value="_voiceCaption"
+                                      Label="Anzeige-Text auf der JoniBox (optional)"
+                                      Placeholder="@AnnouncementService.DefaultVoiceCaption"
+                                      Variant="Variant.Outlined"
+                                      MaxLength="@AnnouncementService.MaxTextLength"
+                                      Disabled="@(_busyVoiceUpload)" />
+
+                        @if (_jsInitialized && !_recorderSupported)
+                        {
+                            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                                @(_isSecureContext
+                                    ? "Direktaufnahme wird von diesem Browser nicht unterstützt. Nutze einfach den Datei-Button darunter."
+                                    : "Direktaufnahme im Browser benötigt eine HTTPS-Verbindung. Nutze stattdessen den Datei-Button darunter.")
+                            </MudAlert>
+                        }
+
+                        @if (_isRecording)
+                        {
+                            <MudPaper Class="pa-4" Elevation="0" Style="border: 1px solid #EF4444; background: rgba(239, 68, 68, 0.08);">
+                                <MudStack Spacing="2">
+                                    <div class="d-flex align-center justify-space-between flex-wrap gap-2">
+                                        <div class="d-flex align-center gap-2">
+                                            <span class="jb-rec-dot"></span>
+                                            <MudText Typo="Typo.subtitle1" Style="font-weight: 700; color: #FCA5A5;">
+                                                Aufnahme läuft …
+                                            </MudText>
+                                        </div>
+                                        <MudText Typo="Typo.h6" Style="font-variant-numeric: tabular-nums;">
+                                            @FormatTimer(_recordingSeconds) / @FormatTimer(MaxRecordingSeconds)
+                                        </MudText>
+                                    </div>
+                                    <MudProgressLinear Value="@Math.Min(100.0, (_recordingSeconds / (double)MaxRecordingSeconds) * 100.0)"
+                                                       Color="Color.Error"
+                                                       Rounded="true"
+                                                       Size="Size.Small" />
+                                    <div>
+                                        <MudButton Variant="Variant.Filled"
+                                                   Color="Color.Error"
+                                                   StartIcon="@Icons.Material.Rounded.Stop"
+                                                   OnClick="StopRecordingAsync">
+                                            Aufnahme stoppen
+                                        </MudButton>
+                                    </div>
+                                </MudStack>
+                            </MudPaper>
+                        }
+                        else if (_recordedClip is not null)
+                        {
+                            <MudPaper Class="pa-4" Elevation="0" Style="border: 1px solid #2E374A; background: #1B202B;">
+                                <MudStack Spacing="2">
+                                    <div class="d-flex align-center justify-space-between flex-wrap gap-2">
+                                        <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">
+                                            Aufnahme bereit (@FormatTimer(_recordedClip.DurationSeconds) · @QuotaService.FormatBytes(_recordedClip.SizeBytes))
+                                        </MudText>
+                                    </div>
+                                    <audio controls src="@_recordedClip.PreviewUrl" style="width: 100%; height: 42px;"></audio>
+                                    <div class="d-flex flex-wrap gap-2 mt-1">
+                                        <MudButton Variant="Variant.Filled"
+                                                   Color="Color.Success"
+                                                   StartIcon="@Icons.Material.Rounded.Send"
+                                                   Disabled="@(!_selectedDevice.IsOnline || _busyVoiceUpload)"
+                                                   OnClick="SendRecordedAudioAsync">
+                                            @if (_busyVoiceUpload)
+                                            {
+                                                <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+                                                <span>Wird gesendet …</span>
+                                            }
+                                            else
+                                            {
+                                                <span>Sprachnachricht senden</span>
+                                            }
+                                        </MudButton>
+                                        <MudButton Variant="Variant.Outlined"
+                                                   Color="Color.Primary"
+                                                   StartIcon="@Icons.Material.Rounded.Mic"
+                                                   Disabled="@(!_recorderSupported || _busyVoiceUpload)"
+                                                   OnClick="StartRecordingAsync">
+                                            Neu aufnehmen
+                                        </MudButton>
+                                        <MudButton Variant="Variant.Text"
+                                                   Color="Color.Secondary"
+                                                   StartIcon="@Icons.Material.Rounded.DeleteOutline"
+                                                   Disabled="_busyVoiceUpload"
+                                                   OnClick="DiscardRecordingAsync">
+                                            Verwerfen
+                                        </MudButton>
+                                    </div>
+                                </MudStack>
+                            </MudPaper>
+                        }
+                        else
+                        {
+                            <div class="d-flex flex-wrap gap-2">
+                                <MudButton Variant="Variant.Filled"
+                                           Color="Color.Secondary"
+                                           Size="Size.Large"
+                                           StartIcon="@Icons.Material.Rounded.Mic"
+                                           Disabled="@(!_recorderSupported || !_selectedDevice.IsOnline || _busyVoiceUpload)"
+                                           OnClick="StartRecordingAsync">
+                                    Aufnahme starten
+                                </MudButton>
+
+                                <MudButton Variant="Variant.Outlined"
+                                           Color="Color.Primary"
+                                           Size="Size.Large"
+                                           StartIcon="@Icons.Material.Rounded.UploadFile"
+                                           Disabled="@(!_selectedDevice.IsOnline || _busyVoiceUpload)"
+                                           OnClick="OpenFilePickerAsync">
+                                    @if (_busyVoiceUpload)
+                                    {
+                                        <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+                                        <span>Wird gesendet …</span>
+                                    }
+                                    else
+                                    {
+                                        <span>Audiodatei / Handy-Aufnahme wählen</span>
+                                    }
+                                </MudButton>
+                            </div>
+                        }
+
+                        <input id="@_fileInputId"
+                               type="file"
+                               accept="audio/*"
+                               capture
+                               style="display: none;"
+                               @onchange="OnAudioFileSelectedAsync" />
+                    </MudStack>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    private const int MaxRecordingSeconds = 60;
+
+    private static readonly string[] _availableIcons = ["📢", "🍽️", "🦷", "🛏️", "👋", "🧥", "❤️", "🎉"];
+
+    private readonly string _fileInputId = $"jb-voice-file-{Guid.NewGuid():N}";
+    private IReadOnlyList<AnnouncementPreset> _presets = Array.Empty<AnnouncementPreset>();
+
+    private Device? _selectedDevice;
+    private DeviceStatusDto _status = new();
+
+    private bool _resumePlayback = true;
+    private string _ttsText = string.Empty;
+    private string _ttsIcon = AnnouncementService.DefaultTtsIcon;
+    private bool _busyTts;
+    private string? _sendingPresetId;
+    private bool _busyDismiss;
+
+    private string _voiceCaption = string.Empty;
+    private bool _jsInitialized;
+    private bool _recorderSupported;
+    private bool _isSecureContext;
+    private bool _isRecording;
+    private int _recordingSeconds;
+    private bool _busyVoiceUpload;
+    private RecordedClipInfo? _recordedClip;
+
+    private IJSObjectReference? _jsModule;
+    private DotNetObjectReference<Announce>? _dotNetRef;
+    private IDisposable? _eventSubscription;
+    private Guid? _subscribedHouseholdId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _presets = Announcements.GetPresets();
+        HouseholdContext.StateChanged += OnContextChanged;
+        await ReloadStateAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        try
+        {
+            _jsModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/voiceRecorder.js");
+            _dotNetRef = DotNetObjectReference.Create(this);
+            var caps = await _jsModule.InvokeAsync<RecorderCapabilities>("getCapabilities");
+            _recorderSupported = caps.Supported;
+            _isSecureContext = caps.IsSecureContext;
+            _jsInitialized = true;
+            StateHasChanged();
+        }
+        catch
+        {
+            _recorderSupported = false;
+            _jsInitialized = true;
+            StateHasChanged();
+        }
+    }
+
+    private async Task ReloadStateAsync()
+    {
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null)
+        {
+            _selectedDevice = null;
+            _status = new DeviceStatusDto();
+            return;
+        }
+
+        EnsureEventSubscription(scope.HouseholdId);
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var devices = await db.Devices
+            .AsNoTracking()
+            .Where(d => d.HouseholdId == scope.HouseholdId)
+            .OrderBy(d => d.CreatedAt)
+            .ToListAsync();
+
+        if (devices.Count == 0)
+        {
+            _selectedDevice = null;
+            _status = new DeviceStatusDto();
+            return;
+        }
+
+        var preferredId = HouseholdContext.SelectedDeviceId;
+        _selectedDevice = devices.FirstOrDefault(d => d.Id == preferredId) ?? devices[0];
+        if (HouseholdContext.SelectedDeviceId != _selectedDevice.Id)
+        {
+            HouseholdContext.SelectDevice(_selectedDevice.Id);
+        }
+
+        _status = DeviceStatusDto.ParseOrDefault(_selectedDevice.ReportedStatusJson);
+    }
+
+    private void EnsureEventSubscription(Guid householdId)
+    {
+        if (_subscribedHouseholdId == householdId && _eventSubscription is not null)
+        {
+            return;
+        }
+
+        _eventSubscription?.Dispose();
+        _subscribedHouseholdId = householdId;
+        _eventSubscription = EventBus.Subscribe(householdId, OnRealtimeEvent);
+    }
+
+    private void OnContextChanged()
+    {
+        _ = InvokeAsync(async () =>
+        {
+            await ReloadStateAsync();
+            StateHasChanged();
+        });
+    }
+
+    private void OnRealtimeEvent(DeviceRealtimeEvent realtimeEvent)
+    {
+        if (realtimeEvent is not (DevicePresenceChangedEvent or DeviceStatusUpdatedEvent or DevicePairedEvent or DeviceUnpairedEvent or DeviceRenamedEvent))
+        {
+            return;
+        }
+
+        _ = InvokeAsync(async () =>
+        {
+            await ReloadStateAsync();
+            StateHasChanged();
+        });
+    }
+
+    private async Task SendPresetAsync(AnnouncementPreset preset)
+    {
+        if (_selectedDevice is null || !HouseholdContext.HouseholdId.HasValue)
+        {
+            return;
+        }
+
+        _busyTts = true;
+        _sendingPresetId = preset.Id;
+        try
+        {
+            var result = await Announcements.SendTtsAsync(
+                HouseholdContext.HouseholdId.Value,
+                _selectedDevice.Id,
+                preset.Text,
+                preset.Icon,
+                preset.Id,
+                _resumePlayback);
+
+            Snackbar.Add(result.Message, result.Succeeded ? Severity.Success : Severity.Error);
+        }
+        finally
+        {
+            _busyTts = false;
+            _sendingPresetId = null;
+        }
+    }
+
+    private async Task SendCustomTtsAsync()
+    {
+        if (_selectedDevice is null || !HouseholdContext.HouseholdId.HasValue || string.IsNullOrWhiteSpace(_ttsText))
+        {
+            return;
+        }
+
+        _busyTts = true;
+        _sendingPresetId = null;
+        try
+        {
+            var result = await Announcements.SendTtsAsync(
+                HouseholdContext.HouseholdId.Value,
+                _selectedDevice.Id,
+                _ttsText.Trim(),
+                _ttsIcon,
+                presetId: null,
+                _resumePlayback);
+
+            Snackbar.Add(result.Message, result.Succeeded ? Severity.Success : Severity.Error);
+            if (result.Succeeded)
+            {
+                _ttsText = string.Empty;
+            }
+        }
+        finally
+        {
+            _busyTts = false;
+        }
+    }
+
+    private async Task DismissAnnouncementAsync()
+    {
+        if (_selectedDevice is null || !HouseholdContext.HouseholdId.HasValue)
+        {
+            return;
+        }
+
+        _busyDismiss = true;
+        try
+        {
+            var result = await Announcements.DismissAsync(
+                HouseholdContext.HouseholdId.Value,
+                _selectedDevice.Id);
+
+            Snackbar.Add(result.Message, result.Succeeded ? Severity.Info : Severity.Error);
+        }
+        finally
+        {
+            _busyDismiss = false;
+        }
+    }
+
+    private async Task StartRecordingAsync()
+    {
+        if (_jsModule is null || _dotNetRef is null)
+        {
+            return;
+        }
+
+        _recordedClip = null;
+        _recordingSeconds = 0;
+
+        var startResult = await _jsModule.InvokeAsync<StartRecordingResult>(
+            "startRecording",
+            _dotNetRef,
+            MaxRecordingSeconds);
+
+        if (!startResult.Ok)
+        {
+            Snackbar.Add(
+                string.IsNullOrWhiteSpace(startResult.Error)
+                    ? "Sprachaufnahme konnte nicht gestartet werden."
+                    : startResult.Error,
+                Severity.Warning);
+            return;
+        }
+
+        _isRecording = true;
+    }
+
+    private async Task StopRecordingAsync()
+    {
+        if (_jsModule is null)
+        {
+            return;
+        }
+
+        await _jsModule.InvokeVoidAsync("stopRecording");
+        _isRecording = false;
+    }
+
+    private async Task DiscardRecordingAsync()
+    {
+        if (_jsModule is not null)
+        {
+            await _jsModule.InvokeVoidAsync("discardRecording");
+        }
+
+        _recordedClip = null;
+        _recordingSeconds = 0;
+    }
+
+    private async Task SendRecordedAudioAsync()
+    {
+        if (_jsModule is null || _selectedDevice is null || _recordedClip is null)
+        {
+            return;
+        }
+
+        _busyVoiceUpload = true;
+        try
+        {
+            var uploadResult = await _jsModule.InvokeAsync<UploadAudioResult>(
+                "uploadRecordedAudio",
+                _selectedDevice.Id.ToString("D"),
+                _voiceCaption,
+                AnnouncementService.DefaultVoiceIcon,
+                _resumePlayback);
+
+            Snackbar.Add(uploadResult.Message, uploadResult.Ok ? Severity.Success : Severity.Error);
+            if (uploadResult.Ok)
+            {
+                _recordedClip = null;
+                _recordingSeconds = 0;
+                _voiceCaption = string.Empty;
+            }
+        }
+        finally
+        {
+            _busyVoiceUpload = false;
+        }
+    }
+
+    private async Task OpenFilePickerAsync()
+    {
+        if (_jsModule is null)
+        {
+            return;
+        }
+
+        await _jsModule.InvokeVoidAsync("triggerFilePicker", _fileInputId);
+    }
+
+    private async Task OnAudioFileSelectedAsync()
+    {
+        if (_jsModule is null || _selectedDevice is null)
+        {
+            return;
+        }
+
+        _busyVoiceUpload = true;
+        try
+        {
+            var uploadResult = await _jsModule.InvokeAsync<UploadAudioResult>(
+                "uploadSelectedFile",
+                _fileInputId,
+                _selectedDevice.Id.ToString("D"),
+                _voiceCaption,
+                AnnouncementService.DefaultVoiceIcon,
+                _resumePlayback);
+
+            Snackbar.Add(uploadResult.Message, uploadResult.Ok ? Severity.Success : Severity.Error);
+            if (uploadResult.Ok)
+            {
+                _voiceCaption = string.Empty;
+            }
+        }
+        finally
+        {
+            _busyVoiceUpload = false;
+        }
+    }
+
+    [JSInvokable]
+    public Task OnRecordingTick(int elapsedSeconds)
+    {
+        _recordingSeconds = Math.Max(0, elapsedSeconds);
+        return InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public Task OnRecordingReady(RecordedClipInfo clip)
+    {
+        _isRecording = false;
+        _recordedClip = clip;
+        _recordingSeconds = clip.DurationSeconds;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public Task OnRecordingError(string errorMessage)
+    {
+        _isRecording = false;
+        _recordedClip = null;
+        Snackbar.Add(
+            string.IsNullOrWhiteSpace(errorMessage) ? "Fehler bei der Sprachaufnahme." : errorMessage,
+            Severity.Error);
+        return InvokeAsync(StateHasChanged);
+    }
+
+    private static string FormatTimer(int totalSeconds)
+    {
+        var clamped = Math.Max(0, totalSeconds);
+        var mins = clamped / 60;
+        var secs = clamped % 60;
+        return $"{mins:00}:{secs:00}";
+    }
+
+    private static string GetAnnouncementPhaseLabel(string? phase) =>
+        phase switch
+        {
+            "playing" => "Wird abgespielt …",
+            "holding" => "Auf Display angezeigt",
+            _ => "Aktiv"
+        };
+
+    public async ValueTask DisposeAsync()
+    {
+        HouseholdContext.StateChanged -= OnContextChanged;
+        _eventSubscription?.Dispose();
+
+        if (_jsModule is not null)
+        {
+            try
+            {
+                await _jsModule.InvokeVoidAsync("dispose");
+                await _jsModule.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+                // Circuit already closed.
+            }
+            catch (ObjectDisposedException)
+            {
+                // Runtime already disposed.
+            }
+        }
+
+        _dotNetRef?.Dispose();
+    }
+
+    public sealed record RecorderCapabilities(bool Supported, bool IsSecureContext);
+
+    public sealed record StartRecordingResult(bool Ok, string? Error);
+
+    public sealed record RecordedClipInfo(
+        int DurationSeconds,
+        long SizeBytes,
+        string MimeType,
+        string FileName,
+        string PreviewUrl);
+
+    public sealed record UploadAudioResult(bool Ok, string Message);
+}
