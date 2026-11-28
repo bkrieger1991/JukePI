@@ -11,7 +11,7 @@
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 
-<PageTitle>Mediathek – JoniBox Cloud</PageTitle>
+<PageTitle>Mediathek – JukePI</PageTitle>
 
 <div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-4">
     <div>
@@ -108,7 +108,7 @@ else if (_albums.Count == 0)
             <MudIcon Icon="@Icons.Material.Rounded.LibraryMusic" Size="Size.Large" Color="Color.Primary" />
             <MudText Typo="Typo.h6">Deine Cloud-Mediathek ist noch leer</MudText>
             <MudText Typo="Typo.body2" Color="Color.Secondary" Align="Align.Center">
-                Lade lokale MP3-/M4B-Alben hoch, lege Webradio-Kacheln an oder übertrage Online-Medien über den Desktop Media-Importer.
+                Lade lokale MP3-/M4B-Alben hoch, lege Webradio-Kacheln an oder verbinde einen eigenen Musik-Importer über die Importer-API.
             </MudText>
             <MudButton Href="/upload"
                        Variant="Variant.Filled"
@@ -635,7 +635,7 @@ else
         }
 
         var confirmed = await DialogService.ShowMessageBoxAsync(
-            "Von JoniBox entfernen",
+            "Von JukePI entfernen",
             $"Möchtest du „{album.Title}“ von „{_selectedDevice.Name}“ entfernen? Das Album bleibt in deiner Cloud-Mediathek erhalten und kann jederzeit wieder synchronisiert werden.",
             yesText: "Von Box entfernen",
             cancelText: "Abbrechen");
@@ -670,7 +670,7 @@ else
 
         var confirmed = await DialogService.ShowMessageBoxAsync(
             "Endgültig aus Cloud löschen",
-            $"Möchtest du „{album.Title}“ ({QuotaService.FormatBytes(album.TotalBytes)}) endgültig aus der Cloud-Mediathek und von allen verknüpften JoniBoxen löschen? Der Cloud-Speicherplatz wird sofort freigegeben.",
+            $"Möchtest du „{album.Title}“ ({QuotaService.FormatBytes(album.TotalBytes)}) endgültig aus der Cloud-Mediathek und von allen verknüpften JukePIs löschen? Der Cloud-Speicherplatz wird sofort freigegeben.",
             yesText: "Endgültig löschen",
             cancelText: "Abbrechen");
 

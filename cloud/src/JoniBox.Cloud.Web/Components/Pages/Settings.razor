@@ -2,12 +2,14 @@
 @attribute [Authorize]
 @implements IAsyncDisposable
 @using System.Text.Json.Serialization
+@using JoniBox.Cloud.Web.Components.Shared
 @using Microsoft.EntityFrameworkCore
 @inject IDbContextFactory<AppDbContext> DbFactory
 @inject IHouseholdContext HouseholdContext
 @inject IHouseholdInviteService InviteService
 @inject ICompanionTokenService CompanionTokenService
 @inject IDeviceCommandService CommandService
+@inject IDeviceMascotService MascotService
 @inject IPairingService PairingService
 @inject ISyncQueueService SyncQueue
 @inject IDeviceEventBus EventBus
@@ -16,7 +18,7 @@
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 
-<PageTitle>Einstellungen – JoniBox Cloud</PageTitle>
+<PageTitle>Einstellungen – JukePI</PageTitle>
 
 <div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-4">
     <div>
@@ -28,11 +30,11 @@
 </div>
 
 <MudTabs Elevation="1" Rounded="true" ApplyEffectsToContainer="true" TabPanelsClass="pt-4" Style="border: 1px solid #2E374A; background: #161A23;">
-    <MudTabPanel Text="JoniBox-Konfiguration" Icon="@Icons.Material.Rounded.Tune">
+    <MudTabPanel Text="JukePI-Konfiguration" Icon="@Icons.Material.Rounded.Tune">
         @if (_device is null)
         {
             <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="ma-3">
-                Noch keine JoniBox gekoppelt. Kopple zuerst eine Box unter
+                Noch keine JukePI gekoppelt. Kopple zuerst eine Box unter
                 <MudLink Href="/pair">Box koppeln</MudLink>, um Geräteeinstellungen zu bearbeiten.
             </MudAlert>
         }
@@ -430,12 +432,123 @@
         }
     </MudTabPanel>
 
+    <MudTabPanel Text="Bilder &amp; Maskottchen" Icon="@Icons.Material.Rounded.Wallpaper">
+        <div class="px-3 pb-4">
+            @if (_device is null)
+            {
+                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+                    Noch keine JukePI gekoppelt. Kopple zuerst eine Box unter
+                    <MudLink Href="/pair">Box koppeln</MudLink>, um Kiosk-, Standby- und Schlafenszeit-Bilder anzupassen.
+                </MudAlert>
+            }
+            else
+            {
+                <div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-3">
+                    <div>
+                        <MudText Typo="Typo.subtitle1" Style="font-weight: 600;">
+                            Individuelle Display-Bilder für „@_device.Name“
+                        </MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                            Bilder werden automatisch auf 800 × 480 px (5:3) zugeschnitten und direkt auf diese JukePI synchronisiert. Neue Boxen nutzen standardmäßig die hinterlegten Standardbilder.
+                        </MudText>
+                    </div>
+                    <MudButton Variant="Variant.Outlined"
+                               Color="Color.Info"
+                               Size="Size.Small"
+                               StartIcon="@Icons.Material.Rounded.Sync"
+                               Disabled="_syncingMascots"
+                               OnClick="SyncMascotsNowAsync">
+                        @(_syncingMascots ? "Synchronisiert …" : "Alle Bilder synchronisieren")
+                    </MudButton>
+                </div>
+
+                @if (!_device.IsOnline)
+                {
+                    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mb-4">
+                        „@_device.Name“ ist aktuell offline. Hochgeladene oder zurückgesetzte Bilder werden automatisch übertragen, sobald die JukePI wieder online ist.
+                    </MudAlert>
+                }
+
+                <MudGrid Spacing="3">
+                    @foreach (var slot in _mascotSlots)
+                    {
+                        var slotKey = slot.Slot;
+                        var isBusy = _busyMascotSlot == slotKey;
+                        var inputId = $"jb-mascot-input-{slotKey}";
+                        <MudItem xs="12" md="6">
+                            <MudCard Elevation="0" Style="border: 1px solid #2E374A; height: 100%;">
+                                <MudCardHeader>
+                                    <CardHeaderContent>
+                                        <div class="d-flex align-center justify-space-between gap-2 flex-wrap">
+                                            <MudText Typo="Typo.h6">@slot.DisplayName</MudText>
+                                            <MudChip T="string"
+                                                     Size="Size.Small"
+                                                     Color="@(slot.IsCustom ? Color.Primary : Color.Default)"
+                                                     Variant="Variant.Outlined">
+                                                @(slot.IsCustom ? "Benutzerdefiniert" : "Standardbild")
+                                            </MudChip>
+                                        </div>
+                                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                            @slot.Description
+                                        </MudText>
+                                    </CardHeaderContent>
+                                </MudCardHeader>
+                                <MudCardContent>
+                                    <MudStack Spacing="2">
+                                        <div style="aspect-ratio: 5 / 3; width: 100%; border-radius: 10px; overflow: hidden; border: 1px solid #2E374A; background: #10141A;">
+                                            <img src="@slot.PreviewUrl"
+                                                 alt="@slot.DisplayName"
+                                                 style="width: 100%; height: 100%; object-fit: cover; display: block;" />
+                                        </div>
+
+                                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                            Pi-Datei: <code>@slot.PiTargetFileName</code> · @QuotaService.FormatBytes(slot.SizeBytes)
+                                            @if (slot.IsCustom && slot.UpdatedAt.HasValue)
+                                            {
+                                                <span> · Geändert: @slot.UpdatedAt.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</span>
+                                            }
+                                        </MudText>
+
+                                        <div class="d-flex flex-wrap gap-2 pt-1">
+                                            <InputFile id="@inputId"
+                                                       accept="image/jpeg,image/png,image/webp,image/bmp"
+                                                       OnChange="@(e => OnMascotFileSelectedAsync(slotKey, e))"
+                                                       disabled="@isBusy"
+                                                       style="display: none;" />
+                                            <MudButton HtmlTag="label"
+                                                       for="@inputId"
+                                                       Variant="Variant.Filled"
+                                                       Color="Color.Primary"
+                                                       Size="Size.Small"
+                                                       StartIcon="@Icons.Material.Rounded.Upload"
+                                                       Disabled="@isBusy">
+                                                @(isBusy ? "Wird verarbeitet …" : "Eigenes Bild wählen")
+                                            </MudButton>
+                                            <MudButton Variant="Variant.Outlined"
+                                                       Color="Color.Default"
+                                                       Size="Size.Small"
+                                                       StartIcon="@Icons.Material.Rounded.Restore"
+                                                       Disabled="@(isBusy || !slot.IsCustom)"
+                                                       OnClick="@(() => ResetMascotSlotAsync(slotKey, slot.DisplayName))">
+                                                Auf Standard zurücksetzen
+                                            </MudButton>
+                                        </div>
+                                    </MudStack>
+                                </MudCardContent>
+                            </MudCard>
+                        </MudItem>
+                    }
+                </MudGrid>
+            }
+        </div>
+    </MudTabPanel>
+
     <MudTabPanel Text="Geräte-Verwaltung" Icon="@Icons.Material.Rounded.Speaker">
         <div class="px-3 pb-4">
             @if (_device is null)
             {
                 <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
-                    Noch keine JoniBox gekoppelt.
+                    Noch keine JukePI gekoppelt.
                     <MudLink Href="/pair" Class="ml-1">Jetzt koppeln</MudLink>
                 </MudAlert>
             }
@@ -449,7 +562,7 @@
                                     <MudIcon Icon="@Icons.Material.Rounded.Edit" Color="Color.Primary" />
                                 </CardHeaderAvatar>
                                 <CardHeaderContent>
-                                    <MudText Typo="Typo.h6">JoniBox umbenennen</MudText>
+                                    <MudText Typo="Typo.h6">JukePI umbenennen</MudText>
                                     <MudText Typo="Typo.caption" Color="Color.Secondary">
                                         Hardware-ID: @(_device.HardwareId) · Version: @(string.IsNullOrWhiteSpace(_device.SoftwareVersion) ? "–" : $"v{_device.SoftwareVersion}")
                                     </MudText>
@@ -458,7 +571,7 @@
                             <MudCardContent>
                                 <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
                                     <MudTextField @bind-Value="_renameInput"
-                                                  Label="Name der JoniBox"
+                                                  Label="Name der JukePI"
                                                   Variant="Variant.Outlined"
                                                   MaxLength="200"
                                                   FullWidth="true" />
@@ -509,7 +622,7 @@
                                                StartIcon="@Icons.Material.Rounded.RestartAlt"
                                                Disabled="@(!_device.IsOnline || _busyDeviceAction)"
                                                OnClick="RestartPlayerAsync">
-                                        JoniBox-Player neu starten
+                                        JukePI-Player neu starten
                                     </MudButton>
                                     <MudButton Variant="Variant.Outlined"
                                                Color="Color.Warning"
@@ -525,7 +638,7 @@
                                                StartIcon="@Icons.Material.Rounded.PowerOff"
                                                Disabled="@(!_device.IsOnline || _busyDeviceAction)"
                                                OnClick="ShutdownDeviceAsync">
-                                        JoniBox herunterfahren
+                                        JukePI herunterfahren
                                     </MudButton>
                                     <MudDivider Class="my-2" />
                                     <MudButton Variant="Variant.Filled"
@@ -534,7 +647,7 @@
                                                StartIcon="@Icons.Material.Rounded.LinkOff"
                                                Disabled="_busyDeviceAction"
                                                OnClick="UnpairDeviceAsync">
-                                        JoniBox aus Haushalt entkoppeln
+                                        JukePI aus Haushalt entkoppeln
                                     </MudButton>
                                 </MudStack>
                             </MudCardContent>
@@ -656,7 +769,7 @@
         </div>
     </MudTabPanel>
 
-    <MudTabPanel Text="Desktop-Importer" Icon="@Icons.Material.Rounded.Computer">
+    <MudTabPanel Text="Importer-API" Icon="@Icons.Material.Rounded.Api">
         <div class="px-3 pb-4">
             <MudGrid Spacing="3">
                 <MudItem xs="12" md="6">
@@ -666,16 +779,16 @@
                                 <MudIcon Icon="@Icons.Material.Rounded.VpnKey" Color="Color.Primary" />
                             </CardHeaderAvatar>
                             <CardHeaderContent>
-                                <MudText Typo="Typo.h6">Desktop Media-Importer koppeln</MudText>
+                                <MudText Typo="Typo.h6">Eigenen Importer verbinden</MudText>
                                 <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                    Erstelle ein persönliches Token für den JoniBox Desktop Media-Importer (YouTube Music, ARD Audiothek, Podcasts, LibriVox &amp; Links).
+                                    Erstelle ein persönliches API-Token, um eigene Skripte, CLI-Tools oder selbst entwickelte Musik-Importer mit deiner JukePI-Mediathek zu verbinden.
                                 </MudText>
                             </CardHeaderContent>
                         </MudCardHeader>
                         <MudCardContent>
                             <MudStack Spacing="3">
                                 <div class="pa-3 rounded" style="background: #12151C; border: 1px solid #232A38;">
-                                    <MudText Typo="Typo.caption" Color="Color.Secondary">Cloud-Server-URL für die Kopplung</MudText>
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">Cloud-Server-URL für die API-Verbindung</MudText>
                                     <div class="d-flex align-center justify-space-between gap-2 mt-1">
                                         <MudText Typo="Typo.body2" Style="font-family: monospace; word-break: break-all;">@_serverBaseUrl</MudText>
                                         <MudIconButton Icon="@Icons.Material.Rounded.ContentCopy"
@@ -688,7 +801,7 @@
 
                                 <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
                                     <MudTextField @bind-Value="_newImporterTokenName"
-                                                  Label="Bezeichnung (z. B. Wohnzimmer-PC)"
+                                                  Label="Bezeichnung (z. B. Mein Musik-Importer)"
                                                   Variant="Variant.Outlined"
                                                   MaxLength="200"
                                                   FullWidth="true" />
@@ -705,7 +818,7 @@
                                 {
                                     <MudAlert Severity="Severity.Success" Variant="Variant.Outlined">
                                         <MudText Typo="Typo.body2" Class="mb-1">
-                                            <strong>Neues Importer-Token (wird nur einmal angezeigt!):</strong>
+                                            <strong>Neues Importer-API-Token (wird nur einmal angezeigt!):</strong>
                                         </MudText>
                                         <MudText Typo="Typo.caption" Style="font-family: monospace; word-break: break-all; display: block;">
                                             @_createdImporterRawToken
@@ -736,10 +849,10 @@
                     <MudCard Elevation="0" Style="border: 1px solid #2E374A;">
                         <MudCardHeader>
                             <CardHeaderAvatar>
-                                <MudIcon Icon="@Icons.Material.Rounded.Devices" Color="Color.Secondary" />
+                                <MudIcon Icon="@Icons.Material.Rounded.Key" Color="Color.Secondary" />
                             </CardHeaderAvatar>
                             <CardHeaderContent>
-                                <MudText Typo="Typo.h6">Aktive &amp; widerrufene Tokens</MudText>
+                                <MudText Typo="Typo.h6">Aktive &amp; widerrufene API-Tokens</MudText>
                                 <MudText Typo="Typo.caption" Color="Color.Secondary">
                                     Widerrufene Tokens verlieren sofort den Zugriff auf die Importer-API.
                                 </MudText>
@@ -749,7 +862,7 @@
                             @if (_companionTokens.Count == 0)
                             {
                                 <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
-                                    Noch keine Desktop-Importer-Tokens erstellt.
+                                    Noch keine Importer-API-Tokens erstellt.
                                 </MudAlert>
                             }
                             else
@@ -790,6 +903,10 @@
                             }
                         </MudCardContent>
                     </MudCard>
+                </MudItem>
+
+                <MudItem xs="12">
+                    <ImporterApiDocs ServerBaseUrl="@_serverBaseUrl" />
                 </MudItem>
             </MudGrid>
         </div>
@@ -851,7 +968,7 @@
                             <CardHeaderContent>
                                 <MudText Typo="Typo.h6">Backup wiederherstellen</MudText>
                                 <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                    Bestehendes JoniBox-Backup-ZIP importieren &amp; auf Box(en) synchronisieren
+                                    Bestehendes JukePI-Backup-ZIP importieren &amp; auf Box(en) synchronisieren
                                 </MudText>
                             </CardHeaderContent>
                         </MudCardHeader>
@@ -947,10 +1064,14 @@
     private string? _createdInviteUrl;
 
     private IReadOnlyList<CompanionTokenSummaryDto> _companionTokens = Array.Empty<CompanionTokenSummaryDto>();
-    private string _newImporterTokenName = "Windows-PC Importer";
+    private string _newImporterTokenName = "Mein Musik-Importer";
     private bool _creatingImporterToken;
     private string? _createdImporterRawToken;
     private string _serverBaseUrl = string.Empty;
+
+    private IReadOnlyList<DeviceMascotSlotStatusDto> _mascotSlots = Array.Empty<DeviceMascotSlotStatusDto>();
+    private string? _busyMascotSlot;
+    private bool _syncingMascots;
 
     private const string BackupFileInputId = "jb-backup-zip-input";
     private IJSObjectReference? _backupJsModule;
@@ -1010,6 +1131,7 @@
         {
             _loadedDeviceId = null;
             _pendingSyncCount = 0;
+            _mascotSlots = Array.Empty<DeviceMascotSlotStatusDto>();
             return;
         }
 
@@ -1025,7 +1147,88 @@
             _loadedDeviceId = _device.Id;
         }
 
+        _mascotSlots = await MascotService.GetDeviceMascotsAsync(scope.HouseholdId, _device.Id);
         _pendingSyncCount = await SyncQueue.GetPendingJobCountAsync(scope.HouseholdId, _device.Id);
+    }
+
+    private async Task OnMascotFileSelectedAsync(string slot, InputFileChangeEventArgs e)
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        var file = e.File;
+        if (file is null) return;
+
+        _busyMascotSlot = slot;
+        try
+        {
+            await using var stream = file.OpenReadStream(DeviceMascotService.MaxInputBytes);
+            var res = await MascotService.UploadMascotAsync(scope.HouseholdId, _device.Id, slot, stream);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Success : Severity.Error);
+            if (res.Succeeded)
+            {
+                _mascotSlots = await MascotService.GetDeviceMascotsAsync(scope.HouseholdId, _device.Id);
+                _pendingSyncCount = await SyncQueue.GetPendingJobCountAsync(scope.HouseholdId, _device.Id);
+            }
+        }
+        catch (IOException)
+        {
+            Snackbar.Add("Die Bilddatei ist zu groß (maximal 10 MB erlaubt).", Severity.Error);
+        }
+        finally
+        {
+            _busyMascotSlot = null;
+        }
+    }
+
+    private async Task ResetMascotSlotAsync(string slot, string displayName)
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Auf Standardbild zurücksetzen?",
+            $"Soll „{displayName}“ auf „{_device.Name}“ wieder auf das Standardbild zurückgesetzt werden?",
+            yesText: "Zurücksetzen",
+            cancelText: "Abbrechen");
+        if (confirmed != true) return;
+
+        _busyMascotSlot = slot;
+        try
+        {
+            var res = await MascotService.ResetMascotAsync(scope.HouseholdId, _device.Id, slot);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Info : Severity.Error);
+            if (res.Succeeded)
+            {
+                _mascotSlots = await MascotService.GetDeviceMascotsAsync(scope.HouseholdId, _device.Id);
+                _pendingSyncCount = await SyncQueue.GetPendingJobCountAsync(scope.HouseholdId, _device.Id);
+            }
+        }
+        finally
+        {
+            _busyMascotSlot = null;
+        }
+    }
+
+    private async Task SyncMascotsNowAsync()
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        _syncingMascots = true;
+        try
+        {
+            var res = await MascotService.SyncAllMascotsToDeviceAsync(scope.HouseholdId, _device.Id);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Info : Severity.Error);
+            _pendingSyncCount = await SyncQueue.GetPendingJobCountAsync(scope.HouseholdId, _device.Id);
+        }
+        finally
+        {
+            _syncingMascots = false;
+        }
     }
 
     private async Task SaveConfigAsync()
@@ -1097,7 +1300,7 @@
 
         var confirmed = await DialogService.ShowMessageBoxAsync(
             "Player neu starten?",
-            $"Soll der JoniBox-Player auf „{_device.Name}“ neu gestartet werden? Eine laufende Wiedergabe wird kurz unterbrochen.",
+            $"Soll der JukePI-Player auf „{_device.Name}“ neu gestartet werden? Eine laufende Wiedergabe wird kurz unterbrochen.",
             yesText: "Neu starten",
             cancelText: "Abbrechen");
         if (confirmed != true) return;
@@ -1121,7 +1324,7 @@
         if (scope is null) return;
 
         var confirmed = await DialogService.ShowMessageBoxAsync(
-            "JoniBox neu starten?",
+            "JukePI neu starten?",
             $"Möchtest du „{_device.Name}“ (Raspberry Pi) jetzt komplett neu starten?",
             yesText: "Neu starten",
             cancelText: "Abbrechen");
@@ -1146,7 +1349,7 @@
         if (scope is null) return;
 
         var confirmed = await DialogService.ShowMessageBoxAsync(
-            "JoniBox herunterfahren?",
+            "JukePI herunterfahren?",
             $"Möchtest du „{_device.Name}“ sicher herunterfahren? Danach muss die Box zum Einschalten kurz vom Strom getrennt werden.",
             yesText: "Herunterfahren",
             cancelText: "Abbrechen");
@@ -1171,7 +1374,7 @@
         if (scope is null) return;
 
         var confirmed = await DialogService.ShowMessageBoxAsync(
-            "JoniBox entkoppeln?",
+            "JukePI entkoppeln?",
             $"Möchtest du „{_device.Name}“ wirklich entkoppeln? Die Box trennt sofort die Verbindung und zeigt wieder den Kopplungsbildschirm an.",
             yesText: "Entkoppeln",
             cancelText: "Abbrechen");
@@ -1186,7 +1389,7 @@
             {
                 HouseholdContext.NotifyStateChanged();
                 await LoadDataAsync(reloadConfigForm: true);
-                Snackbar.Add($"JoniBox „{name}“ wurde entkoppelt.", Severity.Info);
+                Snackbar.Add($"JukePI „{name}“ wurde entkoppelt.", Severity.Info);
             }
         }
         finally
@@ -1280,7 +1483,7 @@
 
         var confirmed = await DialogService.ShowMessageBoxAsync(
             "Importer-Token widerrufen?",
-            $"Soll das Token „{token.Name}“ wirklich widerrufen werden? Der gekoppelte Desktop-Importer verliert sofort den Zugriff.",
+            $"Soll das Token „{token.Name}“ wirklich widerrufen werden? Der verbundene Importer verliert sofort den Zugriff.",
             yesText: "Widerrufen",
             cancelText: "Abbrechen");
         if (confirmed != true) return;
@@ -1336,7 +1539,7 @@
 
     private void OnDeviceEvent(DeviceRealtimeEvent realtimeEvent)
     {
-        if (realtimeEvent is DevicePresenceChangedEvent or SyncJobUpdatedEvent or DevicePairedEvent or DeviceUnpairedEvent or DeviceRenamedEvent)
+        if (realtimeEvent is DevicePresenceChangedEvent or SyncJobUpdatedEvent or DevicePairedEvent or DeviceUnpairedEvent or DeviceRenamedEvent or DeviceMascotsUpdatedEvent)
         {
             _ = InvokeAsync(async () =>
             {

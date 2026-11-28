@@ -97,7 +97,7 @@ public static class CoverImageProcessor
     /// </summary>
     public static ProcessedCoverImage GenerateFallbackCover(string title, string artist, bool isRadio)
     {
-        var cleanTitle = string.IsNullOrWhiteSpace(title) ? "JoniBox" : title.Trim();
+        var cleanTitle = string.IsNullOrWhiteSpace(title) ? "JukePI" : title.Trim();
         var cleanArtist = (artist ?? string.Empty).Trim();
 
         var info = new SKImageInfo(TargetSize, TargetSize, SKColorType.Rgba8888, SKAlphaType.Opaque);

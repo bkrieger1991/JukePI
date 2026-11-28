@@ -1,0 +1,357 @@
+name: Build & Release
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optionaler Release-Tag (z. B. v3.1.0), um manuell ein GitHub Release zu erstellen'
+        required: false
+        default: ''
+        type: string
+      bundle_media_tools:
+        description: 'Externe Tools (yt-dlp, ffmpeg, ffprobe, deno) direkt ins Windows-ZIP einbinden'
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_VERSION: '10.0.x'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: 'true'
+  REGISTRY: ghcr.io
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 1. Cloud WebApp: Tests + Docker Image Build & Push to GHCR
+  # ---------------------------------------------------------------------------
+  docker-webapp:
+    name: WebApp (Tests & GHCR Docker Image)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image_name: ${{ steps.prep.outputs.image_name }}
+      image_tags: ${{ steps.meta.outputs.tags }}
+      image_digest: ${{ steps.build.outputs.digest }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET ${{ env.DOTNET_VERSION }}
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Run Cloud WebApp unit tests
+        run: dotnet test cloud/JoniBox.Cloud.sln -c Release
+
+      - name: Prepare GHCR image name and dispatch tags
+        id: prep
+        shell: bash
+        env:
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          IMAGE_NAME="${GITHUB_REPOSITORY,,}"
+          echo "image_name=${REGISTRY}/${IMAGE_NAME}" >> "$GITHUB_OUTPUT"
+
+          DOCKER_TAG=""
+          IS_LATEST="false"
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" && -n "${INPUT_RELEASE_TAG}" ]]; then
+            DOCKER_TAG="${INPUT_RELEASE_TAG#v}"
+            if [[ "${DOCKER_TAG}" != *-* ]]; then
+              IS_LATEST="true"
+            fi
+          fi
+          echo "dispatch_tag=${DOCKER_TAG}" >> "$GITHUB_OUTPUT"
+          echo "dispatch_latest=${IS_LATEST}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata (tags & OCI labels)
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.prep.outputs.image_name }}
+          labels: |
+            org.opencontainers.image.title=JoniBox Cloud WebApp
+            org.opencontainers.image.description=JoniBox Cloud Server (.NET 10 Blazor + Raspberry Pi Setup Bundle)
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=${{ steps.prep.outputs.dispatch_tag }},enable=${{ steps.prep.outputs.dispatch_tag != '' }}
+            type=raw,value=latest,enable=${{ steps.prep.outputs.dispatch_latest == 'true' }}
+            type=raw,value=latest,enable=${{ github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+            type=sha,prefix=sha-
+
+      - name: Build and push Docker image
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: cloud/Dockerfile
+          platforms: linux/amd64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # ---------------------------------------------------------------------------
+  # 2. Desktop Media Importer (Windows WPF): Tests + Self-Contained ZIP Package
+  # ---------------------------------------------------------------------------
+  desktop-windows:
+    name: Desktop App (Windows x64 ZIP)
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    outputs:
+      zip_name: ${{ steps.package.outputs.zip_name }}
+      version_label: ${{ steps.version.outputs.label }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET ${{ env.DOTNET_VERSION }}
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Resolve version label
+        id: version
+        shell: pwsh
+        env:
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          $shortSha = $env:GITHUB_SHA.Substring(0, 7)
+          if ($env:GITHUB_REF -like 'refs/tags/*') {
+            $label = $env:GITHUB_REF_NAME
+          } elseif ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and -not [string]::IsNullOrWhiteSpace($env:INPUT_RELEASE_TAG)) {
+            $label = $env:INPUT_RELEASE_TAG.Trim()
+          } else {
+            $label = "dev-$shortSha"
+          }
+
+          $cleanSemver = $label -replace '^v', ''
+          if ($cleanSemver -match '^\d+\.\d+\.\d+([-\+].+)?$') {
+            $msbuildVersion = $cleanSemver
+          } else {
+            $msbuildVersion = "0.0.0-dev.$shortSha"
+          }
+
+          "label=$label" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "msbuild_version=$msbuildVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          Write-Host "Resolved Desktop version label='$label', MSBuild Version='$msbuildVersion'"
+
+      - name: Run Desktop Importer unit tests
+        shell: pwsh
+        run: dotnet test desktop-v2/JoniBox.Importer.sln -c Release
+
+      - name: Publish WPF app (win-x64, self-contained)
+        shell: pwsh
+        env:
+          MSBUILD_VERSION: ${{ steps.version.outputs.msbuild_version }}
+        run: |
+          $publishDir = "dist/JoniBoxMediaImporter"
+          if (Test-Path $publishDir) { Remove-Item -Recurse -Force $publishDir }
+
+          dotnet publish desktop-v2/src/JoniBox.Importer.Wpf/JoniBox.Importer.Wpf.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            -p:Version=$env:MSBUILD_VERSION `
+            -p:PublishReadyToRun=false `
+            -p:DebugType=none `
+            -p:DebugSymbols=false `
+            -o $publishDir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          if (Test-Path "desktop-v2/README.md") {
+            Copy-Item "desktop-v2/README.md" (Join-Path $publishDir "README.md") -Force
+          }
+
+      - name: Bundle external media tools (yt-dlp, ffmpeg, ffprobe, deno)
+        if: github.event_name != 'workflow_dispatch' || inputs.bundle_media_tools == true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $binDir = "dist/JoniBoxMediaImporter/resources/bin"
+          $tmpDir = Join-Path $env:RUNNER_TEMP "jonibox-media-tools"
+          New-Item -ItemType Directory -Force -Path $binDir, $tmpDir | Out-Null
+
+          # 1. yt-dlp.exe
+          Write-Host "Downloading yt-dlp.exe..."
+          curl.exe -fsSL --retry 3 --retry-delay 5 `
+            -o (Join-Path $binDir "yt-dlp.exe") `
+            "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe"
+          if ($LASTEXITCODE -ne 0) { throw "Failed to download yt-dlp.exe" }
+
+          # 2. ffmpeg.exe & ffprobe.exe (BtbN Win64 GPL build)
+          Write-Host "Downloading FFmpeg (win64-gpl)..."
+          $ffmpegZip = Join-Path $tmpDir "ffmpeg.zip"
+          $ffmpegExtract = Join-Path $tmpDir "ffmpeg"
+          curl.exe -fsSL --retry 3 --retry-delay 5 `
+            -o $ffmpegZip `
+            "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
+          if ($LASTEXITCODE -ne 0) { throw "Failed to download FFmpeg" }
+          Expand-Archive -Path $ffmpegZip -DestinationPath $ffmpegExtract -Force
+          foreach ($tool in @("ffmpeg.exe", "ffprobe.exe")) {
+            $found = Get-ChildItem -Path $ffmpegExtract -Recurse -Filter $tool | Select-Object -First 1
+            if (-not $found) { throw "$tool not found in FFmpeg archive" }
+            Copy-Item $found.FullName (Join-Path $binDir $tool) -Force
+          }
+
+          # 3. deno.exe (JS runtime for yt-dlp YouTube extraction)
+          Write-Host "Downloading deno.exe..."
+          $denoZip = Join-Path $tmpDir "deno.zip"
+          $denoExtract = Join-Path $tmpDir "deno"
+          curl.exe -fsSL --retry 3 --retry-delay 5 `
+            -o $denoZip `
+            "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip"
+          if ($LASTEXITCODE -ne 0) { throw "Failed to download deno" }
+          Expand-Archive -Path $denoZip -DestinationPath $denoExtract -Force
+          $denoExe = Get-ChildItem -Path $denoExtract -Recurse -Filter "deno.exe" | Select-Object -First 1
+          if (-not $denoExe) { throw "deno.exe not found in Deno archive" }
+          Copy-Item $denoExe.FullName (Join-Path $binDir "deno.exe") -Force
+
+          # Verify all bundled tools exist and are non-empty
+          foreach ($exe in @("yt-dlp.exe", "ffmpeg.exe", "ffprobe.exe", "deno.exe")) {
+            $p = Join-Path $binDir $exe
+            if (-not (Test-Path $p) -or (Get-Item $p).Length -eq 0) {
+              throw "Bundled binary missing or empty: $p"
+            }
+          }
+          Get-ChildItem $binDir | Select-Object Name, @{N='SizeMB';E={[math]::Round($_.Length/1MB, 1)}}
+
+      - name: Create ZIP package and SHA-256 checksum
+        id: package
+        shell: pwsh
+        env:
+          VERSION_LABEL: ${{ steps.version.outputs.label }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $artifactsDir = "artifacts"
+          New-Item -ItemType Directory -Force -Path $artifactsDir | Out-Null
+
+          $safeVersion = ($env:VERSION_LABEL -replace '[^A-Za-z0-9._-]', '-')
+          $zipName = "JoniBoxMediaImporter-$safeVersion-win-x64.zip"
+          $zipPath = Join-Path $artifactsDir $zipName
+          $shaPath = "$zipPath.sha256"
+
+          if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
+          Compress-Archive -Path "dist/JoniBoxMediaImporter" -DestinationPath $zipPath -CompressionLevel Optimal
+
+          $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          [System.IO.File]::WriteAllText($shaPath, "$hash  $zipName`n", [System.Text.Encoding]::ASCII)
+
+          "zip_name=$zipName" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          Write-Host "Created $zipPath ($([math]::Round((Get-Item $zipPath).Length / 1MB, 1)) MB), SHA256=$hash"
+
+      - name: Upload Windows Desktop ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: jonibox-media-importer-win-x64
+          path: artifacts/JoniBoxMediaImporter-*.zip*
+          retention-days: 14
+
+  # ---------------------------------------------------------------------------
+  # 3. GitHub Release (runs on v* tag pushes or manual dispatch with release_tag)
+  # ---------------------------------------------------------------------------
+  release:
+    name: Create GitHub Release
+    runs-on: ubuntu-latest
+    needs:
+      - docker-webapp
+      - desktop-windows
+    if: >-
+      startsWith(github.ref, 'refs/tags/v') ||
+      (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download Windows Desktop ZIP artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: jonibox-media-importer-win-x64
+          path: release-assets
+
+      - name: Prepare release metadata
+        id: rel
+        shell: bash
+        env:
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+          IMAGE_NAME: ${{ needs.docker-webapp.outputs.image_name }}
+          ZIP_NAME: ${{ needs.desktop-windows.outputs.zip_name }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="${INPUT_RELEASE_TAG}"
+          fi
+
+          DOCKER_VERSION="${TAG#v}"
+          PRERELEASE="false"
+          if [[ "${TAG}" == *-* ]]; then
+            PRERELEASE="true"
+          fi
+
+          {
+            echo "tag=${TAG}"
+            echo "prerelease=${PRERELEASE}"
+            echo "docker_ref=${IMAGE_NAME}:${DOCKER_VERSION}"
+            echo "zip_name=${ZIP_NAME}"
+          } >> "$GITHUB_OUTPUT"
+
+          ls -lh release-assets/
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.rel.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: JoniBox ${{ steps.rel.outputs.tag }}
+          prerelease: ${{ steps.rel.outputs.prerelease == 'true' }}
+          generate_release_notes: true
+          body: |
+            ## Docker Image (JoniBox Cloud WebApp)
+            ```bash
+            docker pull ${{ steps.rel.outputs.docker_ref }}
+            ```
+
+            ## Windows Desktop App (JoniBox Media Importer)
+            - **Download:** `${{ steps.rel.outputs.zip_name }}` (self-contained `.NET 10` x64, inkl. `yt-dlp`, `ffmpeg`, `ffprobe` & `deno` in `resources/bin/`)
+            - Entpacken und `JoniBoxMediaImporter\JoniBoxMediaImporter.exe` starten — keine zusätzliche Installation erforderlich.
+            - SHA-256 Prüfsumme liegt als `${{ steps.rel.outputs.zip_name }}.sha256` bei.
+          files: |
+            release-assets/*

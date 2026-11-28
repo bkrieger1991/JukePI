@@ -143,6 +143,7 @@ def main() -> int:
         evening_mascot_paths=evening_paths,
         on_request_new_pairing_code=cloud_client.request_new_pairing_code,
     )
+    sync_manager.on_mascots_updated = renderer.request_mascot_reload
 
     if not cloud_client.start():
         logger.warning("Cloud device agent could not be started cleanly.")

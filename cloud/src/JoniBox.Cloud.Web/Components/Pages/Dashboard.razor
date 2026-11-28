@@ -13,7 +13,7 @@
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 
-<PageTitle>Übersicht – JoniBox Cloud</PageTitle>
+<PageTitle>Übersicht – JukePI</PageTitle>
 
 <div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-4">
     <div>
@@ -30,7 +30,7 @@
                Variant="Variant.Filled"
                Color="Color.Primary"
                StartIcon="@Icons.Material.Rounded.AddLink">
-        JoniBox koppeln
+        JukePI koppeln
     </MudButton>
 </div>
 
@@ -43,18 +43,18 @@
                     <div class="d-flex align-center gap-3">
                         <MudIcon Icon="@Icons.Material.Rounded.Speaker" Size="Size.Large" Color="Color.Primary" />
                         <div>
-                            <MudText Typo="Typo.h6">Willkommen bei JoniBox Cloud</MudText>
+                            <MudText Typo="Typo.h6">Willkommen bei JukePI</MudText>
                             <MudText Typo="Typo.body2" Color="Color.Secondary">
-                                Noch keine JoniBox mit diesem Haushalt gekoppelt.
+                                Noch keine JukePI mit diesem Haushalt gekoppelt.
                             </MudText>
                         </div>
                     </div>
                     <MudText Typo="Typo.body2" Color="Color.Secondary">
-                        Starte deine JoniBox im WLAN und scanne den QR-Code auf dem Display oder gib den 6-stelligen Code ein.
+                        Starte deine JukePI im WLAN und scanne den QR-Code auf dem Display oder gib den 6-stelligen Code ein.
                     </MudText>
                     <div>
                         <MudButton Href="/pair" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Rounded.AddLink">
-                            Erste JoniBox koppeln
+                            Erste JukePI koppeln
                         </MudButton>
                     </div>
                 </MudStack>
@@ -247,7 +247,7 @@ else
                             <MudText Typo="Typo.body1" Color="Color.Secondary">
                                 @(_status.IsBedtime
                                     ? "🌙 Schlafenszeit aktiv – Wiedergabe ist pausiert."
-                                    : "Derzeit liegt keine NFC-Kachel auf der JoniBox.")
+                                    : "Derzeit liegt keine NFC-Kachel auf der JukePI.")
                             </MudText>
                         </div>
                     }
@@ -412,7 +412,7 @@ else
                         <MudIcon Icon="@Icons.Material.Rounded.SdStorage" Color="Color.Info" />
                     </CardHeaderAvatar>
                     <CardHeaderContent>
-                        <MudText Typo="Typo.h6">SD-Karte (JoniBox)</MudText>
+                        <MudText Typo="Typo.h6">SD-Karte (@_selectedDevice.Name)</MudText>
                         <MudText Typo="Typo.caption" Color="Color.Secondary">Lokaler Offline-Speicher</MudText>
                     </CardHeaderContent>
                 </MudCardHeader>

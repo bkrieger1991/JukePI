@@ -39,7 +39,7 @@ public sealed class WebAppIntegrationTests : IClassFixture<WebAppIntegrationTest
         var manifest = await client.GetAsync("/manifest.webmanifest");
         Assert.Equal(HttpStatusCode.OK, manifest.StatusCode);
         var manifestBody = await manifest.Content.ReadAsStringAsync();
-        Assert.Contains("JoniBox", manifestBody);
+        Assert.Contains("JukePI", manifestBody);
 
         var sw = await client.GetAsync("/sw.js");
         Assert.Equal(HttpStatusCode.OK, sw.StatusCode);

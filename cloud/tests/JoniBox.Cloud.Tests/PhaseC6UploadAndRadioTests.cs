@@ -405,7 +405,7 @@ public sealed class PhaseC6UploadAndRadioTests : IClassFixture<WebAppIntegration
         Assert.Contains("Lokale Dateien hochladen", html);
         Assert.Contains("Webradio anlegen", html);
         Assert.Contains("Ordner oder Audiodateien hierher ziehen", html);
-        Assert.Contains("Desktop Media-Importer", html);
+        Assert.DoesNotContain("Desktop Media-Importer", html);
 
         var jsResp = await client.GetAsync("/js/chunkedUploader.js");
         Assert.Equal(HttpStatusCode.OK, jsResp.StatusCode);

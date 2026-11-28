@@ -117,7 +117,7 @@ public sealed class ProvisioningService : IProvisioningService
         bool autoReboot,
         CancellationToken ct = default)
     {
-        var cleanName = string.IsNullOrWhiteSpace(deviceName) ? "JoniBox" : deviceName.Trim();
+        var cleanName = string.IsNullOrWhiteSpace(deviceName) ? "JukePI" : deviceName.Trim();
         if (cleanName.Length > 200)
         {
             cleanName = cleanName[..200];

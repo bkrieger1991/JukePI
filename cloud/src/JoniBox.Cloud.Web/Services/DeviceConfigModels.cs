@@ -19,7 +19,7 @@ public sealed class DeviceConfigDto
     public int Version { get; set; } = 1;
 
     [JsonPropertyName("device_name")]
-    public string DeviceName { get; set; } = "JoniBox";
+    public string DeviceName { get; set; } = "JukePI";
 
     [JsonPropertyName("volume")]
     public VolumeConfigDto Volume { get; set; } = new();
@@ -45,7 +45,7 @@ public sealed class DeviceConfigDto
     [JsonPropertyName("audio_normalization")]
     public AudioNormalizationConfigDto AudioNormalization { get; set; } = new();
 
-    public static DeviceConfigDto ParseOrDefault(string? json, string fallbackDeviceName = "JoniBox")
+    public static DeviceConfigDto ParseOrDefault(string? json, string fallbackDeviceName = "JukePI")
     {
         DeviceConfigDto? parsed = null;
         if (!string.IsNullOrWhiteSpace(json) && json.Trim() != "{}")
@@ -73,7 +73,7 @@ public sealed class DeviceConfigDto
         if (string.IsNullOrWhiteSpace(result.DeviceName) ||
             (parsed is null && !string.IsNullOrWhiteSpace(fallbackDeviceName)))
         {
-            result.DeviceName = string.IsNullOrWhiteSpace(fallbackDeviceName) ? "JoniBox" : fallbackDeviceName.Trim();
+            result.DeviceName = string.IsNullOrWhiteSpace(fallbackDeviceName) ? "JukePI" : fallbackDeviceName.Trim();
         }
 
         result.ClampAndNormalize();
@@ -83,7 +83,7 @@ public sealed class DeviceConfigDto
     public void ClampAndNormalize()
     {
         Version = Math.Max(1, Version);
-        DeviceName = string.IsNullOrWhiteSpace(DeviceName) ? "JoniBox" : DeviceName.Trim();
+        DeviceName = string.IsNullOrWhiteSpace(DeviceName) ? "JukePI" : DeviceName.Trim();
         if (DeviceName.Length > 200)
         {
             DeviceName = DeviceName[..200];

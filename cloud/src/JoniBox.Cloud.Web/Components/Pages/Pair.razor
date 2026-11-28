@@ -13,12 +13,12 @@
 @inject IJSRuntime JS
 @inject ISnackbar Snackbar
 
-<PageTitle>JoniBox einrichten &amp; koppeln – JoniBox Cloud</PageTitle>
+<PageTitle>JukePI einrichten &amp; koppeln – JukePI</PageTitle>
 
 <MudContainer MaxWidth="MaxWidth.Medium" Class="px-0">
-    <MudText Typo="Typo.h4" Style="font-weight: 700;" Class="mb-2">JoniBox einrichten &amp; koppeln</MudText>
+    <MudText Typo="Typo.h4" Style="font-weight: 700;" Class="mb-2">JukePI einrichten &amp; koppeln</MudText>
     <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
-        Richte einen neuen Raspberry Pi mit einem einzigen Befehl vollautomatisch ein oder kopple eine bereits installierte JoniBox per Code / QR.
+        Richte einen neuen Raspberry Pi mit einem einzigen Befehl vollautomatisch ein oder kopple eine bereits installierte JukePI per Code / QR.
     </MudText>
 
     <MudTabs @bind-ActivePanelIndex="_activeTabIndex"
@@ -65,7 +65,7 @@
                 {
                     <MudStack Spacing="3">
                         <MudTextField @bind-Value="_setupDeviceName"
-                                      Label="Name der JoniBox"
+                                      Label="Name der JukePI"
                                       Placeholder="z. B. Kinderzimmer"
                                       Variant="Variant.Outlined"
                                       MaxLength="100"
@@ -168,7 +168,7 @@
                                     <div class="d-flex align-center gap-2">
                                         <MudIcon Icon="@Icons.Material.Rounded.CheckCircle" Color="Color.Success" />
                                         <MudText Typo="Typo.h6">
-                                            JoniBox „@_setupPairedDeviceName“ erfolgreich eingerichtet &amp; gekoppelt!
+                                            JukePI „@_setupPairedDeviceName“ erfolgreich eingerichtet &amp; gekoppelt!
                                         </MudText>
                                     </div>
                                     <MudText Typo="Typo.body2" Color="Color.Secondary">
@@ -189,7 +189,7 @@
                                 <MudChip T="string" Color="Color.Success" Variant="Variant.Filled" Size="Size.Small" Class="mb-3">
                                     ● Online
                                 </MudChip>
-                                <MudText Typo="Typo.h5" Class="mb-2">Deine JoniBox ist jetzt betriebsbereit!</MudText>
+                                <MudText Typo="Typo.h5" Class="mb-2">Deine JukePI ist jetzt betriebsbereit!</MudText>
                                 <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-5">
                                     <strong>„@_setupPairedDeviceName“</strong> ist mit dem Haushalt
                                     <strong>@HouseholdContext.HouseholdName</strong> verbunden und online.
@@ -242,7 +242,7 @@
         <MudTabPanel Text="Vorhandene Box koppeln (Code / QR)" Icon="@Icons.Material.Rounded.QrCode2">
             <div class="px-4 pb-5">
                 <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
-                    Gib den 6-stelligen Kopplungscode vom Display deiner JoniBox ein oder scanne den dort angezeigten QR-Code.
+                    Gib den 6-stelligen Kopplungscode vom Display deiner JukePI ein oder scanne den dort angezeigten QR-Code.
                 </MudText>
 
                 @if (_pairedDevice is not null)
@@ -251,7 +251,7 @@
                         <MudIcon Icon="@Icons.Material.Rounded.CheckCircle" Size="Size.Large" Color="Color.Success" Class="mb-3" />
                         <MudText Typo="Typo.h5" Class="mb-2">Kopplung erfolgreich!</MudText>
                         <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-6">
-                            Deine JoniBox <strong>„@_pairedDevice.Name“</strong> wurde mit dem Haushalt
+                            Deine JukePI <strong>„@_pairedDevice.Name“</strong> wurde mit dem Haushalt
                             <strong>@HouseholdContext.HouseholdName</strong> verbunden und verbindet sich in wenigen Sekunden automatisch.
                         </MudText>
                         <MudStack Row="true" Justify="Justify.Center" Spacing="2">
@@ -283,10 +283,10 @@
                                           MaxLength="9"
                                           Adornment="Adornment.Start"
                                           AdornmentIcon="@Icons.Material.Rounded.QrCode2"
-                                          HelperText="Wird auf dem Display der JoniBox angezeigt (z. B. 482-917)." />
+                                          HelperText="Wird auf dem Display der JukePI angezeigt (z. B. 482-917)." />
 
                             <MudTextField @bind-Value="_deviceName"
-                                          Label="Name der JoniBox"
+                                          Label="Name der JukePI"
                                           Placeholder="z. B. Kinderzimmer"
                                           Variant="Variant.Outlined"
                                           MaxLength="100"
@@ -305,7 +305,7 @@
                                        Disabled="_submitting"
                                        StartIcon="@Icons.Material.Rounded.Link"
                                        OnClick="ApprovePairingAsync">
-                                @(_submitting ? "Wird gekoppelt …" : "JoniBox jetzt koppeln")
+                                @(_submitting ? "Wird gekoppelt …" : "JukePI jetzt koppeln")
                             </MudButton>
                         </MudStack>
                     </MudPaper>
@@ -331,7 +331,7 @@
 
     // Tab 0 (1-command setup) state
     private bool _bundleAvailable;
-    private string _setupDeviceName = "JoniBox";
+    private string _setupDeviceName = "JukePI";
     private bool _installPiper = true;
     private bool _autoReboot = true;
     private bool _generatingSetup;
@@ -345,7 +345,7 @@
 
     // Tab 1 (Code / QR pairing) state
     private string _codeInput = string.Empty;
-    private string _deviceName = "JoniBox";
+    private string _deviceName = "JukePI";
     private string? _errorMessage;
     private bool _submitting;
     private Device? _pairedDevice;
@@ -402,7 +402,7 @@
                     _setupPhase = SetupProgressPhase.Paired;
                     HouseholdContext.SelectDevice(paired.DeviceId);
                     HouseholdContext.NotifyStateChanged();
-                    Snackbar.Add($"JoniBox „{paired.DeviceName}“ wurde eingerichtet und gekoppelt!", Severity.Success);
+                    Snackbar.Add($"JukePI „{paired.DeviceName}“ wurde eingerichtet und gekoppelt!", Severity.Success);
                 }
 
                 await RefreshActiveTokensAsync(paired.HouseholdId);
@@ -415,7 +415,7 @@
             {
                 _setupPhase = SetupProgressPhase.Online;
                 HouseholdContext.NotifyStateChanged();
-                Snackbar.Add($"JoniBox „{_setupPairedDeviceName}“ ist jetzt online!", Severity.Success);
+                Snackbar.Add($"JukePI „{_setupPairedDeviceName}“ ist jetzt online!", Severity.Success);
                 StateHasChanged();
             }
         });
@@ -516,7 +516,7 @@
         _setupPairedDeviceId = null;
         _setupPairedDeviceName = string.Empty;
         _setupErrorMessage = null;
-        _setupDeviceName = "JoniBox";
+        _setupDeviceName = "JukePI";
         _installPiper = true;
         _autoReboot = true;
     }
@@ -598,7 +598,7 @@
     {
         _pairedDevice = null;
         _codeInput = string.Empty;
-        _deviceName = "JoniBox";
+        _deviceName = "JukePI";
         _errorMessage = null;
     }
 

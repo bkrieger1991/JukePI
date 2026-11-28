@@ -19,4 +19,8 @@
     <ProjectReference Include="..\JoniBox.Importer.Core\JoniBox.Importer.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup Condition="Exists('..\..\resources\bin')">
+    <None Include="..\..\resources\bin\*" Link="resources\bin\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

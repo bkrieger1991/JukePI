@@ -94,7 +94,7 @@ class PairingScreen:
             screen.blit(placeholder, placeholder.get_rect(center=self.QR_BOX_RECT.center))
 
         # Right column: Header, instructions, 6-digit code pill, status, refresh button
-        title_surf = fonts["huge"].render("JoniBox koppeln", True, (241, 245, 249))
+        title_surf = fonts["huge"].render("JukePI koppeln", True, (241, 245, 249))
         screen.blit(title_surf, (400, 56))
 
         subtitle_surf = fonts["small"].render(
@@ -120,7 +120,7 @@ class PairingScreen:
 
         if state.status == "error":
             hint_surf = fonts["small"].render(
-                "Bitte WLAN-Verbindung der JoniBox prüfen.",
+                "Bitte WLAN-Verbindung der JukePI prüfen.",
                 True,
                 (248, 113, 113),
             )
@@ -154,4 +154,4 @@ class PairingScreen:
                 f"Warte auf Bestätigung ({mins}:{secs:02d} Min.) …",
                 (148, 163, 184),
             )
-        return ("Verbinde mit JoniBox Cloud …", (148, 163, 184))
+        return ("Verbinde mit JukePI …", (148, 163, 184))

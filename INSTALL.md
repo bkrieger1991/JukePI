@@ -285,11 +285,11 @@ Online media sources (YouTube Music, ARD Audiothek, Podcasts/RSS, LibriVox, Dire
 - **.NET 10 SDK** (`net10.0` / `net10.0-windows`)
 - **Python 3.10+** (only for Pi syntax checks in `deploy.ps1` and running the Python Pi unit test suite)
 - **External Media Binaries (`ffmpeg.exe`, `ffprobe.exe`, `yt-dlp.exe`):**
+  `yt-dlp.exe` is already committed in `desktop-v2\resources\bin\yt-dlp.exe` and copied automatically on build/publish. For `ffmpeg.exe` / `ffprobe.exe`:
   ```powershell
   winget install Gyan.FFmpeg
-  winget install yt-dlp.yt-dlp
   ```
-  Alternatively, place `yt-dlp.exe`, `ffmpeg.exe`, and `ffprobe.exe` into `desktop-v2\resources\bin\` (detected automatically by `BinaryLocator`).
+  Alternatively, place `ffmpeg.exe` and `ffprobe.exe` (and optionally `deno.exe`) into `desktop-v2\resources\bin\` (detected automatically by `BinaryLocator`).
 
 ### 4.2 Building, Running & Pairing the Desktop Media-Importer (`desktop-v2/`)
 ```powershell

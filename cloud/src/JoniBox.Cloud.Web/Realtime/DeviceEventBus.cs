@@ -87,6 +87,12 @@ public sealed record DeviceRenamedEvent(
     string NewName,
     DateTimeOffset OccurredAt) : DeviceRealtimeEvent(HouseholdId, DeviceId, OccurredAt);
 
+public sealed record DeviceMascotsUpdatedEvent(
+    Guid HouseholdId,
+    Guid DeviceId,
+    string Slot,
+    DateTimeOffset OccurredAt) : DeviceRealtimeEvent(HouseholdId, DeviceId, OccurredAt);
+
 public interface IDeviceEventBus
 {
     IDisposable Subscribe(Guid householdId, Action<DeviceRealtimeEvent> handler);

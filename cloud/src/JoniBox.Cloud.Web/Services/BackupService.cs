@@ -187,7 +187,7 @@ public sealed record BackupExportResult(
     bool Succeeded,
     string Message,
     byte[]? ZipBytes = null,
-    string FileName = "jonibox-backup.zip",
+    string FileName = "jukepi-backup.zip",
     BackupExportSummaryDto? Summary = null);
 
 public sealed record BackupImportOptions(
@@ -313,7 +313,7 @@ public sealed partial class BackupService : IBackupService
 
         if (deviceId.HasValue && devices.Count == 0)
         {
-            return new BackupExportResult(false, "JoniBox nicht gefunden.");
+            return new BackupExportResult(false, "JukePI nicht gefunden.");
         }
 
         List<Album> albums;
@@ -464,7 +464,7 @@ public sealed partial class BackupService : IBackupService
         var slugSource = deviceId.HasValue ? devices[0].Name : household.Name;
         var slug = BuildSafeFileSlug(slugSource, deviceId.HasValue ? "box" : "haushalt");
         var timestamp = DateTimeOffset.UtcNow.ToString("yyyyMMdd-HHmmss");
-        var fileName = $"jonibox-backup-{slug}-{timestamp}.zip";
+        var fileName = $"jukepi-backup-{slug}-{timestamp}.zip";
 
         var summary = new BackupExportSummaryDto(
             scopeLabel,
@@ -563,7 +563,7 @@ public sealed partial class BackupService : IBackupService
             {
                 return new BackupImportResult(
                     false,
-                    "Ungültiges JoniBox-Backup: backup_manifest.json fehlt.",
+                    "Ungültiges JukePI-Backup: backup_manifest.json fehlt.",
                     HttpStatusCode: StatusCodes.Status400BadRequest);
             }
 
@@ -637,7 +637,7 @@ public sealed partial class BackupService : IBackupService
             {
                 return new BackupImportResult(
                     false,
-                    "Die gewählte Ziel-JoniBox gehört nicht zu diesem Haushalt.",
+                    "Die gewählte Ziel-JukePI gehört nicht zu diesem Haushalt.",
                     HttpStatusCode: StatusCodes.Status404NotFound);
             }
         }
@@ -847,7 +847,7 @@ public sealed partial class BackupService : IBackupService
         devicesMatched = matchedPairs.Count;
         if (unmatchedDevices > 0)
         {
-            warnings.Add($"{unmatchedDevices} Box(en) aus dem Backup konnten keiner gekoppelten JoniBox in diesem Haushalt zugeordnet werden.");
+            warnings.Add($"{unmatchedDevices} Box(en) aus dem Backup konnten keiner gekoppelten JukePI in diesem Haushalt zugeordnet werden.");
         }
 
         var devicesWithRestoredAssignments = new HashSet<Guid>();

@@ -99,6 +99,39 @@ public static class DeviceSyncEndpoints
             policy.RequireAuthenticatedUser();
         });
 
+        endpoints.MapGet("/api/device/mascots/{slot}", async (
+            string slot,
+            HttpContext httpContext,
+            IDeviceMascotService mascotService,
+            CancellationToken cancellationToken) =>
+        {
+            var deviceIdRaw = httpContext.User.FindFirst(DeviceAuthClaims.DeviceId)?.Value;
+            if (!Guid.TryParse(deviceIdRaw, out var deviceId))
+            {
+                return Results.Unauthorized();
+            }
+
+            var asset = await mascotService.TryResolveMascotForDeviceAsync(
+                deviceId,
+                slot,
+                cancellationToken);
+
+            if (asset is null)
+            {
+                return Results.NotFound(new { error = "Mascot slot not found." });
+            }
+
+            return Results.File(
+                asset.Bytes,
+                contentType: asset.ContentType,
+                enableRangeProcessing: true);
+        })
+        .RequireAuthorization(policy =>
+        {
+            policy.AddAuthenticationSchemes(DeviceAuthClaims.SchemeName);
+            policy.RequireAuthenticatedUser();
+        });
+
         return endpoints;
     }
 

@@ -293,10 +293,10 @@ public sealed class PairingService : IPairingService
         {
             session.Status = PairingSessionStatus.Expired;
             await db.SaveChangesAsync(cancellationToken);
-            return new PairingApproveResult(false, "Dieser Kopplungscode ist abgelaufen. Bitte fordere auf der JoniBox einen neuen Code an.");
+            return new PairingApproveResult(false, "Dieser Kopplungscode ist abgelaufen. Bitte fordere auf der JukePI einen neuen Code an.");
         }
 
-        var cleanName = string.IsNullOrWhiteSpace(deviceName) ? "JoniBox" : deviceName.Trim();
+        var cleanName = string.IsNullOrWhiteSpace(deviceName) ? "JukePI" : deviceName.Trim();
         if (cleanName.Length > 200)
         {
             cleanName = cleanName[..200];
@@ -334,7 +334,7 @@ public sealed class PairingService : IPairingService
             device.Name,
             householdId);
 
-        return new PairingApproveResult(true, $"JoniBox „{device.Name}“ wurde erfolgreich gekoppelt!", device);
+        return new PairingApproveResult(true, $"JukePI „{device.Name}“ wurde erfolgreich gekoppelt!", device);
     }
 
     public async Task<bool> UnpairDeviceAsync(

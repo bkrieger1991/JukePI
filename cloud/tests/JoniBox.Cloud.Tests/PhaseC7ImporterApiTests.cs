@@ -324,7 +324,7 @@ public sealed class PhaseC7ImporterApiTests : IClassFixture<WebAppIntegrationTes
     }
 
     [Fact]
-    public async Task SettingsPage_RendersDesktopMediaImporterSectionCleanly()
+    public async Task SettingsPage_RendersImporterApiSectionCleanly()
     {
         var sub = $"kc|c7-ui-{Guid.NewGuid():N}";
         using var client = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
@@ -334,7 +334,8 @@ public sealed class PhaseC7ImporterApiTests : IClassFixture<WebAppIntegrationTes
         var resp = await client.GetAsync("/settings");
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
         var html = WebUtility.HtmlDecode(await resp.Content.ReadAsStringAsync());
-        Assert.Contains("Desktop-Importer", html);
+        Assert.Contains("Importer-API", html);
+        Assert.DoesNotContain("Desktop-Importer", html);
     }
 
     private static async Task PutImporterChunkAsync(

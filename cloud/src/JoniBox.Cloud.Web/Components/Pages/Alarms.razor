@@ -11,13 +11,13 @@
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 
-<PageTitle>Wecker – JoniBox Cloud</PageTitle>
+<PageTitle>Wecker – JukePI</PageTitle>
 
 <div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-4">
     <div>
         <MudText Typo="Typo.h4" Style="font-weight: 700;">Wecker</MudText>
         <MudText Typo="Typo.body2" Color="Color.Secondary">
-            @(_device is not null ? $"Weckzeiten für „{_device.Name}“" : "Lege Weckzeiten, Wochentage und Klingeltöne für deine JoniBox fest.")
+            @(_device is not null ? $"Weckzeiten für „{_device.Name}“" : "Lege Weckzeiten, Wochentage und Klingeltöne für deine JukePI fest.")
         </MudText>
     </div>
     @if (_device is not null)
@@ -34,7 +34,7 @@
 @if (_device is null)
 {
     <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
-        Noch keine JoniBox gekoppelt. Kopple zuerst eine Box unter
+        Noch keine JukePI gekoppelt. Kopple zuerst eine Box unter
         <MudLink Href="/pair">Box koppeln</MudLink>, um Wecker einzurichten.
     </MudAlert>
 }

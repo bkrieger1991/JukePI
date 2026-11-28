@@ -12,13 +12,13 @@
 @inject IJSRuntime JS
 @inject ISnackbar Snackbar
 
-<PageTitle>Upload &amp; Webradio – JoniBox Cloud</PageTitle>
+<PageTitle>Upload &amp; Webradio – JukePI</PageTitle>
 
 <div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-4">
     <div>
         <MudText Typo="Typo.h4" Style="font-weight: 700;">Upload &amp; Webradio</MudText>
         <MudText Typo="Typo.body2" Color="Color.Secondary">
-            Lade eigene lokale MP3-/M4B-Alben hoch oder lege Webradio-Kacheln für deine JoniBox an.
+            Lade eigene lokale MP3-/M4B-Alben hoch oder lege Webradio-Kacheln für deine JukePI an.
         </MudText>
     </div>
 </div>
@@ -123,11 +123,6 @@
                     {
                         <MudAlert Severity="Severity.Error" Variant="Variant.Outlined">@_uploadError</MudAlert>
                     }
-
-                    <MudAlert Severity="Severity.Normal" Variant="Variant.Outlined" Icon="@Icons.Material.Rounded.Computer" Dense="true">
-                        Für Online-Quellen (YouTube Music, ARD Audiothek, Podcasts, LibriVox, Direkt-Links) nutze den gekoppelten
-                        <strong>JoniBox Desktop Media-Importer</strong> – dieser lädt lokal über deinen PC herunter und überträgt direkt in deine Cloud-Mediathek.
-                    </MudAlert>
                 </MudStack>
             }
             else
@@ -247,7 +242,7 @@
                                 @if (_devices.Count > 0)
                                 {
                                     <MudDivider />
-                                    <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">Ziel-JoniBoxen &amp; NFC-Kachel</MudText>
+                                    <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">Ziel-JukePIs &amp; NFC-Kachel</MudText>
                                     @foreach (var dev in _devices)
                                     {
                                         var isSelected = _stage2DeviceIds.Contains(dev.Id);

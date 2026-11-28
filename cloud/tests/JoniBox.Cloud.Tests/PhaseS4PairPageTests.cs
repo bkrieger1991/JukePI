@@ -102,7 +102,7 @@ public sealed class PhaseS4PairPageTests
         Assert.Contains("Vorhandene Box koppeln (Code / QR)", html);
         Assert.Contains("6-stelliger Kopplungscode", html);
         Assert.Contains("482-917", html);
-        Assert.Contains("JoniBox jetzt koppeln", html);
+        Assert.Contains("JukePI jetzt koppeln", html);
     }
 
     [Fact]

@@ -59,7 +59,7 @@ public static class BackupEndpoints
             if (file is null || file.Length <= 0)
             {
                 return Results.Json(
-                    new BackupImportApiResponse(false, "Bitte wähle eine JoniBox-Backup-ZIP-Datei aus.", null),
+                    new BackupImportApiResponse(false, "Bitte wähle eine JukePI-Backup-ZIP-Datei aus.", null),
                     statusCode: StatusCodes.Status400BadRequest);
             }
 

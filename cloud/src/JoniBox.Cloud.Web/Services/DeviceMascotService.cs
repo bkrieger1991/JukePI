@@ -1,0 +1,726 @@
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text.Json.Serialization;
+using JoniBox.Cloud.Web.Data;
+using JoniBox.Cloud.Web.Data.Entities;
+using JoniBox.Cloud.Web.Options;
+using JoniBox.Cloud.Web.Realtime;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using SkiaSharp;
+
+namespace JoniBox.Cloud.Web.Services;
+
+public sealed record MascotSlotDefinition(
+    string Slot,
+    string CloudFileName,
+    string PiTargetFileName,
+    string ContentType,
+    bool EncodeAsPng,
+    string DisplayName,
+    string Description);
+
+public sealed record DeviceMascotSlotStatusDto(
+    string Slot,
+    string DisplayName,
+    string Description,
+    string PiTargetFileName,
+    bool IsCustom,
+    long SizeBytes,
+    string Sha256,
+    DateTimeOffset? UpdatedAt,
+    string PreviewUrl);
+
+public sealed record MascotOperationResult(
+    bool Succeeded,
+    string Message,
+    DeviceMascotSlotStatusDto? SlotStatus = null,
+    int HttpStatusCode = StatusCodes.Status200OK);
+
+public sealed record ResolvedMascotAsset(
+    byte[] Bytes,
+    string ContentType,
+    string FileName,
+    string Sha256,
+    bool IsCustom,
+    DateTimeOffset? UpdatedAt)
+{
+    public string ETag => $"\"{Sha256[..Math.Min(16, Sha256.Length)]}\"";
+}
+
+public sealed record SyncMascotFileDto(
+    [property: JsonPropertyName("slot")] string Slot,
+    [property: JsonPropertyName("filename")] string Filename,
+    [property: JsonPropertyName("size")] long Size,
+    [property: JsonPropertyName("sha256")] string Sha256,
+    [property: JsonPropertyName("url")] string Url,
+    [property: JsonPropertyName("is_custom")] bool IsCustom);
+
+public sealed record SyncMascotsPayloadDto(
+    [property: JsonPropertyName("files")] IReadOnlyList<SyncMascotFileDto> Files);
+
+public interface IDeviceMascotService
+{
+    Task<IReadOnlyList<DeviceMascotSlotStatusDto>> GetDeviceMascotsAsync(
+        Guid householdId,
+        Guid deviceId,
+        CancellationToken cancellationToken = default);
+
+    Task<MascotOperationResult> UploadMascotAsync(
+        Guid householdId,
+        Guid deviceId,
+        string slot,
+        Stream imageStream,
+        CancellationToken cancellationToken = default);
+
+    Task<MascotOperationResult> ResetMascotAsync(
+        Guid householdId,
+        Guid deviceId,
+        string slot,
+        CancellationToken cancellationToken = default);
+
+    Task<MascotOperationResult> SyncAllMascotsToDeviceAsync(
+        Guid householdId,
+        Guid deviceId,
+        CancellationToken cancellationToken = default);
+
+    Task<ResolvedMascotAsset?> TryResolveMascotForWebAsync(
+        Guid householdId,
+        Guid deviceId,
+        string slot,
+        CancellationToken cancellationToken = default);
+
+    Task<ResolvedMascotAsset?> TryResolveMascotForDeviceAsync(
+        Guid deviceId,
+        string slot,
+        CancellationToken cancellationToken = default);
+}
+
+public sealed class DeviceMascotService : IDeviceMascotService
+{
+    public const int TargetWidth = 800;
+    public const int TargetHeight = 480;
+    public const int JpegQuality = 90;
+    public const long MaxInputBytes = 10L * 1024 * 1024; // 10 MiB
+
+    public const string SlotKiosk = "kiosk";
+    public const string SlotIdleDay = "idle_day";
+    public const string SlotIdleEvening = "idle_evening";
+    public const string SlotBedtime = "bedtime";
+
+    public static readonly IReadOnlyList<MascotSlotDefinition> AllSlots =
+    [
+        new MascotSlotDefinition(
+            Slot: SlotIdleDay,
+            CloudFileName: "idle_day.jpg",
+            PiTargetFileName: "idle_mascot_day.jpg",
+            ContentType: "image/jpeg",
+            EncodeAsPng: false,
+            DisplayName: "Standby (Tag)",
+            Description: "Wird im Standby während der eingestellten Tageszeit angezeigt (800 × 480 px)."),
+        new MascotSlotDefinition(
+            Slot: SlotIdleEvening,
+            CloudFileName: "idle_evening.jpg",
+            PiTargetFileName: "idle_mascot_evening.jpg",
+            ContentType: "image/jpeg",
+            EncodeAsPng: false,
+            DisplayName: "Standby (Abend)",
+            Description: "Wird im Standby abends außerhalb der Tageszeit angezeigt (800 × 480 px)."),
+        new MascotSlotDefinition(
+            Slot: SlotBedtime,
+            CloudFileName: "bedtime.jpg",
+            PiTargetFileName: "bedtime_mascot.jpg",
+            ContentType: "image/jpeg",
+            EncodeAsPng: false,
+            DisplayName: "Schlafenszeit (Sleep)",
+            Description: "Wird bei aktiver Schlafenszeit-Sperre angezeigt (800 × 480 px)."),
+        new MascotSlotDefinition(
+            Slot: SlotKiosk,
+            CloudFileName: "kiosk.png",
+            PiTargetFileName: "jonibox_splash_800x480.png",
+            ContentType: "image/png",
+            EncodeAsPng: true,
+            DisplayName: "Kiosk-Mode / Startbildschirm",
+            Description: "Wird beim Hochfahren des Raspberry Pi sowie als Kiosk-Hintergrund angezeigt (800 × 480 px).")
+    ];
+
+    private static readonly Dictionary<string, MascotSlotDefinition> SlotsByName =
+        AllSlots.ToDictionary(s => s.Slot, StringComparer.OrdinalIgnoreCase);
+
+    private static readonly ConcurrentDictionary<string, (byte[] Bytes, string Sha256)> FallbackDefaultCache =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    private readonly IDbContextFactory<AppDbContext> _dbFactory;
+    private readonly ISyncQueueService _syncQueue;
+    private readonly IDeviceConnectionManager _connectionManager;
+    private readonly IDeviceEventBus _eventBus;
+    private readonly StorageOptions _storageOptions;
+    private readonly IWebHostEnvironment _environment;
+    private readonly ILogger<DeviceMascotService> _logger;
+
+    public DeviceMascotService(
+        IDbContextFactory<AppDbContext> dbFactory,
+        ISyncQueueService syncQueue,
+        IDeviceConnectionManager connectionManager,
+        IDeviceEventBus eventBus,
+        IOptions<StorageOptions> storageOptions,
+        IWebHostEnvironment environment,
+        ILogger<DeviceMascotService> logger)
+    {
+        _dbFactory = dbFactory;
+        _syncQueue = syncQueue;
+        _connectionManager = connectionManager;
+        _eventBus = eventBus;
+        _storageOptions = storageOptions.Value;
+        _environment = environment;
+        _logger = logger;
+    }
+
+    public static bool TryGetSlot(string? slot, out MascotSlotDefinition definition)
+    {
+        if (!string.IsNullOrWhiteSpace(slot) &&
+            SlotsByName.TryGetValue(slot.Trim(), out var found))
+        {
+            definition = found;
+            return true;
+        }
+
+        definition = null!;
+        return false;
+    }
+
+    public async Task<IReadOnlyList<DeviceMascotSlotStatusDto>> GetDeviceMascotsAsync(
+        Guid householdId,
+        Guid deviceId,
+        CancellationToken cancellationToken = default)
+    {
+        if (!await OwnsDeviceAsync(householdId, deviceId, cancellationToken))
+        {
+            return Array.Empty<DeviceMascotSlotStatusDto>();
+        }
+
+        var result = new List<DeviceMascotSlotStatusDto>(AllSlots.Count);
+        foreach (var slot in AllSlots)
+        {
+            var resolved = await ResolveSlotAssetAsync(deviceId, slot, cancellationToken);
+            result.Add(BuildSlotStatus(deviceId, slot, resolved));
+        }
+
+        return result;
+    }
+
+    public async Task<MascotOperationResult> UploadMascotAsync(
+        Guid householdId,
+        Guid deviceId,
+        string slot,
+        Stream imageStream,
+        CancellationToken cancellationToken = default)
+    {
+        if (!TryGetSlot(slot, out var def))
+        {
+            return new MascotOperationResult(
+                false,
+                "Unbekannter Bild-Slot. Erlaubt sind: idle_day, idle_evening, bedtime, kiosk.",
+                HttpStatusCode: StatusCodes.Status400BadRequest);
+        }
+
+        if (!await OwnsDeviceAsync(householdId, deviceId, cancellationToken))
+        {
+            return new MascotOperationResult(
+                false,
+                "JukePI nicht gefunden.",
+                HttpStatusCode: StatusCodes.Status404NotFound);
+        }
+
+        byte[] rawBytes;
+        try
+        {
+            rawBytes = await ReadWithLimitAsync(imageStream, MaxInputBytes, cancellationToken);
+        }
+        catch (InvalidDataException ex)
+        {
+            return new MascotOperationResult(false, ex.Message, HttpStatusCode: StatusCodes.Status400BadRequest);
+        }
+
+        byte[] processedBytes;
+        string sha256;
+        try
+        {
+            (processedBytes, sha256) = ProcessMascotImage(rawBytes, def.EncodeAsPng);
+        }
+        catch (InvalidDataException ex)
+        {
+            return new MascotOperationResult(false, ex.Message, HttpStatusCode: StatusCodes.Status400BadRequest);
+        }
+
+        if (!TryGetCustomFilePath(deviceId, def, out var targetPath))
+        {
+            return new MascotOperationResult(
+                false,
+                "Interner Speicherpfad ungültig.",
+                HttpStatusCode: StatusCodes.Status500InternalServerError);
+        }
+
+        var dir = Path.GetDirectoryName(targetPath)!;
+        Directory.CreateDirectory(dir);
+        var tmpPath = $"{targetPath}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            await File.WriteAllBytesAsync(tmpPath, processedBytes, cancellationToken);
+            File.Move(tmpPath, targetPath, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(tmpPath))
+            {
+                try { File.Delete(tmpPath); } catch { }
+            }
+        }
+
+        await EnqueueSyncJobAsync(deviceId, cancellationToken);
+
+        var now = DateTimeOffset.UtcNow;
+        _eventBus.Publish(new DeviceMascotsUpdatedEvent(householdId, deviceId, def.Slot, now));
+
+        var resolved = new ResolvedMascotAsset(
+            processedBytes,
+            def.ContentType,
+            def.PiTargetFileName,
+            sha256,
+            IsCustom: true,
+            UpdatedAt: now);
+
+        var isOnline = _connectionManager.IsConnected(deviceId);
+        var msg = isOnline
+            ? $"„{def.DisplayName}“ gespeichert und wird jetzt auf die JukePI synchronisiert."
+            : $"„{def.DisplayName}“ gespeichert – wird automatisch synchronisiert, sobald die JukePI wieder online ist.";
+
+        _logger.LogInformation(
+            "Updated custom mascot slot '{Slot}' for device {DeviceId} ({Bytes} B, sha256={Sha})",
+            def.Slot,
+            deviceId,
+            processedBytes.Length,
+            sha256[..12]);
+
+        return new MascotOperationResult(true, msg, BuildSlotStatus(deviceId, def, resolved));
+    }
+
+    public async Task<MascotOperationResult> ResetMascotAsync(
+        Guid householdId,
+        Guid deviceId,
+        string slot,
+        CancellationToken cancellationToken = default)
+    {
+        if (!TryGetSlot(slot, out var def))
+        {
+            return new MascotOperationResult(
+                false,
+                "Unbekannter Bild-Slot.",
+                HttpStatusCode: StatusCodes.Status400BadRequest);
+        }
+
+        if (!await OwnsDeviceAsync(householdId, deviceId, cancellationToken))
+        {
+            return new MascotOperationResult(
+                false,
+                "JukePI nicht gefunden.",
+                HttpStatusCode: StatusCodes.Status404NotFound);
+        }
+
+        if (TryGetCustomFilePath(deviceId, def, out var targetPath) && File.Exists(targetPath))
+        {
+            File.Delete(targetPath);
+        }
+
+        await EnqueueSyncJobAsync(deviceId, cancellationToken);
+
+        var now = DateTimeOffset.UtcNow;
+        _eventBus.Publish(new DeviceMascotsUpdatedEvent(householdId, deviceId, def.Slot, now));
+
+        var resolved = await ResolveSlotAssetAsync(deviceId, def, cancellationToken);
+        var isOnline = _connectionManager.IsConnected(deviceId);
+        var msg = isOnline
+            ? $"„{def.DisplayName}“ auf Standardbild zurückgesetzt – wird jetzt auf die JukePI synchronisiert."
+            : $"„{def.DisplayName}“ auf Standardbild zurückgesetzt – wird beim nächsten Reconnect synchronisiert.";
+
+        _logger.LogInformation("Reset mascot slot '{Slot}' to default for device {DeviceId}", def.Slot, deviceId);
+
+        return new MascotOperationResult(true, msg, BuildSlotStatus(deviceId, def, resolved));
+    }
+
+    public async Task<MascotOperationResult> SyncAllMascotsToDeviceAsync(
+        Guid householdId,
+        Guid deviceId,
+        CancellationToken cancellationToken = default)
+    {
+        if (!await OwnsDeviceAsync(householdId, deviceId, cancellationToken))
+        {
+            return new MascotOperationResult(false, "JukePI nicht gefunden.", HttpStatusCode: StatusCodes.Status404NotFound);
+        }
+
+        await EnqueueSyncJobAsync(deviceId, cancellationToken);
+        var isOnline = _connectionManager.IsConnected(deviceId);
+        var msg = isOnline
+            ? "Alle Bilder werden jetzt auf die JukePI synchronisiert."
+            : "Bild-Synchronisation vorgemerkt – startet automatisch, sobald die JukePI online ist.";
+
+        return new MascotOperationResult(true, msg);
+    }
+
+    public async Task<ResolvedMascotAsset?> TryResolveMascotForWebAsync(
+        Guid householdId,
+        Guid deviceId,
+        string slot,
+        CancellationToken cancellationToken = default)
+    {
+        if (!TryGetSlot(slot, out var def))
+        {
+            return null;
+        }
+
+        if (!await OwnsDeviceAsync(householdId, deviceId, cancellationToken))
+        {
+            return null;
+        }
+
+        return await ResolveSlotAssetAsync(deviceId, def, cancellationToken);
+    }
+
+    public async Task<ResolvedMascotAsset?> TryResolveMascotForDeviceAsync(
+        Guid deviceId,
+        string slot,
+        CancellationToken cancellationToken = default)
+    {
+        if (!TryGetSlot(slot, out var def))
+        {
+            return null;
+        }
+
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        var exists = await db.Devices.AsNoTracking().AnyAsync(d => d.Id == deviceId, cancellationToken);
+        if (!exists)
+        {
+            return null;
+        }
+
+        return await ResolveSlotAssetAsync(deviceId, def, cancellationToken);
+    }
+
+    private async Task EnqueueSyncJobAsync(Guid deviceId, CancellationToken cancellationToken)
+    {
+        var files = new List<SyncMascotFileDto>(AllSlots.Count);
+        foreach (var def in AllSlots)
+        {
+            var resolved = await ResolveSlotAssetAsync(deviceId, def, cancellationToken);
+            files.Add(new SyncMascotFileDto(
+                Slot: def.Slot,
+                Filename: def.PiTargetFileName,
+                Size: resolved.Bytes.LongLength,
+                Sha256: resolved.Sha256,
+                Url: $"/api/device/mascots/{def.Slot}",
+                IsCustom: resolved.IsCustom));
+        }
+
+        var payload = new SyncMascotsPayloadDto(files);
+        await _syncQueue.EnqueueJobAsync(
+            deviceId,
+            SyncJobType.SyncMascots,
+            payload,
+            albumId: null,
+            replacePendingOfSameType: true,
+            sendWakeupIfOnline: true,
+            cancellationToken: cancellationToken);
+    }
+
+    private async Task<ResolvedMascotAsset> ResolveSlotAssetAsync(
+        Guid deviceId,
+        MascotSlotDefinition def,
+        CancellationToken cancellationToken)
+    {
+        // 1. Per-device custom uploaded image
+        if (TryGetCustomFilePath(deviceId, def, out var customPath) && File.Exists(customPath))
+        {
+            var bytes = await File.ReadAllBytesAsync(customPath, cancellationToken);
+            if (bytes.Length > 0)
+            {
+                var sha = Convert.ToHexStringLower(SHA256.HashData(bytes));
+                var updated = new DateTimeOffset(File.GetLastWriteTimeUtc(customPath), TimeSpan.Zero);
+                return new ResolvedMascotAsset(bytes, def.ContentType, def.PiTargetFileName, sha, IsCustom: true, UpdatedAt: updated);
+            }
+        }
+
+        // 2. Bundled default image placed in wwwroot/defaults/mascots/<cloudFileName>
+        if (!string.IsNullOrWhiteSpace(_environment.WebRootPath))
+        {
+            var defaultPath = Path.Combine(_environment.WebRootPath, "defaults", "mascots", def.CloudFileName);
+            if (File.Exists(defaultPath))
+            {
+                var bytes = await File.ReadAllBytesAsync(defaultPath, cancellationToken);
+                if (bytes.Length > 0)
+                {
+                    var sha = Convert.ToHexStringLower(SHA256.HashData(bytes));
+                    var updated = new DateTimeOffset(File.GetLastWriteTimeUtc(defaultPath), TimeSpan.Zero);
+                    return new ResolvedMascotAsset(bytes, def.ContentType, def.PiTargetFileName, sha, IsCustom: false, UpdatedAt: updated);
+                }
+            }
+        }
+
+        // 3. Generated clean 800x480 JukePI default graphic fallback
+        var fallback = FallbackDefaultCache.GetOrAdd(def.Slot, _ => GenerateDefaultMascotGraphic(def));
+        return new ResolvedMascotAsset(
+            fallback.Bytes,
+            def.ContentType,
+            def.PiTargetFileName,
+            fallback.Sha256,
+            IsCustom: false,
+            UpdatedAt: null);
+    }
+
+    private bool TryGetCustomFilePath(Guid deviceId, MascotSlotDefinition def, out string fullPath)
+    {
+        var rootPath = AnnouncementService.ResolveStorageRootPath(_storageOptions.RootPath);
+        var relPath = $"devices/{deviceId:D}/mascots/{def.CloudFileName}";
+        return AnnouncementService.TryResolvePathWithinRoot(rootPath, relPath, out fullPath);
+    }
+
+    private async Task<bool> OwnsDeviceAsync(Guid householdId, Guid deviceId, CancellationToken cancellationToken)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        return await db.Devices.AsNoTracking().AnyAsync(
+            d => d.Id == deviceId && d.HouseholdId == householdId,
+            cancellationToken);
+    }
+
+    private static DeviceMascotSlotStatusDto BuildSlotStatus(
+        Guid deviceId,
+        MascotSlotDefinition def,
+        ResolvedMascotAsset resolved)
+    {
+        var shortHash = resolved.Sha256[..Math.Min(12, resolved.Sha256.Length)];
+        return new DeviceMascotSlotStatusDto(
+            Slot: def.Slot,
+            DisplayName: def.DisplayName,
+            Description: def.Description,
+            PiTargetFileName: def.PiTargetFileName,
+            IsCustom: resolved.IsCustom,
+            SizeBytes: resolved.Bytes.LongLength,
+            Sha256: resolved.Sha256,
+            UpdatedAt: resolved.UpdatedAt,
+            PreviewUrl: $"/api/devices/{deviceId:D}/mascots/{def.Slot}?v={shortHash}");
+    }
+
+    private static async Task<byte[]> ReadWithLimitAsync(
+        Stream stream,
+        long maxBytes,
+        CancellationToken cancellationToken)
+    {
+        using var ms = new MemoryStream();
+        var buffer = new byte[64 * 1024];
+        long total = 0;
+        int read;
+        while ((read = await stream.ReadAsync(buffer, cancellationToken)) > 0)
+        {
+            total += read;
+            if (total > maxBytes)
+            {
+                throw new InvalidDataException("Die Bilddatei ist zu groß (maximal 10 MB erlaubt).");
+            }
+            ms.Write(buffer, 0, read);
+        }
+
+        if (total == 0)
+        {
+            throw new InvalidDataException("Die hochgeladene Bilddatei ist leer.");
+        }
+
+        return ms.ToArray();
+    }
+
+    /// <summary>
+    /// Decodes an uploaded mascot/splash image (JPG/PNG/WebP/BMP), center-crops it to 5:3 (800x480),
+    /// scales to 800x480, and encodes as PNG (kiosk splash) or JPEG (standby/bedtime mascots).
+    /// </summary>
+    public static (byte[] Bytes, string Sha256Hex) ProcessMascotImage(byte[] rawImageBytes, bool encodeAsPng)
+    {
+        if (rawImageBytes.Length == 0)
+        {
+            throw new InvalidDataException("Die hochgeladene Bilddatei ist leer.");
+        }
+
+        using var sourceBitmap = SKBitmap.Decode(rawImageBytes);
+        if (sourceBitmap is null || sourceBitmap.Width <= 0 || sourceBitmap.Height <= 0)
+        {
+            throw new InvalidDataException("Ungültiges Bildformat. Bitte lade ein JPG-, PNG- oder WebP-Bild hoch.");
+        }
+
+        var targetAspect = (float)TargetWidth / TargetHeight;
+        var srcAspect = (float)sourceBitmap.Width / sourceBitmap.Height;
+
+        float cropWidth = sourceBitmap.Width;
+        float cropHeight = sourceBitmap.Height;
+        if (srcAspect > targetAspect)
+        {
+            cropWidth = sourceBitmap.Height * targetAspect;
+        }
+        else if (srcAspect < targetAspect)
+        {
+            cropHeight = sourceBitmap.Width / targetAspect;
+        }
+
+        var cropLeft = (sourceBitmap.Width - cropWidth) / 2f;
+        var cropTop = (sourceBitmap.Height - cropHeight) / 2f;
+        var srcRect = new SKRect(cropLeft, cropTop, cropLeft + cropWidth, cropTop + cropHeight);
+        var dstRect = new SKRect(0, 0, TargetWidth, TargetHeight);
+
+        var info = new SKImageInfo(TargetWidth, TargetHeight, SKColorType.Rgba8888, SKAlphaType.Opaque);
+        using var surface = SKSurface.Create(info)
+            ?? throw new InvalidOperationException("SkiaSharp surface could not be allocated.");
+
+        var canvas = surface.Canvas;
+        canvas.Clear(new SKColor(16, 20, 26));
+
+        using var sourceImage = SKImage.FromBitmap(sourceBitmap);
+        using var paint = new SKPaint { IsAntialias = true };
+        var sampling = new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear);
+        canvas.DrawImage(sourceImage, srcRect, dstRect, sampling, paint);
+        canvas.Flush();
+
+        using var outputImage = surface.Snapshot();
+        using var encoded = encodeAsPng
+            ? outputImage.Encode(SKEncodedImageFormat.Png, 100)
+            : outputImage.Encode(SKEncodedImageFormat.Jpeg, JpegQuality);
+
+        if (encoded is null)
+        {
+            throw new InvalidOperationException("Bild konnte nicht kodiert werden.");
+        }
+
+        var bytes = encoded.ToArray();
+        var sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        return (bytes, sha256);
+    }
+
+    /// <summary>
+    /// Generates a clean 800x480 JukePI default image when no custom default asset file is present yet.
+    /// </summary>
+    public static (byte[] Bytes, string Sha256Hex) GenerateDefaultMascotGraphic(MascotSlotDefinition def)
+    {
+        var (topColor, bottomColor, accentColor, headline, subtitle) = def.Slot switch
+        {
+            SlotIdleDay => (
+                new SKColor(26, 62, 102),
+                new SKColor(16, 26, 44),
+                new SKColor(56, 189, 248),
+                "JukePI",
+                "Standby · Tag"),
+            SlotIdleEvening => (
+                new SKColor(42, 34, 78),
+                new SKColor(16, 20, 34),
+                new SKColor(167, 139, 250),
+                "JukePI",
+                "Standby · Abend"),
+            SlotBedtime => (
+                new SKColor(18, 22, 46),
+                new SKColor(10, 13, 26),
+                new SKColor(250, 204, 21),
+                "Schlafenszeit",
+                "Gute Nacht · JukePI"),
+            _ => (
+                new SKColor(20, 32, 54),
+                new SKColor(12, 16, 24),
+                new SKColor(43, 125, 233),
+                "JukePI",
+                "Startet …")
+        };
+
+        var info = new SKImageInfo(TargetWidth, TargetHeight, SKColorType.Rgba8888, SKAlphaType.Opaque);
+        using var surface = SKSurface.Create(info)
+            ?? throw new InvalidOperationException("SkiaSharp surface could not be allocated.");
+
+        var canvas = surface.Canvas;
+        using (var bgPaint = new SKPaint
+        {
+            IsAntialias = true,
+            Shader = SKShader.CreateLinearGradient(
+                new SKPoint(0, 0),
+                new SKPoint(TargetWidth, TargetHeight),
+                [topColor, bottomColor],
+                SKShaderTileMode.Clamp)
+        })
+        {
+            canvas.DrawRect(0, 0, TargetWidth, TargetHeight, bgPaint);
+        }
+
+        // Decorative glowing badge circle
+        using (var glowPaint = new SKPaint
+        {
+            IsAntialias = true,
+            Color = accentColor.WithAlpha(36)
+        })
+        {
+            canvas.DrawCircle(TargetWidth / 2f, 185f, 92f, glowPaint);
+        }
+
+        using (var ringPaint = new SKPaint
+        {
+            IsAntialias = true,
+            Style = SKPaintStyle.Stroke,
+            StrokeWidth = 3f,
+            Color = accentColor.WithAlpha(160)
+        })
+        {
+            canvas.DrawCircle(TargetWidth / 2f, 185f, 70f, ringPaint);
+        }
+
+        // Simple thematic vector icon inside the circle
+        if (def.Slot == SlotBedtime)
+        {
+            using var moonPaint = new SKPaint { IsAntialias = true, Color = accentColor };
+            canvas.DrawCircle(TargetWidth / 2f - 6f, 185f, 34f, moonPaint);
+            using var cutoutPaint = new SKPaint { IsAntialias = true, Color = topColor };
+            canvas.DrawCircle(TargetWidth / 2f + 12f, 175f, 30f, cutoutPaint);
+        }
+        else if (def.Slot == SlotIdleDay)
+        {
+            using var sunPaint = new SKPaint { IsAntialias = true, Color = new SKColor(253, 224, 71) };
+            canvas.DrawCircle(TargetWidth / 2f, 185f, 28f, sunPaint);
+        }
+        else
+        {
+            // Minimalist music note icon
+            using var notePaint = new SKPaint { IsAntialias = true, Color = accentColor };
+            canvas.DrawCircle(TargetWidth / 2f - 14f, 206f, 14f, notePaint);
+            canvas.DrawCircle(TargetWidth / 2f + 16f, 198f, 14f, notePaint);
+            canvas.DrawRect(TargetWidth / 2f - 4f, 152f, 7f, 54f, notePaint);
+            canvas.DrawRect(TargetWidth / 2f + 26f, 144f, 7f, 54f, notePaint);
+            using var beamPath = new SKPathBuilder();
+            beamPath.MoveTo(TargetWidth / 2f - 4f, 152f);
+            beamPath.LineTo(TargetWidth / 2f + 33f, 144f);
+            beamPath.LineTo(TargetWidth / 2f + 33f, 156f);
+            beamPath.LineTo(TargetWidth / 2f - 4f, 164f);
+            beamPath.Close();
+            using var builtBeamPath = beamPath.Detach();
+            canvas.DrawPath(builtBeamPath, notePaint);
+        }
+
+        using var typeface = SKTypeface.FromFamilyName("DejaVu Sans") ?? SKTypeface.Default;
+        using var titleFont = new SKFont(typeface, 44f);
+        using var titlePaint = new SKPaint { IsAntialias = true, Color = new SKColor(241, 245, 249) };
+        canvas.DrawText(headline, TargetWidth / 2f, 326f, SKTextAlign.Center, titleFont, titlePaint);
+
+        using var subFont = new SKFont(typeface, 22f);
+        using var subPaint = new SKPaint { IsAntialias = true, Color = new SKColor(148, 163, 184) };
+        canvas.DrawText(subtitle, TargetWidth / 2f, 368f, SKTextAlign.Center, subFont, subPaint);
+
+        canvas.Flush();
+
+        using var snapshot = surface.Snapshot();
+        using var encoded = def.EncodeAsPng
+            ? snapshot.Encode(SKEncodedImageFormat.Png, 100)
+            : snapshot.Encode(SKEncodedImageFormat.Jpeg, JpegQuality);
+
+        var bytes = encoded.ToArray();
+        var sha = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        return (bytes, sha);
+    }
+}

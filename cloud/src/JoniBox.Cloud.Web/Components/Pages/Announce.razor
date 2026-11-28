@@ -9,13 +9,13 @@
 @inject IJSRuntime JS
 @inject ISnackbar Snackbar
 
-<PageTitle>Durchsagen – JoniBox Cloud</PageTitle>
+<PageTitle>Durchsagen – JukePI</PageTitle>
 
 <div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-4">
     <div>
         <MudText Typo="Typo.h4" Style="font-weight: 700;">Eltern-Durchsagen</MudText>
         <MudText Typo="Typo.body2" Color="Color.Secondary">
-            Sende schnelle Text-Durchsagen oder persönliche Sprachnachrichten direkt an deine JoniBox.
+            Sende schnelle Text-Durchsagen oder persönliche Sprachnachrichten direkt an deine JukePI.
             @if (_selectedDevice is not null)
             {
                 <span> · @_selectedDevice.Name</span>
@@ -31,9 +31,9 @@
             <div class="d-flex align-center gap-3">
                 <MudIcon Icon="@Icons.Material.Rounded.Campaign" Size="Size.Large" Color="Color.Primary" />
                 <div>
-                    <MudText Typo="Typo.h6">Keine JoniBox ausgewählt</MudText>
+                    <MudText Typo="Typo.h6">Keine JukePI ausgewählt</MudText>
                     <MudText Typo="Typo.body2" Color="Color.Secondary">
-                        Kopple zuerst eine JoniBox, um Durchsagen und Sprachnachrichten zu senden.
+                        Kopple zuerst eine JukePI, um Durchsagen und Sprachnachrichten zu senden.
                     </MudText>
                 </div>
             </div>
@@ -42,7 +42,7 @@
                            Variant="Variant.Filled"
                            Color="Color.Primary"
                            StartIcon="@Icons.Material.Rounded.AddLink">
-                    JoniBox koppeln
+                    JukePI koppeln
                 </MudButton>
             </div>
         </MudStack>
@@ -54,7 +54,7 @@ else
     @if (!_selectedDevice.IsOnline)
     {
         <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mb-4">
-            <strong>@_selectedDevice.Name</strong> ist aktuell offline. Durchsagen und Sprachnachrichten können nur gesendet werden, solange die JoniBox verbunden ist.
+            <strong>@_selectedDevice.Name</strong> ist aktuell offline. Durchsagen und Sprachnachrichten können nur gesendet werden, solange die JukePI verbunden ist.
         </MudAlert>
     }
 
@@ -109,7 +109,7 @@ else
                     <CardHeaderContent>
                         <MudText Typo="Typo.h6">Schnell-Durchsagen</MudText>
                         <MudText Typo="Typo.caption" Color="Color.Secondary">
-                            Mit einem Tipp sofort auf der JoniBox vorlesen
+                            Mit einem Tipp sofort auf der JukePI vorlesen
                         </MudText>
                     </CardHeaderContent>
                 </MudCardHeader>
@@ -156,7 +156,7 @@ else
                     <CardHeaderContent>
                         <MudText Typo="Typo.h6">Freitext vorlesen</MudText>
                         <MudText Typo="Typo.caption" Color="Color.Secondary">
-                            Wird lokal per Piper TTS auf der JoniBox gesprochen
+                            Wird lokal per Piper TTS auf der JukePI gesprochen
                         </MudText>
                     </CardHeaderContent>
                 </MudCardHeader>
@@ -227,7 +227,7 @@ else
                     <MudStack Spacing="3">
                         <MudTextField T="string"
                                       @bind-Value="_voiceCaption"
-                                      Label="Anzeige-Text auf der JoniBox (optional)"
+                                      Label="Anzeige-Text auf der JukePI (optional)"
                                       Placeholder="@AnnouncementService.DefaultVoiceCaption"
                                       Variant="Variant.Outlined"
                                       MaxLength="@AnnouncementService.MaxTextLength"

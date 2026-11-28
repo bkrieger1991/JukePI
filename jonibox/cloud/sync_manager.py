@@ -6,6 +6,7 @@ import logging
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 import threading
 import time
@@ -18,7 +19,7 @@ import httpx
 from jonibox.cloud.command_handler import CommandHandler
 from jonibox.cloud.credentials import CredentialsStore, DeviceCredentials
 from jonibox.cloud.protocol import ACTION_SYNC_JOB_RESULT, ACTION_SYNC_PROGRESS
-from jonibox.config_manager import ConfigManager
+from jonibox.config_manager import ConfigManager, resolve_jonibox_home
 from jonibox.library_scanner import Album
 
 logger = logging.getLogger(__name__)
@@ -26,12 +27,20 @@ logger = logging.getLogger(__name__)
 _HANDLED_JOB_TYPES: set[str] = {
     "sync_config",
     "sync_alarms",
+    "sync_mascots",
     "reset_progress",
     "reset_stats",
     "download_album",
     "update_meta",
     "update_cover",
     "delete_album",
+}
+
+_MASCOT_SLOT_FILENAMES: dict[str, str] = {
+    "idle_day": "idle_mascot_day.jpg",
+    "idle_evening": "idle_mascot_evening.jpg",
+    "bedtime": "bedtime_mascot.jpg",
+    "kiosk": "jonibox_splash_800x480.png",
 }
 
 _DOWNLOAD_CHUNK_BYTES: int = 64 * 1024
@@ -140,11 +149,15 @@ class SyncManager:
         disk_usage_provider: Optional[Callable[[str], tuple[int, int]]] = None,
         monotonic_fn: Optional[Callable[[], float]] = None,
         sleep_fn: Optional[Callable[[float], None]] = None,
+        on_mascots_updated: Optional[Callable[[], None]] = None,
+        home_dir_provider: Optional[Callable[[], str]] = None,
     ) -> None:
         self.config_manager = config_manager
         self.credentials_store = credentials_store
         self.command_handler = command_handler
         self.event_sender = event_sender
+        self.on_mascots_updated = on_mascots_updated
+        self._home_dir_provider = home_dir_provider or resolve_jonibox_home
         self._http_client_factory = http_client_factory or (
             lambda: httpx.Client(timeout=httpx.Timeout(connect=15.0, read=60.0, write=15.0, pool=15.0))
         )
@@ -303,6 +316,9 @@ class SyncManager:
             return None, None
         if job_type == "sync_alarms":
             self.command_handler.apply_alarms_payload(payload)
+            return None, None
+        if job_type == "sync_mascots":
+            self._execute_sync_mascots(credentials, payload)
             return None, None
         if job_type == "reset_progress":
             effective_payload = dict(payload)
@@ -629,6 +645,128 @@ class SyncManager:
                 shutil.rmtree(leftover_staging, ignore_errors=True)
 
         self._rescan_library_and_notify()
+
+    def _execute_sync_mascots(
+        self,
+        credentials: DeviceCredentials,
+        payload: dict[str, Any],
+    ) -> None:
+        raw_files = payload.get("files") if isinstance(payload.get("files"), list) else []
+        files = [entry for entry in raw_files if isinstance(entry, dict)]
+        if not files:
+            return
+
+        home_dir = self._home_dir_provider()
+        server_url = self._get_server_url(credentials)
+        staging_dir = os.path.join(self._staging_root, "_mascots")
+        os.makedirs(staging_dir, exist_ok=True)
+
+        updated_any = False
+        try:
+            with self._http_client_factory() as client:
+                for entry in files:
+                    slot = str(entry.get("slot") or "").strip().lower()
+                    if slot not in _MASCOT_SLOT_FILENAMES:
+                        logger.debug("Skipping unknown mascot slot '%s'.", slot)
+                        continue
+
+                    target_paths = self._resolve_mascot_target_paths(slot, home_dir)
+                    if not target_paths:
+                        continue
+
+                    expected_sha = str(entry.get("sha256") or "").strip().lower()
+                    expected_size = max(0, int(entry.get("size") or 0))
+                    primary_target = target_paths[0]
+
+                    # Skip download if all targets already match the desired SHA-256 digest.
+                    if expected_sha and all(
+                        os.path.isfile(p) and _compute_sha256(p) == expected_sha
+                        for p in target_paths
+                    ):
+                        continue
+
+                    stage_name = _MASCOT_SLOT_FILENAMES[slot]
+                    file_url = _resolve_server_url(
+                        str(entry.get("url") or f"/api/device/mascots/{slot}"),
+                        server_url,
+                    )
+
+                    self._download_file_verified(
+                        client=client,
+                        credentials=credentials,
+                        url=file_url,
+                        staging_dir=staging_dir,
+                        file_name=stage_name,
+                        expected_size=expected_size,
+                        expected_sha256=expected_sha,
+                        rate_limit_kbps=0,
+                        on_bytes=None,
+                    )
+
+                    staged_file = os.path.join(staging_dir, stage_name)
+                    for target_path in target_paths:
+                        self._install_file_atomic(staged_file, target_path)
+
+                    if slot == "kiosk":
+                        self._try_update_plymouth_splash(primary_target)
+
+                    updated_any = True
+                    logger.info("Synced mascot slot '%s' to %s", slot, primary_target)
+        finally:
+            shutil.rmtree(staging_dir, ignore_errors=True)
+
+        if updated_any and self.on_mascots_updated is not None:
+            try:
+                self.on_mascots_updated()
+            except Exception as exc:
+                logger.warning("Failed to trigger live mascot UI reload: %s", exc)
+
+    def _resolve_mascot_target_paths(self, slot: str, home_dir: str) -> list[str]:
+        if slot == "kiosk":
+            assets_dir = os.path.join(home_dir, "assets")
+            return [
+                os.path.join(assets_dir, "jonibox_splash_800x480.png"),
+                os.path.join(assets_dir, "jonibox_splash.png"),
+            ]
+
+        filename = _MASCOT_SLOT_FILENAMES.get(slot)
+        if not filename:
+            return []
+
+        targets = [os.path.join(self._music_dir, filename)]
+        home_music_target = os.path.join(home_dir, "music", filename)
+        if os.path.normpath(home_music_target) != os.path.normpath(targets[0]):
+            targets.append(home_music_target)
+        return targets
+
+    @staticmethod
+    def _install_file_atomic(source_path: str, target_path: str) -> None:
+        parent = os.path.dirname(os.path.abspath(target_path))
+        os.makedirs(parent, exist_ok=True)
+        tmp_path = os.path.join(parent, f".{os.path.basename(target_path)}.{uuid.uuid4().hex}.tmp")
+        try:
+            shutil.copy2(source_path, tmp_path)
+            os.replace(tmp_path, target_path)
+        finally:
+            if os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+
+    @staticmethod
+    def _try_update_plymouth_splash(splash_path: str) -> None:
+        """Best-effort update of the system Plymouth splash file if writable on Linux."""
+        if os.name != "posix":
+            return
+        plymouth_target = "/usr/share/plymouth/themes/jonibox/splash.png"
+        if not os.path.isdir(os.path.dirname(plymouth_target)):
+            return
+        try:
+            if os.access(plymouth_target, os.W_OK) or os.access(os.path.dirname(plymouth_target), os.W_OK):
+                SyncManager._install_file_atomic(splash_path, plymouth_target)
+        except OSError as exc:
+            logger.debug("Skipping Plymouth splash update (%s): %s", plymouth_target, exc)
 
     def _locate_installed_album(self, album_id: str, folder_slug: str) -> Optional[Album]:
         scanner = self.command_handler.library_scanner

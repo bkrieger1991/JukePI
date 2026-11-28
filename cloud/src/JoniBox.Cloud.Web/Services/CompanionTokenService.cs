@@ -64,7 +64,7 @@ public sealed class CompanionTokenService : ICompanionTokenService
         var cleanName = (name ?? string.Empty).Trim();
         if (string.IsNullOrWhiteSpace(cleanName))
         {
-            return new CreatedCompanionTokenResult(false, "Bitte gib einen Namen für das Importer-Token ein (z. B. „Mein Windows-PC“).");
+            return new CreatedCompanionTokenResult(false, "Bitte gib einen Namen für das Importer-Token ein (z. B. „Mein Musik-Importer“).");
         }
 
         if (cleanName.Length > 200)

@@ -30,7 +30,7 @@ export async function uploadBackupZip(inputId, options) {
     if (!input || !input.files || input.files.length === 0) {
         return {
             ok: false,
-            message: 'Bitte wähle zuerst eine JoniBox-Backup-ZIP-Datei aus.',
+            message: 'Bitte wähle zuerst eine JukePI-Backup-ZIP-Datei aus.',
             summary: null
         };
     }

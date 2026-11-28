@@ -82,6 +82,7 @@ public sealed class SyncQueueService : ISyncQueueService
     public static int GetDefaultPriority(SyncJobType jobType) => jobType switch
     {
         SyncJobType.SyncConfig or SyncJobType.SyncAlarms => 10,
+        SyncJobType.SyncMascots => 15,
         SyncJobType.UpdateMeta or SyncJobType.UpdateCover or SyncJobType.ResetProgress or SyncJobType.ResetStats => 20,
         SyncJobType.DeleteAlbum => 30,
         SyncJobType.DownloadAlbum => 40,
@@ -92,6 +93,7 @@ public sealed class SyncQueueService : ISyncQueueService
     {
         SyncJobType.SyncConfig => "sync_config",
         SyncJobType.SyncAlarms => "sync_alarms",
+        SyncJobType.SyncMascots => "sync_mascots",
         SyncJobType.UpdateMeta => "update_meta",
         SyncJobType.UpdateCover => "update_cover",
         SyncJobType.ResetProgress => "reset_progress",

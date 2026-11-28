@@ -189,7 +189,7 @@ class TestPairingScreenAndStateMachine(unittest.TestCase):
             )
             screen_view.draw(fake_surface, fonts, state)
             rendered_texts = [c.args[0] for c in mock_font.render.call_args_list if c.args]
-            self.assertIn("JoniBox koppeln", rendered_texts)
+            self.assertIn("JukePI koppeln", rendered_texts)
             self.assertIn("482-917", rendered_texts)
             self.assertIn("↻ Neuen Code", rendered_texts)
 

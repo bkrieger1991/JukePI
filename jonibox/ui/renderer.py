@@ -10,6 +10,7 @@ os.environ["SDL_AUDIODRIVER"] = "dummy"
 
 import pygame
 
+from jonibox.config_manager import resolve_jonibox_home
 from jonibox.state_machine import ScreenMode, StateMachine
 from jonibox.ui.emoji_text import ColorEmojiRenderer, EmojiFont
 from jonibox.ui.screens.error_screen import ErrorScreen
@@ -26,7 +27,10 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__f
 
 def resolve_splash_path() -> Optional[str]:
     """Return the first existing splash image path for seamless kiosk startup."""
+    home_dir = resolve_jonibox_home()
     candidates = [
+        os.path.join(home_dir, "assets", "jonibox_splash_800x480.png"),
+        os.path.join(home_dir, "assets", "jonibox_splash.png"),
         "/home/jonibox/assets/jonibox_splash_800x480.png",
         "/home/jonibox/assets/jonibox_splash.png",
         os.path.join(_REPO_ROOT, "assets", "jonibox_splash_800x480.png"),
@@ -115,7 +119,7 @@ class UIRenderer:
         pygame.init()
         flags = (pygame.FULLSCREEN | pygame.NOFRAME) if self.fullscreen else 0
         self._screen = pygame.display.set_mode((self.SCREEN_WIDTH, self.SCREEN_HEIGHT), flags)
-        pygame.display.set_caption("JoniBox")
+        pygame.display.set_caption("JukePI")
         pygame.mouse.set_visible(False)
         self._draw_initial_splash()
 
@@ -129,6 +133,10 @@ class UIRenderer:
             "small": EmojiFont(pygame.font.SysFont("dejavusans", 16), self._emoji_renderer),
         }
         self._clock = pygame.time.Clock()
+
+    def request_mascot_reload(self) -> None:
+        """Request thread-safe reload of standby/sleep mascot images on the next rendered frame."""
+        self.idle_screen.request_reload()
 
     def stop(self) -> None:
         """Request the main rendering loop to exit cleanly."""

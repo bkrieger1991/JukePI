@@ -274,7 +274,7 @@ async function uploadBlobToCloud(blob, fileName, deviceId, text, icon, resumePla
         if (response.ok && (!data || data.ok !== false)) {
             return {
                 ok: true,
-                message: (data && data.message) || 'Sprachnachricht wird jetzt auf der JoniBox abgespielt.'
+                message: (data && data.message) || 'Sprachnachricht wird jetzt auf der JukePI abgespielt.'
             };
         }
 

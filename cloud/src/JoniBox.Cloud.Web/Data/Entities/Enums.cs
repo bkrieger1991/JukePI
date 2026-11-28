@@ -25,6 +25,7 @@ public enum SyncJobType
 {
     SyncConfig,
     SyncAlarms,
+    SyncMascots,
     UpdateMeta,
     UpdateCover,
     ResetProgress,

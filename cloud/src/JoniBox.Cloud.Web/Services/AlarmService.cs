@@ -143,7 +143,7 @@ public sealed class AlarmService : IAlarmService
             cancellationToken);
         if (!ownsDevice)
         {
-            return new AlarmMutationResult(false, false, false, "JoniBox nicht gefunden.");
+            return new AlarmMutationResult(false, false, false, "JukePI nicht gefunden.");
         }
 
         var alarm = new Alarm
@@ -170,7 +170,7 @@ public sealed class AlarmService : IAlarmService
             syncRes.DeliveredLive,
             syncRes.QueuedForSync,
             syncRes.DeliveredLive
-                ? $"Wecker „{alarm.Label}“ ({alarm.Time}) erstellt und auf die JoniBox übertragen."
+                ? $"Wecker „{alarm.Label}“ ({alarm.Time}) erstellt und auf die JukePI übertragen."
                 : $"Wecker „{alarm.Label}“ ({alarm.Time}) gespeichert – wird beim nächsten Reconnect synchronisiert.",
             ToDto(alarm));
     }

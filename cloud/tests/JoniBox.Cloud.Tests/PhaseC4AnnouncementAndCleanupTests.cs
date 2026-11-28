@@ -206,7 +206,7 @@ public sealed class PhaseC4AnnouncementAndCleanupTests : IClassFixture<WebAppInt
         var uploadResp = await uploadTask;
         Assert.Equal(HttpStatusCode.OK, uploadResp.StatusCode);
         var uploadBody = await uploadResp.Content.ReadAsStringAsync();
-        Assert.Contains("Sprachnachricht wird jetzt auf der JoniBox abgespielt", uploadBody);
+        Assert.Contains("Sprachnachricht wird jetzt auf der JukePI abgespielt", uploadBody);
 
         // 5. Live ANNOUNCE_DISMISS
         var dismissTask = Task.Run(async () =>

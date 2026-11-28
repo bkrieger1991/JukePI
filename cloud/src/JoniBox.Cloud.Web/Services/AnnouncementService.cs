@@ -145,7 +145,7 @@ public sealed class AnnouncementService : IAnnouncementService
     {
         if (!await OwnsDeviceAsync(householdId, deviceId, cancellationToken))
         {
-            return new AnnouncementResult(false, "JoniBox nicht gefunden.", HttpStatusCode: StatusCodes.Status404NotFound);
+            return new AnnouncementResult(false, "JukePI nicht gefunden.", HttpStatusCode: StatusCodes.Status404NotFound);
         }
 
         AnnouncementPreset? matchedPreset = null;
@@ -183,7 +183,7 @@ public sealed class AnnouncementService : IAnnouncementService
         {
             return new AnnouncementResult(
                 false,
-                "Die JoniBox ist aktuell offline. Durchsagen können nur gesendet werden, wenn die Box verbunden ist.",
+                "Die JukePI ist aktuell offline. Durchsagen können nur gesendet werden, wenn die Box verbunden ist.",
                 HttpStatusCode: StatusCodes.Status503ServiceUnavailable);
         }
 
@@ -207,7 +207,7 @@ public sealed class AnnouncementService : IAnnouncementService
             _logger.LogWarning("ANNOUNCE_TTS command timed out for device {DeviceId}", deviceId);
             return new AnnouncementResult(
                 false,
-                "Zeitüberschreitung: Die JoniBox hat nicht rechtzeitig auf die Durchsage geantwortet.",
+                "Zeitüberschreitung: Die JukePI hat nicht rechtzeitig auf die Durchsage geantwortet.",
                 HttpStatusCode: StatusCodes.Status504GatewayTimeout);
         }
 
@@ -215,7 +215,7 @@ public sealed class AnnouncementService : IAnnouncementService
         {
             var errorMessage = FormatAnnouncementAckError(
                 ack.Error,
-                "Die Durchsage konnte auf der JoniBox nicht gestartet werden.");
+                "Die Durchsage konnte auf der JukePI nicht gestartet werden.");
             return new AnnouncementResult(false, errorMessage, HttpStatusCode: StatusCodes.Status400BadRequest);
         }
 
@@ -235,14 +235,14 @@ public sealed class AnnouncementService : IAnnouncementService
     {
         if (!await OwnsDeviceAsync(householdId, deviceId, cancellationToken))
         {
-            return new AnnouncementResult(false, "JoniBox nicht gefunden.", HttpStatusCode: StatusCodes.Status404NotFound);
+            return new AnnouncementResult(false, "JukePI nicht gefunden.", HttpStatusCode: StatusCodes.Status404NotFound);
         }
 
         if (!_connectionManager.IsConnected(deviceId))
         {
             return new AnnouncementResult(
                 false,
-                "Die JoniBox ist aktuell offline. Sprachnachrichten können nur gesendet werden, wenn die Box verbunden ist.",
+                "Die JukePI ist aktuell offline. Sprachnachrichten können nur gesendet werden, wenn die Box verbunden ist.",
                 HttpStatusCode: StatusCodes.Status503ServiceUnavailable);
         }
 
@@ -352,7 +352,7 @@ public sealed class AnnouncementService : IAnnouncementService
             _logger.LogWarning("ANNOUNCE_AUDIO command timed out for device {DeviceId}, blob {BlobId}", deviceId, blobId);
             return new AnnouncementResult(
                 false,
-                "Zeitüberschreitung: Die JoniBox hat nicht rechtzeitig auf die Sprachnachricht geantwortet.",
+                "Zeitüberschreitung: Die JukePI hat nicht rechtzeitig auf die Sprachnachricht geantwortet.",
                 BlobId: blobId,
                 HttpStatusCode: StatusCodes.Status504GatewayTimeout);
         }
@@ -362,13 +362,13 @@ public sealed class AnnouncementService : IAnnouncementService
             await DeleteBlobNowAsync(blobId, targetPath, cancellationToken);
             var errorMessage = FormatAnnouncementAckError(
                 ack.Error,
-                "Die Sprachnachricht konnte auf der JoniBox nicht abgespielt werden.");
+                "Die Sprachnachricht konnte auf der JukePI nicht abgespielt werden.");
             return new AnnouncementResult(false, errorMessage, HttpStatusCode: StatusCodes.Status400BadRequest);
         }
 
         return new AnnouncementResult(
             true,
-            "Sprachnachricht wird jetzt auf der JoniBox abgespielt.",
+            "Sprachnachricht wird jetzt auf der JukePI abgespielt.",
             BlobId: blobId,
             HttpStatusCode: StatusCodes.Status200OK);
     }
@@ -380,14 +380,14 @@ public sealed class AnnouncementService : IAnnouncementService
     {
         if (!await OwnsDeviceAsync(householdId, deviceId, cancellationToken))
         {
-            return new AnnouncementResult(false, "JoniBox nicht gefunden.", HttpStatusCode: StatusCodes.Status404NotFound);
+            return new AnnouncementResult(false, "JukePI nicht gefunden.", HttpStatusCode: StatusCodes.Status404NotFound);
         }
 
         if (!_connectionManager.IsConnected(deviceId))
         {
             return new AnnouncementResult(
                 false,
-                "Die JoniBox ist aktuell offline.",
+                "Die JukePI ist aktuell offline.",
                 HttpStatusCode: StatusCodes.Status503ServiceUnavailable);
         }
 
@@ -402,7 +402,7 @@ public sealed class AnnouncementService : IAnnouncementService
         {
             return new AnnouncementResult(
                 false,
-                "Zeitüberschreitung: Die JoniBox hat nicht rechtzeitig geantwortet.",
+                "Zeitüberschreitung: Die JukePI hat nicht rechtzeitig geantwortet.",
                 HttpStatusCode: StatusCodes.Status504GatewayTimeout);
         }
 
@@ -494,7 +494,7 @@ public sealed class AnnouncementService : IAnnouncementService
 
         if (ackError.Contains("Unsupported command action:", StringComparison.OrdinalIgnoreCase))
         {
-            return $"Die Software auf der JoniBox unterstützt diesen Durchsage-Befehl noch nicht ({ackError.Trim()}). Bitte aktualisiere den Raspberry Pi mit deploy.ps1 und starte den Dienst neu.";
+            return $"Die Software auf der JukePI unterstützt diesen Durchsage-Befehl noch nicht ({ackError.Trim()}). Bitte aktualisiere den Raspberry Pi und starte den Dienst neu.";
         }
 
         return ackError.Trim();

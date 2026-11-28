@@ -108,4 +108,6 @@ desktop-v2/**/obj/
 desktop-v2/**/.vs/
 desktop-v2/**/*.user
 desktop-v2/**/*.suo
-desktop-v2/resources/bin/
+!desktop-v2/resources/bin/
+desktop-v2/resources/bin/*
+!desktop-v2/resources/bin/yt-dlp.exe

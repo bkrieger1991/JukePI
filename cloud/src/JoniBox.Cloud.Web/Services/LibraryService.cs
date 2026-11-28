@@ -187,7 +187,7 @@ public sealed class LibraryService : ILibraryService
             cancellationToken);
         if (device is null)
         {
-            return new LibraryOperationResult(false, "JoniBox nicht gefunden.");
+            return new LibraryOperationResult(false, "JukePI nicht gefunden.");
         }
 
         var normalizedTag = NfcUtils.NormalizeTagId(rawTagId);
@@ -311,7 +311,7 @@ public sealed class LibraryService : ILibraryService
 
         if (link is null)
         {
-            return new LibraryOperationResult(false, "Dieses Album ist dieser JoniBox nicht zugewiesen.");
+            return new LibraryOperationResult(false, "Dieses Album ist dieser JukePI nicht zugewiesen.");
         }
 
         var now = DateTimeOffset.UtcNow;
@@ -1061,7 +1061,7 @@ public sealed class LibraryService : ILibraryService
             .OrderBy(da => da.Device?.Name ?? string.Empty, StringComparer.OrdinalIgnoreCase)
             .Select(da => new DeviceAlbumAssignmentDto(
                 DeviceId: da.DeviceId,
-                DeviceName: da.Device?.Name ?? "JoniBox",
+                DeviceName: da.Device?.Name ?? "JukePI",
                 DeviceIsOnline: da.Device?.IsOnline ?? false,
                 TagId: da.TagId ?? string.Empty,
                 SyncStatus: da.SyncStatus,

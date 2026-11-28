@@ -2,6 +2,7 @@
 
 import logging
 import os
+import threading
 from typing import Optional
 
 import pygame
@@ -10,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 
 class IdleScreen:
-    """Renders the JoniBox idle welcome and bedtime screens with mascot art."""
+    """Renders the JukePI idle welcome and bedtime screens with mascot art."""
 
     SCREEN_WIDTH: int = 800
     SCREEN_HEIGHT: int = 480
@@ -32,6 +33,9 @@ class IdleScreen:
         self.mascot_paths: list[str] = self.evening_mascot_paths
         self.bedtime_mascot_paths: list[str] = bedtime_mascot_paths or []
 
+        self._reload_lock = threading.Lock()
+        self._reload_requested: bool = False
+
         self._mascot_surface: Optional[pygame.Surface] = None
         self._evening_is_widescreen: bool = False
         self._is_widescreen: bool = False
@@ -44,6 +48,32 @@ class IdleScreen:
         self._bedtime_surface: Optional[pygame.Surface] = None
         self._bedtime_is_widescreen: bool = False
         self._bedtime_loaded: bool = False
+
+    def request_reload(self) -> None:
+        """Schedule a thread-safe mascot surface reload on the next UI render pass."""
+        with self._reload_lock:
+            self._reload_requested = True
+
+    def _apply_pending_reload(self) -> None:
+        """Clear cached mascot surfaces on the main render thread if reload was requested."""
+        with self._reload_lock:
+            if not self._reload_requested:
+                return
+            self._reload_requested = False
+
+        self._mascot_surface = None
+        self._evening_is_widescreen = False
+        self._is_widescreen = False
+        self._loaded = False
+
+        self._day_surface = None
+        self._day_is_widescreen = False
+        self._day_loaded = False
+
+        self._bedtime_surface = None
+        self._bedtime_is_widescreen = False
+        self._bedtime_loaded = False
+        logger.info("Reloading mascot images from disk after sync update.")
 
     def _load_mascot_asset(self, paths: list[str]) -> tuple[Optional[pygame.Surface], bool]:
         """Load and scale the first valid mascot image from candidate paths."""
@@ -141,6 +171,7 @@ class IdleScreen:
 
     def draw_bedtime(self, screen: pygame.Surface, fonts: dict[str, pygame.font.Font]) -> None:
         """Render the bedtime screen with mascot illustration or night fallback card."""
+        self._apply_pending_reload()
         bedtime_surf = self._ensure_bedtime_loaded()
         if bedtime_surf is not None:
             if self._bedtime_is_widescreen:
@@ -192,6 +223,7 @@ class IdleScreen:
         is_daytime: bool = False,
     ) -> None:
         """Render the idle welcome illustration or delegate to the bedtime screen."""
+        self._apply_pending_reload()
         if bedtime:
             self.draw_bedtime(screen, fonts)
             return
@@ -210,12 +242,12 @@ class IdleScreen:
                 )
             else:
                 screen.blit(mascot_surf, (275, 70))
-                t1 = fonts["huge"].render("JoniBox", True, (255, 255, 255))
+                t1 = fonts["huge"].render("JukePI", True, (255, 255, 255))
                 t2 = fonts["med"].render("Lege ein Album auf die Box...", True, (0, 210, 210))
                 screen.blit(t1, (330, 340))
                 screen.blit(t2, (250, 395))
         else:
-            t1 = fonts["huge"].render("JoniBox bereit!", True, (255, 255, 255))
+            t1 = fonts["huge"].render("JukePI bereit!", True, (255, 255, 255))
             t2 = fonts["med"].render("Lege ein Album auf die Box...", True, (140, 160, 190))
             screen.blit(t1, (270, 180))
             screen.blit(t2, (240, 245))

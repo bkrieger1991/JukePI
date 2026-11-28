@@ -1,7 +1,7 @@
 {
-  "name": "JoniBox Cloud – Eltern-App",
-  "short_name": "JoniBox",
-  "description": "Cloud-Steuerung für deine JoniBox: Mediathek, Upload & Webradio, Durchsagen, Wecker und Einstellungen.",
+  "name": "JukePI – Eltern-App",
+  "short_name": "JukePI",
+  "description": "Cloud-Steuerung für deine JukePI: Mediathek, Upload & Webradio, Durchsagen, Wecker und Einstellungen.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

@@ -113,7 +113,7 @@ public sealed class DeviceCommandService : IDeviceCommandService
     {
         if (!await OwnsDeviceAsync(householdId, deviceId, cancellationToken))
         {
-            return new CommandDispatchResult(false, false, false, "JoniBox nicht gefunden.");
+            return new CommandDispatchResult(false, false, false, "JukePI nicht gefunden.");
         }
 
         var clamped = Math.Clamp(virtualVolume, 0, 100);
@@ -138,7 +138,7 @@ public sealed class DeviceCommandService : IDeviceCommandService
 
         if (device is null)
         {
-            return new CommandDispatchResult(false, false, false, "JoniBox nicht gefunden.");
+            return new CommandDispatchResult(false, false, false, "JukePI nicht gefunden.");
         }
 
         config.ClampAndNormalize();
@@ -180,7 +180,7 @@ public sealed class DeviceCommandService : IDeviceCommandService
                     true,
                     true,
                     false,
-                    "Einstellungen wurden sofort auf der JoniBox übernommen.");
+                    "Einstellungen wurden sofort auf der JukePI übernommen.");
             }
         }
 
@@ -197,7 +197,7 @@ public sealed class DeviceCommandService : IDeviceCommandService
             true,
             false,
             true,
-            "Einstellungen gespeichert – werden automatisch synchronisiert, sobald die JoniBox wieder online ist.");
+            "Einstellungen gespeichert – werden automatisch synchronisiert, sobald die JukePI wieder online ist.");
     }
 
     public async Task<CommandDispatchResult> RenameDeviceAsync(
@@ -209,7 +209,7 @@ public sealed class DeviceCommandService : IDeviceCommandService
         var cleanName = (newName ?? string.Empty).Trim();
         if (string.IsNullOrEmpty(cleanName))
         {
-            return new CommandDispatchResult(false, false, false, "Bitte gib einen Namen für die JoniBox ein.");
+            return new CommandDispatchResult(false, false, false, "Bitte gib einen Namen für die JukePI ein.");
         }
 
         if (cleanName.Length > 200)
@@ -224,7 +224,7 @@ public sealed class DeviceCommandService : IDeviceCommandService
 
         if (device is null)
         {
-            return new CommandDispatchResult(false, false, false, "JoniBox nicht gefunden.");
+            return new CommandDispatchResult(false, false, false, "JukePI nicht gefunden.");
         }
 
         var cfg = DeviceConfigDto.ParseOrDefault(device.DesiredConfigJson, device.Name);
@@ -238,7 +238,7 @@ public sealed class DeviceCommandService : IDeviceCommandService
         return res with
         {
             Message = res.DeliveredLive
-                ? $"JoniBox heißt jetzt „{cleanName}“."
+                ? $"JukePI heißt jetzt „{cleanName}“."
                 : $"Name „{cleanName}“ gespeichert und für den nächsten Reconnect vorgemerkt."
         };
     }
@@ -263,7 +263,7 @@ public sealed class DeviceCommandService : IDeviceCommandService
             deviceId,
             DeviceActions.AlarmTest,
             new { alarm_id = alarmId.ToString("D") },
-            successMessage: "Test-Wecker wurde auf der JoniBox gestartet.",
+            successMessage: "Test-Wecker wurde auf der JukePI gestartet.",
             cancellationToken);
     }
 
@@ -274,7 +274,7 @@ public sealed class DeviceCommandService : IDeviceCommandService
     {
         if (!await OwnsDeviceAsync(householdId, deviceId, cancellationToken))
         {
-            return new CommandDispatchResult(false, false, false, "JoniBox nicht gefunden.");
+            return new CommandDispatchResult(false, false, false, "JukePI nicht gefunden.");
         }
 
         return await SendLiveCommandAsync(
@@ -292,7 +292,7 @@ public sealed class DeviceCommandService : IDeviceCommandService
     {
         if (!await OwnsDeviceAsync(householdId, deviceId, cancellationToken))
         {
-            return new CommandDispatchResult(false, false, false, "JoniBox nicht gefunden.");
+            return new CommandDispatchResult(false, false, false, "JukePI nicht gefunden.");
         }
 
         return await SendLiveCommandAsync(
@@ -310,14 +310,14 @@ public sealed class DeviceCommandService : IDeviceCommandService
     {
         if (!await OwnsDeviceAsync(householdId, deviceId, cancellationToken))
         {
-            return new CommandDispatchResult(false, false, false, "JoniBox nicht gefunden.");
+            return new CommandDispatchResult(false, false, false, "JukePI nicht gefunden.");
         }
 
         return await SendLiveCommandAsync(
             deviceId,
             DeviceActions.RescanLibrary,
             payload: null,
-            successMessage: "Bibliothek wurde auf der JoniBox neu eingelesen.",
+            successMessage: "Bibliothek wurde auf der JukePI neu eingelesen.",
             cancellationToken);
     }
 
@@ -336,7 +336,7 @@ public sealed class DeviceCommandService : IDeviceCommandService
 
         if (link is null)
         {
-            return new CommandDispatchResult(false, false, false, "Album ist dieser JoniBox nicht zugewiesen.");
+            return new CommandDispatchResult(false, false, false, "Album ist dieser JukePI nicht zugewiesen.");
         }
 
         link.SavedTrackIndex = 0;
@@ -390,7 +390,7 @@ public sealed class DeviceCommandService : IDeviceCommandService
 
         if (link is null)
         {
-            return new CommandDispatchResult(false, false, false, "Album ist dieser JoniBox nicht zugewiesen.");
+            return new CommandDispatchResult(false, false, false, "Album ist dieser JukePI nicht zugewiesen.");
         }
 
         link.StatsJson = "{}";
@@ -437,14 +437,14 @@ public sealed class DeviceCommandService : IDeviceCommandService
     {
         if (!await OwnsDeviceAsync(householdId, deviceId, cancellationToken))
         {
-            return new CommandDispatchResult(false, false, false, "JoniBox nicht gefunden.");
+            return new CommandDispatchResult(false, false, false, "JukePI nicht gefunden.");
         }
 
         return await SendLiveCommandAsync(
             deviceId,
             DeviceActions.SystemReboot,
             payload: null,
-            successMessage: "JoniBox wird neu gestartet …",
+            successMessage: "JukePI wird neu gestartet …",
             cancellationToken);
     }
 
@@ -455,14 +455,14 @@ public sealed class DeviceCommandService : IDeviceCommandService
     {
         if (!await OwnsDeviceAsync(householdId, deviceId, cancellationToken))
         {
-            return new CommandDispatchResult(false, false, false, "JoniBox nicht gefunden.");
+            return new CommandDispatchResult(false, false, false, "JukePI nicht gefunden.");
         }
 
         return await SendLiveCommandAsync(
             deviceId,
             DeviceActions.SystemRestartPlayer,
             payload: null,
-            successMessage: "JoniBox-Player wird neu gestartet …",
+            successMessage: "JukePI-Player wird neu gestartet …",
             cancellationToken);
     }
 
@@ -473,14 +473,14 @@ public sealed class DeviceCommandService : IDeviceCommandService
     {
         if (!await OwnsDeviceAsync(householdId, deviceId, cancellationToken))
         {
-            return new CommandDispatchResult(false, false, false, "JoniBox nicht gefunden.");
+            return new CommandDispatchResult(false, false, false, "JukePI nicht gefunden.");
         }
 
         return await SendLiveCommandAsync(
             deviceId,
             DeviceActions.SystemShutdown,
             payload: null,
-            successMessage: "JoniBox wird heruntergefahren …",
+            successMessage: "JukePI wird heruntergefahren …",
             cancellationToken);
     }
 
@@ -508,7 +508,7 @@ public sealed class DeviceCommandService : IDeviceCommandService
                 false,
                 false,
                 false,
-                "Die JoniBox ist aktuell offline. Diese Aktion ist nur verfügbar, wenn die Box verbunden ist.");
+                "Die JukePI ist aktuell offline. Diese Aktion ist nur verfügbar, wenn die Box verbunden ist.");
         }
 
         var envelope = DeviceEnvelope.CreateCommand(action, payload);
@@ -525,12 +525,12 @@ public sealed class DeviceCommandService : IDeviceCommandService
                 false,
                 false,
                 false,
-                "Zeitüberschreitung: Die JoniBox hat nicht rechtzeitig geantwortet.");
+                "Zeitüberschreitung: Die JukePI hat nicht rechtzeitig geantwortet.");
         }
 
         if (ack.Ok != true)
         {
-            var err = string.IsNullOrWhiteSpace(ack.Error) ? "Unbekannter Fehler auf der JoniBox." : ack.Error;
+            var err = string.IsNullOrWhiteSpace(ack.Error) ? "Unbekannter Fehler auf der JukePI." : ack.Error;
             return new CommandDispatchResult(false, true, false, err);
         }
 

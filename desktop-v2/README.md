@@ -32,6 +32,8 @@ dotnet run --project desktop-v2/src/JoniBox.Importer.Wpf/JoniBox.Importer.Wpf.cs
 
 ## Externe Tools (`yt-dlp.exe`, `ffmpeg.exe`)
 
+`yt-dlp.exe` liegt bereits direkt im Repository unter `desktop-v2\resources\bin\yt-dlp.exe` und wird beim Build/Publish automatisch nach `<AppDir>\resources\bin\` kopiert.
+
 Die App sucht `yt-dlp.exe`, `ffmpeg.exe` und `ffprobe.exe` automatisch in:
 1. `<AppDir>\resources\bin\`
 2. `desktop-v2\resources\bin\`
