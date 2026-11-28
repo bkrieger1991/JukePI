@@ -6,6 +6,7 @@ using JoniBox.Cloud.Web.Endpoints;
 using JoniBox.Cloud.Web.Options;
 using JoniBox.Cloud.Web.Realtime;
 using JoniBox.Cloud.Web.Services;
+using JoniBox.Cloud.Web.Workers;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
@@ -79,6 +80,9 @@ builder.Services.AddScoped<IPairingService, PairingService>();
 builder.Services.AddScoped<ISyncQueueService, SyncQueueService>();
 builder.Services.AddScoped<IDeviceCommandService, DeviceCommandService>();
 builder.Services.AddScoped<IAlarmService, AlarmService>();
+builder.Services.AddScoped<IAnnouncementService, AnnouncementService>();
+builder.Services.AddSingleton<IStorageCleanupService, StorageCleanupService>();
+builder.Services.AddHostedService<StorageCleanupWorker>();
 
 builder.Services.AddRateLimiter(options =>
 {
@@ -224,6 +228,7 @@ app.UseAntiforgery();
 app.MapAuthEndpoints();
 app.MapDeviceGatewayEndpoints();
 app.MapDeviceSyncEndpoints();
+app.MapAnnouncementEndpoints();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 
