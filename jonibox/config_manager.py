@@ -329,15 +329,36 @@ class JoniBoxConfig:
         return asdict(self)
 
 
+def resolve_jonibox_home() -> str:
+    """Resolve the active JoniBox installation directory.
+
+    Priority:
+    1. Explicit ``JONIBOX_HOME`` environment variable (set by jonibox.service).
+    2. ``_REPO_ROOT`` if it contains ``config.json`` or ``device_credentials.json``
+       (ensures installations under custom usernames like ``/home/pi`` take
+       precedence even if ``/home/jonibox`` also exists).
+    3. Legacy ``/home/jonibox`` if present.
+    4. ``_REPO_ROOT`` fallback.
+    """
+    env_home = os.environ.get("JONIBOX_HOME", "").strip()
+    if env_home:
+        return env_home
+    if os.path.isfile(os.path.join(_REPO_ROOT, "config.json")) or os.path.isfile(
+        os.path.join(_REPO_ROOT, "device_credentials.json")
+    ):
+        return _REPO_ROOT
+    pi_home = "/home/jonibox"
+    if os.path.isdir(pi_home):
+        return pi_home
+    return _REPO_ROOT
+
+
 def resolve_config_path() -> str:
     """Resolve the active config.json path for Pi or development environments."""
     env_path = os.environ.get("JONIBOX_CONFIG_PATH")
     if env_path:
         return env_path
-    pi_home = "/home/jonibox"
-    if os.path.isdir(pi_home):
-        return os.path.join(pi_home, "config.json")
-    return os.path.join(_REPO_ROOT, "config.json")
+    return os.path.join(resolve_jonibox_home(), "config.json")
 
 
 def resolve_music_dir() -> str:
@@ -345,10 +366,13 @@ def resolve_music_dir() -> str:
     env_path = os.environ.get("JONIBOX_MUSIC_DIR")
     if env_path:
         return env_path
+    home_music = os.path.join(resolve_jonibox_home(), "music")
+    if os.path.isdir(home_music):
+        return home_music
     pi_music = "/home/jonibox/music"
     if os.path.isdir(pi_music):
         return pi_music
-    return os.path.join(_REPO_ROOT, "music")
+    return home_music
 
 
 def resolve_mpv_socket() -> str:
@@ -361,10 +385,7 @@ def resolve_alarms_dir() -> str:
     env_path = os.environ.get("JONIBOX_ALARMS_DIR")
     if env_path:
         return env_path
-    pi_home = "/home/jonibox"
-    if os.path.isdir(pi_home):
-        return os.path.join(pi_home, "Alarms")
-    return os.path.join(_REPO_ROOT, "Alarms")
+    return os.path.join(resolve_jonibox_home(), "Alarms")
 
 
 def resolve_alarms_file() -> str:
@@ -372,10 +393,7 @@ def resolve_alarms_file() -> str:
     env_path = os.environ.get("JONIBOX_ALARMS_FILE")
     if env_path:
         return env_path
-    pi_home = "/home/jonibox"
-    if os.path.isdir(pi_home):
-        return os.path.join(pi_home, "alarms.json")
-    return os.path.join(_REPO_ROOT, "alarms.json")
+    return os.path.join(resolve_jonibox_home(), "alarms.json")
 
 
 def resolve_credentials_path() -> str:
@@ -383,10 +401,7 @@ def resolve_credentials_path() -> str:
     env_path = os.environ.get("JONIBOX_CREDENTIALS_PATH")
     if env_path:
         return env_path
-    pi_home = "/home/jonibox"
-    if os.path.isdir(pi_home):
-        return os.path.join(pi_home, "device_credentials.json")
-    return os.path.join(_REPO_ROOT, "device_credentials.json")
+    return os.path.join(resolve_jonibox_home(), "device_credentials.json")
 
 
 def resolve_piper_dir() -> str:
@@ -394,19 +409,20 @@ def resolve_piper_dir() -> str:
     env_path = os.environ.get("JONIBOX_PIPER_DIR")
     if env_path:
         return env_path
-    pi_home = "/home/jonibox"
-    if os.path.isdir(pi_home):
-        return os.path.join(pi_home, "assets", "piper")
-    return os.path.join(_REPO_ROOT, "assets", "piper")
+    return os.path.join(resolve_jonibox_home(), "assets", "piper")
 
 
 def _resolve_asset_paths(filename: str) -> list[str]:
     """Return ordered, deduplicated candidate file paths for a mascot asset."""
+    home_dir = resolve_jonibox_home()
     candidates = [
+        os.path.join(home_dir, "music", filename),
+        os.path.join(home_dir, filename),
+        os.path.join(resolve_music_dir(), filename),
+        os.path.join(home_dir, "assets", filename),
+        os.path.join(_REPO_ROOT, "assets", filename),
         f"/home/jonibox/music/{filename}",
         f"/home/jonibox/{filename}",
-        os.path.join(resolve_music_dir(), filename),
-        os.path.join(_REPO_ROOT, "assets", filename),
     ]
     deduped: list[str] = []
     for path in candidates:

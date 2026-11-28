@@ -248,6 +248,85 @@ EOF
   rm -f "$tmp_rendered"
 }
 
+apply_jonibox_config_overrides() {
+  local config_file="$1"
+  local cloud_url="${2:-}"
+  local device_name="${3:-}"
+  local jonibox_dir="${4:-/home/jonibox}"
+  local config_is_new="${5:-0}"
+
+  if [[ ! -f "$config_file" ]]; then
+    return 0
+  fi
+
+  if [[ -z "$cloud_url" && -z "$device_name" && "$config_is_new" -ne 1 ]]; then
+    return 0
+  fi
+
+  local tmp_cfg
+  tmp_cfg="$(mktemp)"
+  run_root cp "$config_file" "$tmp_cfg"
+
+  JB_CLOUD_URL="$cloud_url" \
+  JB_DEVICE_NAME="$device_name" \
+  JB_DIR="$jonibox_dir" \
+  JB_IS_NEW="$config_is_new" \
+  python3 - "$tmp_cfg" <<'PYEOF'
+import json
+import os
+import sys
+
+cfg_path = sys.argv[1]
+cloud_url = os.environ.get("JB_CLOUD_URL", "")
+device_name = os.environ.get("JB_DEVICE_NAME", "")
+jonibox_dir = os.environ.get("JB_DIR", "/home/jonibox")
+is_new_flag = os.environ.get("JB_IS_NEW", "0")
+with open(cfg_path, "r", encoding="utf-8") as handle:
+    data = json.load(handle)
+
+if not isinstance(data, dict):
+    data = {}
+
+if cloud_url.strip():
+    cloud = data.get("cloud")
+    if not isinstance(cloud, dict):
+        cloud = {}
+        data["cloud"] = cloud
+    cloud["server_url"] = cloud_url.strip().rstrip("/")
+
+if device_name.strip():
+    data["device_name"] = device_name.strip()
+
+if is_new_flag == "1":
+    announcement = data.get("announcement")
+    if not isinstance(announcement, dict):
+        announcement = {}
+        data["announcement"] = announcement
+    default_static = "/home/jonibox/assets/piper/de_DE-thorsten-medium.onnx"
+    current_model = str(announcement.get("piper_model") or "").strip()
+    if not current_model or current_model == default_static:
+        announcement["piper_model"] = f"{jonibox_dir.rstrip('/')}/assets/piper/de_DE-thorsten-medium.onnx"
+
+with open(cfg_path, "w", encoding="utf-8", newline="\n") as handle:
+    json.dump(data, handle, indent=2, ensure_ascii=False)
+    handle.write("\n")
+PYEOF
+
+  if ! run_root cmp -s "$tmp_cfg" "$config_file"; then
+    run_root install -m 0644 "$tmp_cfg" "$config_file"
+  fi
+  rm -f "$tmp_cfg"
+}
+
+write_reboot_marker() {
+  local marker_path="${1:-}"
+  local needs_reboot="${2:-0}"
+  if [[ -n "$marker_path" && "$needs_reboot" -eq 1 ]]; then
+    mkdir -p "$(dirname "$marker_path")"
+    printf '1\n' > "$marker_path"
+  fi
+}
+
 if [[ "${JONIBOX_SOURCE_HELPERS_ONLY:-0}" == "1" ]]; then
   return 0 2>/dev/null || exit 0
 fi
@@ -463,11 +542,13 @@ if [[ "$SCRIPT_DIR" != "$JONIBOX_DIR" && -d "$SCRIPT_DIR/jonibox" ]]; then
   fi
 fi
 
+CONFIG_WAS_CREATED=0
 if [[ ! -f "$JONIBOX_DIR/config.json" ]]; then
+  CONFIG_WAS_CREATED=1
   if [[ -f "$SCRIPT_DIR/config.json" ]]; then
     run_root cp "$SCRIPT_DIR/config.json" "$JONIBOX_DIR/config.json"
   else
-    run_root tee "$JONIBOX_DIR/config.json" >/dev/null <<'EOF'
+    run_root tee "$JONIBOX_DIR/config.json" >/dev/null <<EOF
 {
   "version": 1,
   "device_name": "JoniBox",
@@ -512,7 +593,7 @@ if [[ ! -f "$JONIBOX_DIR/config.json" ]]; then
     "chime_enabled": true,
     "display_hold_seconds": 6,
     "tts_engine": "auto",
-    "piper_model": "/home/jonibox/assets/piper/de_DE-thorsten-medium.onnx",
+    "piper_model": "${JONIBOX_DIR}/assets/piper/de_DE-thorsten-medium.onnx",
     "piper_length_scale": 1.0
   },
   "audio_normalization": {
@@ -529,6 +610,13 @@ if [[ ! -f "$JONIBOX_DIR/config.json" ]]; then
 EOF
   fi
 fi
+
+apply_jonibox_config_overrides \
+  "$JONIBOX_DIR/config.json" \
+  "${JONIBOX_CLOUD_URL:-}" \
+  "${JONIBOX_DEVICE_NAME:-}" \
+  "$JONIBOX_DIR" \
+  "$CONFIG_WAS_CREATED"
 
 for path in "$JONIBOX_DIR/jonibox" "$JONIBOX_DIR/music" "$JONIBOX_DIR/assets" "$JONIBOX_DIR/Alarms" "$JONIBOX_DIR/scripts" "$JONIBOX_DIR/config.json"; do
   if [[ -e "$path" ]]; then
@@ -747,6 +835,17 @@ fi
 run_root pkill -u "$JONIBOX_USER" -f wf-panel-pi >/dev/null 2>&1 || true
 run_root pkill -u "$JONIBOX_USER" -f lxpanel >/dev/null 2>&1 || true
 
+# Ensure graphical desktop autologin is active when raspi-config and lightdm are present
+if command -v raspi-config >/dev/null 2>&1 && command -v systemctl >/dev/null 2>&1; then
+  if systemctl list-unit-files lightdm.service >/dev/null 2>&1; then
+    if [[ -f /etc/lightdm/lightdm.conf ]] && ! grep -qE "^[[:space:]]*autologin-user=${JONIBOX_USER}([[:space:]]|$)" /etc/lightdm/lightdm.conf; then
+      echo "    Ensuring desktop autologin is enabled (raspi-config B4)..."
+      run_root raspi-config nonint do_boot_behaviour B4 || true
+      NEEDS_REBOOT=1
+    fi
+  fi
+fi
+
 # ---------------------------------------------------------------------------
 # [8/8] Systemd Kiosk Unit jonibox.service
 # ---------------------------------------------------------------------------
@@ -762,11 +861,12 @@ Type=simple
 User=${JONIBOX_USER}
 Group=${JONIBOX_GROUP}
 WorkingDirectory=${JONIBOX_DIR}
+Environment=JONIBOX_HOME=${JONIBOX_DIR}
 Environment=DISPLAY=:0
 Environment=XDG_RUNTIME_DIR=/run/user/${JONIBOX_UID}
 Environment=WAYLAND_DISPLAY=wayland-0
 Environment=SDL_AUDIODRIVER=dummy
-Environment=PATH=/opt/piper:/home/${JONIBOX_USER}/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=PATH=/opt/piper:${JONIBOX_DIR}/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 ExecStartPre=-/usr/bin/pkill -f wf-panel-pi
 ExecStartPre=-/usr/bin/pkill -f lxpanel
 ExecStart=/usr/bin/python3 ${JONIBOX_DIR}/jonibox/main.py
@@ -797,6 +897,8 @@ if [[ -f "$JONIBOX_DIR/jonibox/main.py" ]]; then
 else
   echo "    NOTE: ${JONIBOX_DIR}/jonibox/main.py not found yet; deploy application files and run: sudo systemctl start jonibox.service"
 fi
+
+write_reboot_marker "${JONIBOX_REBOOT_MARKER:-}" "$NEEDS_REBOOT"
 
 echo "==> JoniBox Raspberry Pi provisioning complete."
 if [[ "$NEEDS_REBOOT" -eq 1 ]]; then
