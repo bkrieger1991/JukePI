@@ -1,84 +1,102 @@
+using System.Globalization;
 using System.Numerics;
 using System.Text.RegularExpressions;
 
 namespace JoniBox.Importer.Core.Services;
 
 /// <summary>
-/// Normalizes NFC/RFID tag UIDs across RC522 (5-byte/decimal) and Android Web NFC (colon-hex) formats.
-/// Matches cloud/src/JoniBox.Cloud.Web/Media/NfcUtils.cs and jonibox/nfc_utils.py.
+/// Shared NFC serial number parsing and normalization utilities matching jonibox/nfc_utils.py
+/// and cloud/src/JoniBox.Cloud.Web/Media/NfcUtils.cs.
 /// </summary>
 public static partial class NfcUtils
 {
-    [GeneratedRegex(@"^[0-9a-fA-F]{2}(?:[:\-\s][0-9a-fA-F]{2})+$")]
-    private static partial Regex DelimitedHexRegex();
+    [GeneratedRegex(@"^[0-9A-Fa-f]{2}(?:[:\-\s]+[0-9A-Fa-f]{2}){6}$")]
+    private static partial Regex Nfc7ByteSeparatedRegex();
 
-    [GeneratedRegex(@"^(?:0[xX])?[0-9a-fA-F]+$")]
-    private static partial Regex PureHexRegex();
+    [GeneratedRegex(@"^[0-9A-Fa-f]{2}(?:[:\-\s]+[0-9A-Fa-f]{2}){9}$")]
+    private static partial Regex Nfc10ByteSeparatedRegex();
 
-    [GeneratedRegex(@"^\d+$")]
-    private static partial Regex PureDecimalRegex();
+    [GeneratedRegex(@"^[0-9A-Fa-f]{2}(?:[:\-\s]+[0-9A-Fa-f]{2}){3}$")]
+    private static partial Regex Nfc4ByteSeparatedRegex();
 
-    public static string NormalizeTagId(string? raw)
+    [GeneratedRegex(@"^04[0-9A-Fa-f]{12}$")]
+    private static partial Regex Nfc7ByteContiguousRegex();
+
+    [GeneratedRegex(@"[:\-\s]+")]
+    private static partial Regex SeparatorSplitRegex();
+
+    public static byte[]? ExtractNfcSerialBytes(string? rawTag)
     {
-        if (string.IsNullOrWhiteSpace(raw))
+        var text = (rawTag ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(text))
         {
-            return string.Empty;
+            return null;
         }
 
-        var trimmed = raw.Trim();
-        if (PureDecimalRegex().IsMatch(trimmed))
+        if (Nfc7ByteSeparatedRegex().IsMatch(text) ||
+            Nfc10ByteSeparatedRegex().IsMatch(text) ||
+            Nfc4ByteSeparatedRegex().IsMatch(text))
         {
-            return trimmed.TrimStart('0') is { Length: > 0 } nonZero ? nonZero : "0";
-        }
-
-        if (DelimitedHexRegex().IsMatch(trimmed))
-        {
-            var hexPairs = Regex.Split(trimmed, @"[:\-\s]+");
-            var bytes = hexPairs.Select(p => Convert.ToByte(p, 16)).ToArray();
-            return BytesToRc522Decimal(bytes);
-        }
-
-        if (PureHexRegex().IsMatch(trimmed))
-        {
-            var hex = trimmed.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
-                ? trimmed[2..]
-                : trimmed;
-
-            if (hex.Length % 2 == 0 && hex.Length >= 8)
+            var parts = SeparatorSplitRegex().Split(text);
+            var bytes = new byte[parts.Length];
+            for (var i = 0; i < parts.Length; i++)
             {
-                var bytes = Enumerable.Range(0, hex.Length / 2)
-                    .Select(i => Convert.ToByte(hex.Substring(i * 2, 2), 16))
-                    .ToArray();
-                return BytesToRc522Decimal(bytes);
+                bytes[i] = byte.Parse(parts[i], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
             }
+            return bytes;
         }
 
-        return trimmed;
+        if (Nfc7ByteContiguousRegex().IsMatch(text))
+        {
+            var bytes = new byte[7];
+            for (var i = 0; i < 7; i++)
+            {
+                bytes[i] = byte.Parse(text.AsSpan(i * 2, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            }
+            return bytes;
+        }
+
+        return null;
     }
 
-    private static string BytesToRc522Decimal(byte[] uidBytes)
+    public static string NormalizeTagId(string? rawTag)
     {
-        // Append MFRC522 BCC (XOR checksum) for 4-byte UIDs or take first 5 bytes as big-endian unsigned integer
-        byte[] effective;
-        if (uidBytes.Length == 4)
+        var text = (rawTag ?? string.Empty).Trim();
+        var uidBytes = ExtractNfcSerialBytes(text);
+        if (uidBytes is null)
         {
-            byte bcc = (byte)(uidBytes[0] ^ uidBytes[1] ^ uidBytes[2] ^ uidBytes[3]);
-            effective = [uidBytes[0], uidBytes[1], uidBytes[2], uidBytes[3], bcc];
+            return text;
         }
-        else if (uidBytes.Length >= 5)
+
+        byte[] fiveBytes;
+        if (uidBytes.Length is 7 or 10)
         {
-            effective = uidBytes[..5];
+            var b0 = uidBytes[0];
+            var b1 = uidBytes[1];
+            var b2 = uidBytes[2];
+            var bcc = (byte)(0x88 ^ b0 ^ b1 ^ b2);
+            fiveBytes = [0x88, b0, b1, b2, bcc];
+        }
+        else if (uidBytes.Length == 4)
+        {
+            var b0 = uidBytes[0];
+            var b1 = uidBytes[1];
+            var b2 = uidBytes[2];
+            var b3 = uidBytes[3];
+            var bcc = (byte)(b0 ^ b1 ^ b2 ^ b3);
+            fiveBytes = [b0, b1, b2, b3, bcc];
         }
         else
         {
-            effective = uidBytes;
+            return text;
         }
 
-        BigInteger value = 0;
-        foreach (var b in effective)
+        var num = BigInteger.Zero;
+        foreach (var byteVal in fiveBytes)
         {
-            value = (value << 8) | b;
+            num = (num * 256) + byteVal;
         }
-        return value.ToString();
+
+        return num.ToString(CultureInfo.InvariantCulture);
     }
 }

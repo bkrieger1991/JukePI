@@ -109,3 +109,11 @@ cloud/**/.local-data/
 cloud/**/dpkeys/
 cloud/**/storage/
 TestResults/
+
+# .NET 10 WPF Companion Media Importer
+desktop-v2/**/bin/
+desktop-v2/**/obj/
+desktop-v2/**/.vs/
+desktop-v2/**/*.user
+desktop-v2/**/*.suo
+desktop-v2/resources/bin/

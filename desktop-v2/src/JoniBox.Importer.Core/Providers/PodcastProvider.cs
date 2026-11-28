@@ -194,9 +194,10 @@ public sealed class PodcastProvider
 
             var encType = (enclosure?.Attribute("type")?.Value ?? string.Empty).Trim().ToLowerInvariant();
             if (!string.IsNullOrEmpty(encType) &&
-                !encType.StartsWith("audio/", StringComparison.Ordinal) &&
-                !encType.Contains("mp3") &&
-                !encType.Contains("mp4"))
+                (encType.StartsWith("video/", StringComparison.Ordinal) ||
+                 (!encType.StartsWith("audio/", StringComparison.Ordinal) &&
+                  !encType.Contains("mp3") &&
+                  !encType.Contains("mpeg"))))
             {
                 continue;
             }

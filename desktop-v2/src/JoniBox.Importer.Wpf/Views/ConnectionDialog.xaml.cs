@@ -1,0 +1,65 @@
+using System.Windows;
+using JoniBox.Importer.Wpf.Helpers;
+using JoniBox.Importer.Wpf.ViewModels;
+
+namespace JoniBox.Importer.Wpf.Views;
+
+public partial class ConnectionDialog : Window
+{
+    private readonly CloudConnectionViewModel _connection;
+
+    public ConnectionDialog(CloudConnectionViewModel connection)
+    {
+        InitializeComponent();
+        WindowDarkModeHelper.ApplyDarkTitleBar(this);
+        _connection = connection;
+
+        ServerUrlBox.Text = connection.ServerUrl;
+        TokenBox.Password = connection.ImporterToken;
+        DisconnectButton.Visibility = connection.IsConnected || !string.IsNullOrWhiteSpace(connection.ServerUrl)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    private async void OnConnectClick(object sender, RoutedEventArgs e)
+    {
+        ErrorBanner.Visibility = Visibility.Collapsed;
+        ConnectButton.IsEnabled = false;
+        ConnectButton.Content = "Verbinde …";
+
+        try
+        {
+            var ok = await _connection.SaveAndConnectAsync(ServerUrlBox.Text, TokenBox.Password);
+            if (ok)
+            {
+                DialogResult = true;
+                Close();
+            }
+            else
+            {
+                ErrorText.Text = string.IsNullOrWhiteSpace(_connection.ConnectionError)
+                    ? "Verbindung fehlgeschlagen."
+                    : _connection.ConnectionError;
+                ErrorBanner.Visibility = Visibility.Visible;
+            }
+        }
+        finally
+        {
+            ConnectButton.IsEnabled = true;
+            ConnectButton.Content = "Verbinden & speichern";
+        }
+    }
+
+    private void OnDisconnectClick(object sender, RoutedEventArgs e)
+    {
+        _connection.Disconnect();
+        DialogResult = false;
+        Close();
+    }
+
+    private void OnCancelClick(object sender, RoutedEventArgs e)
+    {
+        DialogResult = false;
+        Close();
+    }
+}
