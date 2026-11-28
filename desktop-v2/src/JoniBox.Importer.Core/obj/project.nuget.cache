@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "dgSpecHash": "ZRVmtxrF2ZE=",
+  "success": true,
+  "projectFilePath": "C:\\Users\\bkrieger\\Documents\\Projects\\JoniBox\\desktop-v2\\src\\JoniBox.Importer.Core\\JoniBox.Importer.Core.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\bkrieger\\.nuget\\packages\\cliwrap\\3.10.5\\cliwrap.3.10.5.nupkg.sha512",
+    "C:\\Users\\bkrieger\\.nuget\\packages\\skiasharp\\4.158.0\\skiasharp.4.158.0.nupkg.sha512",
+    "C:\\Users\\bkrieger\\.nuget\\packages\\skiasharp.nativeassets.macos\\4.158.0\\skiasharp.nativeassets.macos.4.158.0.nupkg.sha512",
+    "C:\\Users\\bkrieger\\.nuget\\packages\\skiasharp.nativeassets.win32\\4.158.0\\skiasharp.nativeassets.win32.4.158.0.nupkg.sha512",
+    "C:\\Users\\bkrieger\\.nuget\\packages\\system.security.cryptography.protecteddata\\10.0.15\\system.security.cryptography.protecteddata.10.0.15.nupkg.sha512",
+    "C:\\Users\\bkrieger\\.nuget\\packages\\taglibsharp\\2.3.0\\taglibsharp.2.3.0.nupkg.sha512"
+  ],
+  "logs": []
+}

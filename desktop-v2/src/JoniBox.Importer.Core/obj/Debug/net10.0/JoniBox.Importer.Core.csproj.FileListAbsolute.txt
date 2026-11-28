@@ -1,0 +1,13 @@
+C:\Users\bkrieger\Documents\Projects\JoniBox\desktop-v2\src\JoniBox.Importer.Core\bin\Debug\net10.0\JoniBox.Importer.Core.deps.json
+C:\Users\bkrieger\Documents\Projects\JoniBox\desktop-v2\src\JoniBox.Importer.Core\bin\Debug\net10.0\JoniBox.Importer.Core.dll
+C:\Users\bkrieger\Documents\Projects\JoniBox\desktop-v2\src\JoniBox.Importer.Core\bin\Debug\net10.0\JoniBox.Importer.Core.pdb
+C:\Users\bkrieger\Documents\Projects\JoniBox\desktop-v2\src\JoniBox.Importer.Core\obj\Debug\net10.0\JoniBox.Importer.Core.csproj.AssemblyReference.cache
+C:\Users\bkrieger\Documents\Projects\JoniBox\desktop-v2\src\JoniBox.Importer.Core\obj\Debug\net10.0\JoniBox.Importer.Core.GeneratedMSBuildEditorConfig.editorconfig
+C:\Users\bkrieger\Documents\Projects\JoniBox\desktop-v2\src\JoniBox.Importer.Core\obj\Debug\net10.0\JoniBox.Importer.Core.AssemblyInfoInputs.cache
+C:\Users\bkrieger\Documents\Projects\JoniBox\desktop-v2\src\JoniBox.Importer.Core\obj\Debug\net10.0\JoniBox.Importer.Core.AssemblyInfo.cs
+C:\Users\bkrieger\Documents\Projects\JoniBox\desktop-v2\src\JoniBox.Importer.Core\obj\Debug\net10.0\JoniBox.Importer.Core.csproj.CoreCompileInputs.cache
+C:\Users\bkrieger\Documents\Projects\JoniBox\desktop-v2\src\JoniBox.Importer.Core\obj\Debug\net10.0\JoniBox.Importer.Core.dll
+C:\Users\bkrieger\Documents\Projects\JoniBox\desktop-v2\src\JoniBox.Importer.Core\obj\Debug\net10.0\refint\JoniBox.Importer.Core.dll
+C:\Users\bkrieger\Documents\Projects\JoniBox\desktop-v2\src\JoniBox.Importer.Core\obj\Debug\net10.0\JoniBox.Importer.Core.pdb
+C:\Users\bkrieger\Documents\Projects\JoniBox\desktop-v2\src\JoniBox.Importer.Core\obj\Debug\net10.0\ref\JoniBox.Importer.Core.dll
+C:\Users\bkrieger\Documents\Projects\JoniBox\desktop-v2\src\JoniBox.Importer.Core\obj\Debug\net10.0\JoniBox..2D11D6A7.Up2Date
