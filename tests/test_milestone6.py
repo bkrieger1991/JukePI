@@ -456,7 +456,13 @@ class TestDocumentationCompleteness(unittest.TestCase):
 
         with open(os.path.join(REPO_ROOT, "PROJECT.md"), "r", encoding="utf-8") as handle:
             project_md = handle.read()
-        self.assertIn("### Milestone 6: Final Appliance Polish & Kiosk Deployment (Raspberry Pi) [DONE]", project_md)
+        for snippet in (
+            "jukepi-install.sh",
+            "Plymouth",
+            "jukepi.service",
+            "SDL_AUDIODRIVER=dummy",
+        ):
+            self.assertIn(snippet, project_md)
 
 
 if __name__ == "__main__":
