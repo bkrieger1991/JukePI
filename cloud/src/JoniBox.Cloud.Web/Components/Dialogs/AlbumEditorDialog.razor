@@ -40,20 +40,20 @@
                         Wird automatisch quadratisch auf 600×600 px (JPEG) zugeschnitten und ohne Audio-Neudownload synchronisiert.
                     </MudText>
                     <div class="mt-1">
-                        <MudFileUpload T="IBrowserFile"
-                                       Accept="image/jpeg,image/png,image/webp"
-                                       FilesChanged="OnCoverSelectedAsync"
-                                       Disabled="_uploadingCover">
-                            <ActivatorContent>
-                                <MudButton Variant="Variant.Outlined"
-                                           Color="Color.Primary"
-                                           Size="Size.Small"
-                                           StartIcon="@Icons.Material.Rounded.Image"
-                                           Disabled="_uploadingCover">
-                                    @(_uploadingCover ? "Wird verarbeitet …" : "Cover hochladen / ändern")
-                                </MudButton>
-                            </ActivatorContent>
-                        </MudFileUpload>
+                        <InputFile id="@_coverInputId"
+                                   accept="image/jpeg,image/png,image/webp"
+                                   OnChange="OnCoverInputChangedAsync"
+                                   disabled="@_uploadingCover"
+                                   style="display: none;" />
+                        <MudButton HtmlTag="label"
+                                   for="@_coverInputId"
+                                   Variant="Variant.Outlined"
+                                   Color="Color.Primary"
+                                   Size="Size.Small"
+                                   StartIcon="@Icons.Material.Rounded.Image"
+                                   Disabled="_uploadingCover">
+                            @(_uploadingCover ? "Wird verarbeitet …" : "Cover hochladen / ändern")
+                        </MudButton>
                     </div>
                 </MudStack>
             </div>
@@ -146,6 +146,7 @@
     [Parameter] public Guid HouseholdId { get; set; }
     [Parameter] public LibraryAlbumItemDto Album { get; set; } = null!;
 
+    private readonly string _coverInputId = $"jb-cover-upload-{Guid.NewGuid():N}";
     private string _title = string.Empty;
     private string _artist = string.Empty;
     private bool _audiobook;
@@ -181,8 +182,9 @@
         _stations.Add(new RadioStationDto { Name = $"Sender {_stations.Count + 1}" });
     }
 
-    private async Task OnCoverSelectedAsync(IBrowserFile? file)
+    private async Task OnCoverInputChangedAsync(InputFileChangeEventArgs e)
     {
+        var file = e.File;
         if (file is null)
         {
             return;
