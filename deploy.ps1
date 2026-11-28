@@ -103,7 +103,7 @@ $configLocalPath = Join-Path $RepoRoot "config.json"
 try {
     Write-Host "==> Step 2/4: Packaging runtime files into $archivePath..." -ForegroundColor Cyan
     $includeItems = New-Object System.Collections.Generic.List[string]
-    foreach ($candidate in @("jonibox", "assets", "Alarms", "scripts", "requirements.txt", "INSTALL.md", "jonibox-install.sh", "music/idle_mascot_day.jpg", "music/idle_mascot_evening.jpg", "music/bedtime_mascot.jpg")) {
+    foreach ($candidate in @("jonibox", "assets", "Alarms", "scripts", "requirements.txt", "jonibox-install.sh", "music/idle_mascot_day.jpg", "music/idle_mascot_evening.jpg", "music/bedtime_mascot.jpg")) {
         $fullCandidate = Join-Path $RepoRoot $candidate
         if (Test-Path $fullCandidate) {
             $includeItems.Add($candidate)

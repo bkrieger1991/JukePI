@@ -248,138 +248,6 @@ EOF
   rm -f "$tmp_rendered"
 }
 
-ensure_samba_musik_config() {
-  local smb_conf="$1"
-  local music_dir="$2"
-  local smb_user="${3:-jonibox}"
-  local smb_group="${4:-$smb_user}"
-  local tmp_rendered
-  tmp_rendered="$(mktemp)"
-
-  if run_root test -f "$smb_conf"; then
-    backup_once_if_missing "$smb_conf"
-    run_root awk -v music_dir="$music_dir" -v smb_user="$smb_user" -v smb_group="$smb_group" '
-      function print_musik_section() {
-        print "[Musik]"
-        print "   comment = JoniBox Musikbibliothek"
-        print "   path = " music_dir
-        print "   browseable = yes"
-        print "   writeable = yes"
-        print "   read only = no"
-        print "   guest ok = yes"
-        print "   public = yes"
-        print "   force user = " smb_user
-        print "   force group = " smb_group
-        print "   create mask = 0666"
-        print "   directory mask = 0777"
-        print "   force create mode = 0666"
-        print "   force directory mode = 0777"
-      }
-      function finish_global() {
-        if (in_global == 1) {
-          if (seen_map_guest == 0) print "   map to guest = Bad User"
-          if (seen_guest_acct == 0) print "   guest account = nobody"
-          if (seen_min_proto == 0) print "   server min protocol = SMB2"
-          in_global = 0
-        }
-      }
-      BEGIN {
-        in_global = 0
-        saw_global = 0
-        seen_map_guest = 0
-        seen_guest_acct = 0
-        seen_min_proto = 0
-        in_musik = 0
-        saw_musik = 0
-      }
-      /^[[:space:]]*\[global\][[:space:]]*$/ {
-        finish_global()
-        in_musik = 0
-        in_global = 1
-        saw_global = 1
-        print "[global]"
-        next
-      }
-      /^[[:space:]]*\[Musik\][[:space:]]*$/ {
-        finish_global()
-        in_musik = 1
-        saw_musik = 1
-        print_musik_section()
-        next
-      }
-      /^[[:space:]]*\[.*\][[:space:]]*$/ {
-        finish_global()
-        in_musik = 0
-        print $0
-        next
-      }
-      {
-        if (in_musik == 1) {
-          next
-        }
-        if (in_global == 1) {
-          if ($0 ~ /^[[:space:]]*map[[:space:]]+to[[:space:]]+guest[[:space:]]*=/) {
-            print "   map to guest = Bad User"
-            seen_map_guest = 1
-            next
-          }
-          if ($0 ~ /^[[:space:]]*guest[[:space:]]+account[[:space:]]*=/) {
-            print "   guest account = nobody"
-            seen_guest_acct = 1
-            next
-          }
-          if ($0 ~ /^[[:space:]]*(server[[:space:]]+)?min[[:space:]]+protocol[[:space:]]*=/) {
-            print "   server min protocol = SMB2"
-            seen_min_proto = 1
-            next
-          }
-        }
-        print $0
-      }
-      END {
-        finish_global()
-        if (saw_global == 0) {
-          if (NR > 0) print ""
-          print "[global]"
-          print "   map to guest = Bad User"
-          print "   guest account = nobody"
-          print "   server min protocol = SMB2"
-        }
-        if (saw_musik == 0) {
-          print ""
-          print_musik_section()
-        }
-      }
-    ' "$smb_conf" > "$tmp_rendered"
-  else
-    cat > "$tmp_rendered" <<EOF
-[global]
-   workgroup = WORKGROUP
-   map to guest = Bad User
-   guest account = nobody
-   server min protocol = SMB2
-
-[Musik]
-   comment = JoniBox Musikbibliothek
-   path = ${music_dir}
-   browseable = yes
-   writeable = yes
-   read only = no
-   guest ok = yes
-   public = yes
-   force user = ${smb_user}
-   force group = ${smb_group}
-   create mask = 0666
-   directory mask = 0777
-   force create mode = 0666
-   force directory mode = 0777
-EOF
-  fi
-
-  write_file_if_changed "$smb_conf" "0644" "" < "$tmp_rendered"
-  rm -f "$tmp_rendered"
-}
-
 if [[ "${JONIBOX_SOURCE_HELPERS_ONLY:-0}" == "1" ]]; then
   return 0 2>/dev/null || exit 0
 fi
@@ -438,12 +306,12 @@ JONIBOX_DIR="${JONIBOX_DIR:-/home/$JONIBOX_USER}"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 # ---------------------------------------------------------------------------
-# [1/9] System packages via apt
+# [1/8] System packages via apt
 # ---------------------------------------------------------------------------
 if [[ "$KIOSK_ONLY" -eq 1 ]]; then
-  echo "==> [1/9] Skipping system package installation (--kiosk-only)."
+  echo "==> [1/8] Skipping system package installation (--kiosk-only)."
 else
-  echo "==> [1/9] Checking required system packages via apt..."
+  echo "==> [1/8] Checking required system packages via apt..."
   APT_PACKAGES=(
     mpv
     python3
@@ -460,8 +328,6 @@ else
     wlopm
     wlr-randr
     x11-xserver-utils
-    samba
-    avahi-daemon
     wireless-tools
     plymouth
     plymouth-themes
@@ -472,7 +338,6 @@ else
     unclutter
     espeak-ng
     libttspico-utils
-    wsdd
   )
   MISSING_APT=()
   for pkg in "${APT_PACKAGES[@]}"; do
@@ -502,9 +367,9 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# [2/9] Hardware interfaces (SPI/Audio) & user groups
+# [2/8] Hardware interfaces (SPI/Audio) & user groups
 # ---------------------------------------------------------------------------
-echo "==> [2/9] Checking SPI/audio hardware interfaces and user groups..."
+echo "==> [2/8] Checking SPI/audio hardware interfaces and user groups..."
 BOOT_CONFIG=""
 for candidate in /boot/firmware/config.txt /boot/config.txt; do
   if [[ -f "$candidate" ]]; then
@@ -544,19 +409,19 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# [3/9] Python dependencies via pip3
+# [3/8] Python dependencies via pip3
 # ---------------------------------------------------------------------------
 if [[ "$KIOSK_ONLY" -eq 1 ]]; then
-  echo "==> [3/9] Skipping Python pip3 checks (--kiosk-only)."
+  echo "==> [3/8] Skipping Python pip3 checks (--kiosk-only)."
 else
-  echo "==> [3/9] Checking Python dependencies for '$JONIBOX_USER'..."
+  echo "==> [3/8] Checking Python dependencies for '$JONIBOX_USER'..."
   PIP_PACKAGES=(
     mfrc522
-    fastapi
-    uvicorn
-    python-multipart
+    httpx
+    websockets
+    segno
   )
-  if [[ "$FORCE_PACKAGES" -eq 1 ]] || ! run_as_jonibox python3 -c "import mfrc522, fastapi, uvicorn, multipart" >/dev/null 2>&1; then
+  if [[ "$FORCE_PACKAGES" -eq 1 ]] || ! run_as_jonibox python3 -c "import mfrc522, httpx, websockets, segno" >/dev/null 2>&1; then
     echo "    Installing/updating Python packages via pip3..."
     run_as_jonibox pip3 install --upgrade --break-system-packages "${PIP_PACKAGES[@]}"
   else
@@ -565,12 +430,11 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# [4/9] Directories, runtime files, config.json & sudoers
+# [4/8] Directories, runtime files, config.json & sudoers
 # ---------------------------------------------------------------------------
-echo "==> [4/9] Preparing directories, runtime files, config.json, and sudoers..."
+echo "==> [4/8] Preparing directories, runtime files, config.json, and sudoers..."
 run_root mkdir -p "$JONIBOX_DIR/music" "$JONIBOX_DIR/assets" "$JONIBOX_DIR/assets/piper" "$JONIBOX_DIR/Alarms" "$JONIBOX_DIR/scripts"
-run_root chmod 0755 "$JONIBOX_DIR"
-run_root chmod 0777 "$JONIBOX_DIR/music"
+run_root chmod 0755 "$JONIBOX_DIR" "$JONIBOX_DIR/music"
 
 if [[ "$SCRIPT_DIR" != "$JONIBOX_DIR" && -d "$SCRIPT_DIR/jonibox" ]]; then
   run_root rm -rf "$JONIBOX_DIR/jonibox"
@@ -620,7 +484,8 @@ if [[ ! -f "$JONIBOX_DIR/config.json" ]]; then
     "idle_timeout_seconds": 300,
     "sleep_mode_enabled": true,
     "day_mascot_start": "08:00",
-    "day_mascot_end": "17:00"
+    "day_mascot_end": "17:00",
+    "ambient_ui_enabled": true
   },
   "usage_limits": {
     "enabled": false,
@@ -629,9 +494,17 @@ if [[ ! -f "$JONIBOX_DIR/config.json" ]]; then
     "weekend_morning_start": "08:00",
     "weekend_evening_end": "21:00"
   },
-  "network": {
-    "api_port": 8080,
-    "api_token": ""
+  "cloud": {
+    "server_url": "https://jonibox.example.com",
+    "heartbeat_interval_seconds": 30,
+    "max_download_rate_kbps": 0,
+    "min_free_disk_mb": 500
+  },
+  "radio": {
+    "enabled": true,
+    "reconnect_attempts": 3,
+    "reconnect_delay_seconds": 3,
+    "connect_timeout_seconds": 10
   },
   "announcement": {
     "enabled": true,
@@ -641,6 +514,16 @@ if [[ ! -f "$JONIBOX_DIR/config.json" ]]; then
     "tts_engine": "auto",
     "piper_model": "/home/jonibox/assets/piper/de_DE-thorsten-medium.onnx",
     "piper_length_scale": 1.0
+  },
+  "audio_normalization": {
+    "enabled": true,
+    "mode": "album",
+    "target_lufs": -18.0,
+    "preamp_db": 0.0,
+    "untagged_fallback_db": -3.0,
+    "radio_leveling_enabled": true,
+    "radio_gain_db": -4.0,
+    "prevent_clipping": true
   }
 }
 EOF
@@ -655,14 +538,8 @@ done
 if [[ -f "$JONIBOX_DIR/jonibox/main.py" ]]; then
   run_root chmod +x "$JONIBOX_DIR/jonibox/main.py"
 fi
-if [[ -f "$JONIBOX_DIR/scripts/setup_https.sh" ]]; then
-  run_root chmod +x "$JONIBOX_DIR/scripts/setup_https.sh"
-fi
 if [[ -f "$JONIBOX_DIR/scripts/setup_piper.sh" ]]; then
   run_root chmod +x "$JONIBOX_DIR/scripts/setup_piper.sh"
-fi
-if [[ -f "$JONIBOX_DIR/scripts/setup_smb.sh" ]]; then
-  run_root chmod +x "$JONIBOX_DIR/scripts/setup_smb.sh"
 fi
 
 SUDOERS_TMP="$(mktemp)"
@@ -682,9 +559,9 @@ fi
 rm -f "$SUDOERS_TMP"
 
 # ---------------------------------------------------------------------------
-# [5/9] Silent Boot Configuration (config.txt & cmdline.txt)
+# [5/8] Silent Boot Configuration (config.txt & cmdline.txt)
 # ---------------------------------------------------------------------------
-echo "==> [5/9] Configuring silent boot in config.txt and cmdline.txt..."
+echo "==> [5/8] Configuring silent boot in config.txt and cmdline.txt..."
 if [[ -n "$BOOT_CONFIG" ]]; then
   ensure_boot_kv "$BOOT_CONFIG" "disable_splash" "1"
   ensure_boot_kv "$BOOT_CONFIG" "avoid_warnings" "1"
@@ -711,9 +588,9 @@ if command -v systemctl >/dev/null 2>&1; then
 fi
 
 # ---------------------------------------------------------------------------
-# [6/9] Custom Plymouth Boot Splash Theme (jonibox)
+# [6/8] Custom Plymouth Boot Splash Theme (jonibox)
 # ---------------------------------------------------------------------------
-echo "==> [6/9] Configuring custom Plymouth boot splash theme (jonibox)..."
+echo "==> [6/8] Configuring custom Plymouth boot splash theme (jonibox)..."
 PLYMOUTH_THEME_DIR="/usr/share/plymouth/themes/jonibox"
 run_root mkdir -p "$PLYMOUTH_THEME_DIR"
 
@@ -815,9 +692,9 @@ if command -v plymouth-set-default-theme >/dev/null 2>&1; then
 fi
 
 # ---------------------------------------------------------------------------
-# [7/9] Desktop Elimination & Splash Wallpaper Kiosk Session
+# [7/8] Desktop Elimination & Splash Wallpaper Kiosk Session
 # ---------------------------------------------------------------------------
-echo "==> [7/9] Stripping desktop taskbar/icons and setting splash wallpaper..."
+echo "==> [7/8] Stripping desktop taskbar/icons and setting splash wallpaper..."
 SPLASH_WALLPAPER="$SPLASH_SOURCE"
 if [[ -f "$SPLASH_800X480" ]]; then
   SPLASH_WALLPAPER="$SPLASH_800X480"
@@ -871,54 +748,9 @@ run_root pkill -u "$JONIBOX_USER" -f wf-panel-pi >/dev/null 2>&1 || true
 run_root pkill -u "$JONIBOX_USER" -f lxpanel >/dev/null 2>&1 || true
 
 # ---------------------------------------------------------------------------
-# [8/9] Samba Share [Musik] & Avahi mDNS
+# [8/8] Systemd Kiosk Unit jonibox.service
 # ---------------------------------------------------------------------------
-echo "==> [8/9] Configuring Samba share [Musik] and Avahi mDNS..."
-SMB_CHANGED=0
-run_root chmod 0755 "$JONIBOX_DIR"
-run_root chmod 0777 "$JONIBOX_DIR/music"
-
-ensure_samba_musik_config /etc/samba/smb.conf "${JONIBOX_DIR}/music" "${JONIBOX_USER}" "${JONIBOX_GROUP}"
-SMB_CHANGED="$FILE_WAS_UPDATED"
-
-SMB_PASSWORD="${JONIBOX_SMB_PASSWORD:-jonibox}"
-if command -v smbpasswd >/dev/null 2>&1; then
-  HAS_SMB_USER=0
-  if command -v pdbedit >/dev/null 2>&1 && run_root pdbedit -L 2>/dev/null | grep -qE "^${JONIBOX_USER}:"; then
-    HAS_SMB_USER=1
-  fi
-  if [[ "$HAS_SMB_USER" -eq 0 ]] || [[ "${JONIBOX_RESET_SMB_PASSWORD:-0}" == "1" ]]; then
-    echo "    Configuring Samba user '${JONIBOX_USER}' for Windows 10/11 SMB access..."
-    printf '%s\n%s\n' "$SMB_PASSWORD" "$SMB_PASSWORD" | run_root smbpasswd -s -a "$JONIBOX_USER" >/dev/null
-    run_root smbpasswd -e "$JONIBOX_USER" >/dev/null
-    SMB_CHANGED=1
-  fi
-fi
-
-if ! systemctl is-enabled smbd >/dev/null 2>&1 || ! systemctl is-enabled avahi-daemon >/dev/null 2>&1; then
-  run_root systemctl enable smbd avahi-daemon
-fi
-if systemctl list-unit-files nmbd.service >/dev/null 2>&1; then
-  systemctl is-enabled nmbd >/dev/null 2>&1 || run_root systemctl enable nmbd || true
-fi
-if systemctl list-unit-files wsdd.service >/dev/null 2>&1; then
-  systemctl is-enabled wsdd >/dev/null 2>&1 || run_root systemctl enable wsdd || true
-  systemctl is-active --quiet wsdd || run_root systemctl restart wsdd || true
-fi
-if [[ "$SMB_CHANGED" -eq 1 ]] || ! systemctl is-active --quiet smbd; then
-  run_root systemctl restart smbd
-  if systemctl list-unit-files nmbd.service >/dev/null 2>&1; then
-    run_root systemctl restart nmbd || true
-  fi
-fi
-if ! systemctl is-active --quiet avahi-daemon; then
-  run_root systemctl restart avahi-daemon
-fi
-
-# ---------------------------------------------------------------------------
-# [9/9] Systemd Kiosk Unit jonibox.service
-# ---------------------------------------------------------------------------
-echo "==> [9/9] Configuring systemd kiosk service jonibox.service..."
+echo "==> [8/8] Configuring systemd kiosk service jonibox.service..."
 write_file_if_changed /etc/systemd/system/jonibox.service "0644" "root:root" <<EOF
 [Unit]
 Description=JoniBox Jukebox Kiosk Application

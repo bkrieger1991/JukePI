@@ -86,15 +86,6 @@ assets/piper/*.onnx
 assets/piper/*.onnx.json
 *.onnx
 
-# Electron Desktop App (JoniBox Manager)
-desktop/node_modules/
-desktop/out/
-desktop/dist/
-desktop/resources/bin/
-
-# Mobile Parent PWA (built into jonibox/web/)
-pwa/node_modules/
-
 # .NET Cloud WebApp
 cloud/**/bin/
 cloud/**/obj/

@@ -108,12 +108,28 @@ class TestInstallScriptAndKioskConfig(unittest.TestCase):
             "visudo -cf",
             "ExecStartPre=-/usr/bin/pkill -f wf-panel-pi",
             "ExecStartPre=-/usr/bin/pkill -f lxpanel",
-            "ensure_samba_musik_config",
-            "map to guest = Bad User",
-            "smbpasswd -s -a",
+            "websockets",
+            "segno",
+            "httpx",
+            "\"cloud\"",
+            "\"server_url\"",
         ]
         for token in required_tokens:
             self.assertIn(token, self.text, f"Missing expected directive: {token}")
+
+        forbidden_legacy_tokens = [
+            "fastapi",
+            "uvicorn",
+            "python-multipart",
+            "setup_https.sh",
+            "setup_smb.sh",
+            "ensure_samba_musik_config",
+            "smbpasswd",
+            "/etc/samba/smb.conf",
+            "\"api_port\"",
+        ]
+        for forbidden in forbidden_legacy_tokens:
+            self.assertNotIn(forbidden, self.text, f"Legacy directive must be removed: {forbidden}")
 
     def test_bash_helpers_are_idempotent_on_repeated_runs(self) -> None:
         bash_exe = _find_posix_bash()
@@ -140,15 +156,6 @@ class TestInstallScriptAndKioskConfig(unittest.TestCase):
                 )
 
             managed_file = os.path.join(tmpdir, "managed.conf")
-            smb_conf = os.path.join(tmpdir, "smb.conf")
-            with open(smb_conf, "w", encoding="utf-8", newline="\n") as handle:
-                handle.write(
-                    "[global]\n"
-                    "   workgroup = WORKGROUP\n\n"
-                    "[Musik]\n"
-                    "   path = /old/path\n"
-                    "   guest ok = no\n"
-                )
 
             bash_script = r"""
 set -euo pipefail
@@ -201,11 +208,6 @@ ensure_wayfire_kiosk_config "$WORK_DIR/wayfire.ini" ""
 echo "WAYFIRE_RUN1=$FILE_WAS_UPDATED"
 ensure_wayfire_kiosk_config "$WORK_DIR/wayfire.ini" ""
 echo "WAYFIRE_RUN2=$FILE_WAS_UPDATED"
-
-ensure_samba_musik_config "$WORK_DIR/smb.conf" "/home/jonibox/music" "jonibox" "jonibox"
-echo "SMB_RUN1=$FILE_WAS_UPDATED"
-ensure_samba_musik_config "$WORK_DIR/smb.conf" "/home/jonibox/music" "jonibox" "jonibox"
-echo "SMB_RUN2=$FILE_WAS_UPDATED"
 """
             proc = subprocess.run(
                 [bash_exe, "-c", bash_script, "test_runner", tmpdir],
@@ -228,8 +230,6 @@ echo "SMB_RUN2=$FILE_WAS_UPDATED"
             self.assertEqual(output_lines.get("WRITE_RUN3"), "1")
             self.assertEqual(output_lines.get("WAYFIRE_RUN1"), "1")
             self.assertEqual(output_lines.get("WAYFIRE_RUN2"), "0")
-            self.assertEqual(output_lines.get("SMB_RUN1"), "1")
-            self.assertEqual(output_lines.get("SMB_RUN2"), "0")
 
             # Verify backup preservation and modified config.txt content
             with open(boot_cfg + ".bak.jonibox", "r", encoding="utf-8") as handle:
@@ -270,16 +270,6 @@ echo "SMB_RUN2=$FILE_WAS_UPDATED"
             # Verify managed file final content
             with open(managed_file, "r", encoding="utf-8") as handle:
                 self.assertEqual(handle.read().strip(), "key=changed")
-
-            # Verify smb.conf normalization and [Musik] upgrade
-            with open(smb_conf, "r", encoding="utf-8") as handle:
-                smb_text = handle.read()
-            self.assertIn("map to guest = Bad User", smb_text)
-            self.assertIn("server min protocol = SMB2", smb_text)
-            self.assertIn("path = /home/jonibox/music", smb_text)
-            self.assertIn("guest ok = yes", smb_text)
-            self.assertNotIn("/old/path", smb_text)
-            self.assertNotIn("guest ok = no", smb_text)
 
 
 class TestDeployScriptIntegration(unittest.TestCase):

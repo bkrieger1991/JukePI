@@ -74,8 +74,7 @@ public static class BinaryLocator
             Path.Combine(AppContext.BaseDirectory, "resources", "bin"),
             Path.Combine(AppContext.BaseDirectory, "bin"),
             Path.Combine(Environment.CurrentDirectory, "resources", "bin"),
-            Path.Combine(Environment.CurrentDirectory, "desktop-v2", "resources", "bin"),
-            Path.Combine(Environment.CurrentDirectory, "desktop", "resources", "bin")
+            Path.Combine(Environment.CurrentDirectory, "desktop-v2", "resources", "bin")
         };
 
         // Walk upwards from AppContext.BaseDirectory to find repo-level resources/bin during dev runs
@@ -84,7 +83,6 @@ public static class BinaryLocator
         {
             candidates.Add(Path.Combine(dir.FullName, "resources", "bin"));
             candidates.Add(Path.Combine(dir.FullName, "desktop-v2", "resources", "bin"));
-            candidates.Add(Path.Combine(dir.FullName, "desktop", "resources", "bin"));
             dir = dir.Parent;
         }
 

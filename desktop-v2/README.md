@@ -34,6 +34,6 @@ dotnet run --project desktop-v2/src/JoniBox.Importer.Wpf/JoniBox.Importer.Wpf.cs
 
 Die App sucht `yt-dlp.exe`, `ffmpeg.exe` und `ffprobe.exe` automatisch in:
 1. `<AppDir>\resources\bin\`
-2. `desktop-v2\resources\bin\` bzw. `desktop\resources\bin\`
+2. `desktop-v2\resources\bin\`
 3. WinGet-Installationsordner (`Gyan.FFmpeg`)
 4. System-`PATH`
