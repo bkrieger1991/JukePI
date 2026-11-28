@@ -113,6 +113,13 @@ class TestInstallScriptAndKioskConfig(unittest.TestCase):
             "httpx",
             "\"cloud\"",
             "\"server_url\"",
+            "JONIBOX_CLOUD_URL",
+            "JONIBOX_DEVICE_NAME",
+            "JONIBOX_REBOOT_MARKER",
+            "Environment=JONIBOX_HOME=${JONIBOX_DIR}",
+            "apply_jonibox_config_overrides",
+            "write_reboot_marker",
+            "raspi-config nonint do_boot_behaviour B4",
         ]
         for token in required_tokens:
             self.assertIn(token, self.text, f"Missing expected directive: {token}")
@@ -165,6 +172,7 @@ if command -v cygpath >/dev/null 2>&1; then
 fi
 export JONIBOX_SOURCE_HELPERS_ONLY=1
 export JONIBOX_NO_SUDO=1
+export MSYS2_ENV_CONV_EXCL=JB_DIR
 source "./jonibox-install.sh"
 
 NEEDS_REBOOT=0
@@ -270,6 +278,90 @@ echo "WAYFIRE_RUN2=$FILE_WAS_UPDATED"
             # Verify managed file final content
             with open(managed_file, "r", encoding="utf-8") as handle:
                 self.assertEqual(handle.read().strip(), "key=changed")
+
+    def test_config_overrides_and_reboot_marker_helpers(self) -> None:
+        bash_exe = _find_posix_bash()
+        if not bash_exe:
+            self.skipTest("POSIX bash executable not available on this host.")
+
+        import json
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            new_cfg = os.path.join(tmpdir, "new_config.json")
+            existing_cfg = os.path.join(tmpdir, "existing_config.json")
+            marker_yes = os.path.join(tmpdir, "marker_yes")
+            marker_no = os.path.join(tmpdir, "marker_no")
+
+            base_payload = {
+                "version": 1,
+                "device_name": "JoniBox",
+                "volume": {"max_hardware_limit": 55, "current_virtual_volume": 30, "startup_volume": 25},
+                "cloud": {"server_url": "https://jonibox.example.com", "heartbeat_interval_seconds": 45},
+                "announcement": {
+                    "enabled": True,
+                    "piper_model": "/home/jonibox/assets/piper/de_DE-thorsten-medium.onnx",
+                },
+            }
+            for cfg_path in (new_cfg, existing_cfg):
+                with open(cfg_path, "w", encoding="utf-8", newline="\n") as handle:
+                    json.dump(base_payload, handle, indent=2)
+
+            python_exe = sys.executable
+            bash_script = r"""
+set -euo pipefail
+WORK_DIR="$1"
+PY_BIN="$2"
+if command -v cygpath >/dev/null 2>&1; then
+  WORK_DIR="$(cygpath -u "$WORK_DIR")"
+  PY_BIN="$(cygpath -u "$PY_BIN")"
+fi
+python3() { "$PY_BIN" "$@"; }
+export -f python3
+
+export JONIBOX_SOURCE_HELPERS_ONLY=1
+export JONIBOX_NO_SUDO=1
+export MSYS2_ENV_CONV_EXCL=JB_DIR
+source "./jonibox-install.sh"
+
+apply_jonibox_config_overrides "$WORK_DIR/new_config.json" "https://box.home.tld/" "Kinderzimmer" "/home/pi" "1"
+apply_jonibox_config_overrides "$WORK_DIR/existing_config.json" "https://box.home.tld/" "Wohnzimmer" "/home/pi" "0"
+
+write_reboot_marker "$WORK_DIR/marker_yes" "1"
+write_reboot_marker "$WORK_DIR/marker_no" "0"
+"""
+            proc = subprocess.run(
+                [bash_exe, "-c", bash_script, "test_runner", tmpdir, python_exe],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, f"Helper test failed:\n{proc.stderr}\n{proc.stdout}")
+
+            with open(new_cfg, "r", encoding="utf-8") as handle:
+                new_data = json.load(handle)
+            self.assertEqual(new_data["device_name"], "Kinderzimmer")
+            self.assertEqual(new_data["cloud"]["server_url"], "https://box.home.tld")
+            self.assertEqual(new_data["cloud"]["heartbeat_interval_seconds"], 45)
+            self.assertEqual(new_data["volume"]["max_hardware_limit"], 55)
+            self.assertEqual(
+                new_data["announcement"]["piper_model"],
+                "/home/pi/assets/piper/de_DE-thorsten-medium.onnx",
+            )
+
+            with open(existing_cfg, "r", encoding="utf-8") as handle:
+                existing_data = json.load(handle)
+            self.assertEqual(existing_data["device_name"], "Wohnzimmer")
+            self.assertEqual(existing_data["cloud"]["server_url"], "https://box.home.tld")
+            self.assertEqual(existing_data["volume"]["max_hardware_limit"], 55)
+            # Existing config preserves its original piper_model when is_new=0
+            self.assertEqual(
+                existing_data["announcement"]["piper_model"],
+                "/home/jonibox/assets/piper/de_DE-thorsten-medium.onnx",
+            )
+
+            self.assertTrue(os.path.isfile(marker_yes))
+            self.assertFalse(os.path.exists(marker_no))
 
 
 class TestDeployScriptIntegration(unittest.TestCase):
