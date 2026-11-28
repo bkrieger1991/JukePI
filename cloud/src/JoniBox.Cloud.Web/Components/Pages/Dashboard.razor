@@ -2,7 +2,7 @@
 @attribute [Authorize]
 @implements IDisposable
 @using Microsoft.EntityFrameworkCore
-@inject AppDbContext Db
+@inject IDbContextFactory<AppDbContext> DbFactory
 @inject IHouseholdContext HouseholdContext
 @inject IQuotaService Quota
 @inject IPairingService PairingService
@@ -137,13 +137,14 @@
 
         ResetEventSubscription(scope.HouseholdId);
 
-        _devices = await Db.Devices
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _devices = await db.Devices
             .AsNoTracking()
             .Where(d => d.HouseholdId == scope.HouseholdId)
             .OrderBy(d => d.Name)
             .ToListAsync();
 
-        _albumCount = await Db.Albums
+        _albumCount = await db.Albums
             .AsNoTracking()
             .CountAsync(a => a.HouseholdId == scope.HouseholdId);
 

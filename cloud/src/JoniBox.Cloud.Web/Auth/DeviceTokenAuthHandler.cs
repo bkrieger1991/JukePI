@@ -17,16 +17,16 @@ public static class DeviceAuthClaims
 
 public sealed class DeviceTokenAuthHandler : AuthenticationHandler<AuthenticationSchemeOptions>
 {
-    private readonly AppDbContext _db;
+    private readonly IDbContextFactory<AppDbContext> _dbFactory;
 
     public DeviceTokenAuthHandler(
         IOptionsMonitor<AuthenticationSchemeOptions> options,
         ILoggerFactory logger,
         UrlEncoder encoder,
-        AppDbContext db)
+        IDbContextFactory<AppDbContext> dbFactory)
         : base(options, logger, encoder)
     {
-        _db = db;
+        _dbFactory = dbFactory;
     }
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
@@ -50,7 +50,8 @@ public sealed class DeviceTokenAuthHandler : AuthenticationHandler<Authenticatio
         }
 
         var tokenHash = TokenCrypto.Sha256Hex(rawToken);
-        var device = await _db.Devices
+        await using var db = await _dbFactory.CreateDbContextAsync(Context.RequestAborted);
+        var device = await db.Devices
             .AsNoTracking()
             .Where(d => d.TokenHash == tokenHash)
             .Select(d => new { d.Id, d.HouseholdId, d.Name })

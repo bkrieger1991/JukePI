@@ -64,16 +64,16 @@ public sealed class HouseholdInviteService : IHouseholdInviteService
 {
     public static readonly TimeSpan InviteLifetime = TimeSpan.FromHours(24);
 
-    private readonly AppDbContext _db;
+    private readonly IDbContextFactory<AppDbContext> _dbFactory;
     private readonly CloudOptions _cloudOptions;
     private readonly ILogger<HouseholdInviteService> _logger;
 
     public HouseholdInviteService(
-        AppDbContext db,
+        IDbContextFactory<AppDbContext> dbFactory,
         IOptions<CloudOptions> cloudOptions,
         ILogger<HouseholdInviteService> logger)
     {
-        _db = db;
+        _dbFactory = dbFactory;
         _cloudOptions = cloudOptions.Value;
         _logger = logger;
     }
@@ -83,7 +83,8 @@ public sealed class HouseholdInviteService : IHouseholdInviteService
         Guid actingUserId,
         CancellationToken cancellationToken = default)
     {
-        var membership = await _db.HouseholdMembers
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        var membership = await db.HouseholdMembers
             .FirstOrDefaultAsync(
                 m => m.HouseholdId == householdId && m.UserId == actingUserId,
                 cancellationToken);
@@ -106,8 +107,8 @@ public sealed class HouseholdInviteService : IHouseholdInviteService
             CreatedAt = now
         };
 
-        _db.HouseholdInvites.Add(invite);
-        await _db.SaveChangesAsync(cancellationToken);
+        db.HouseholdInvites.Add(invite);
+        await db.SaveChangesAsync(cancellationToken);
 
         var baseUrl = (_cloudOptions.PublicBaseUrl ?? string.Empty).TrimEnd('/');
         var inviteUrl = string.IsNullOrEmpty(baseUrl)
@@ -132,8 +133,9 @@ public sealed class HouseholdInviteService : IHouseholdInviteService
             return new InviteValidationResult(InviteValidationStatus.NotFound);
         }
 
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
         var tokenHash = TokenCrypto.Sha256Hex(rawToken.Trim());
-        var invite = await _db.HouseholdInvites
+        var invite = await db.HouseholdInvites
             .AsNoTracking()
             .Include(i => i.Household)
             .FirstOrDefaultAsync(i => i.TokenHash == tokenHash, cancellationToken);
@@ -178,10 +180,11 @@ public sealed class HouseholdInviteService : IHouseholdInviteService
             return new InviteRedemptionResult(false, "Der Einladungslink ist ungültig.");
         }
 
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
         var tokenHash = TokenCrypto.Sha256Hex(rawToken.Trim());
         var now = DateTimeOffset.UtcNow;
 
-        var invite = await _db.HouseholdInvites
+        var invite = await db.HouseholdInvites
             .Include(i => i.Household)
             .FirstOrDefaultAsync(i => i.TokenHash == tokenHash, cancellationToken);
 
@@ -200,7 +203,7 @@ public sealed class HouseholdInviteService : IHouseholdInviteService
             return new InviteRedemptionResult(false, "Dieser Einladungslink ist abgelaufen.");
         }
 
-        var alreadyMember = await _db.HouseholdMembers
+        var alreadyMember = await db.HouseholdMembers
             .AnyAsync(
                 m => m.HouseholdId == invite.HouseholdId && m.UserId == userId,
                 cancellationToken);
@@ -214,7 +217,7 @@ public sealed class HouseholdInviteService : IHouseholdInviteService
                 invite.Household.Name);
         }
 
-        _db.HouseholdMembers.Add(new HouseholdMember
+        db.HouseholdMembers.Add(new HouseholdMember
         {
             HouseholdId = invite.HouseholdId,
             UserId = userId,
@@ -225,7 +228,7 @@ public sealed class HouseholdInviteService : IHouseholdInviteService
         invite.UsedByUserId = userId;
         invite.UsedAt = now;
 
-        await _db.SaveChangesAsync(cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
 
         _logger.LogInformation(
             "Redeemed invite {InviteId}: user {UserId} joined household {HouseholdId}",
@@ -244,8 +247,9 @@ public sealed class HouseholdInviteService : IHouseholdInviteService
         Guid householdId,
         CancellationToken cancellationToken = default)
     {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
         var now = DateTimeOffset.UtcNow;
-        var unusedInvites = await _db.HouseholdInvites
+        var unusedInvites = await db.HouseholdInvites
             .AsNoTracking()
             .Where(i => i.HouseholdId == householdId && i.UsedAt == null)
             .ToListAsync(cancellationToken);
@@ -262,7 +266,8 @@ public sealed class HouseholdInviteService : IHouseholdInviteService
         Guid actingUserId,
         CancellationToken cancellationToken = default)
     {
-        var isOwner = await _db.HouseholdMembers
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        var isOwner = await db.HouseholdMembers
             .AnyAsync(
                 m => m.HouseholdId == householdId && m.UserId == actingUserId && m.Role == HouseholdRole.Owner,
                 cancellationToken);
@@ -272,7 +277,7 @@ public sealed class HouseholdInviteService : IHouseholdInviteService
             throw new UnauthorizedAccessException("Only household owners can revoke invites.");
         }
 
-        var invite = await _db.HouseholdInvites
+        var invite = await db.HouseholdInvites
             .FirstOrDefaultAsync(i => i.Id == inviteId && i.HouseholdId == householdId, cancellationToken);
 
         if (invite is null)
@@ -280,8 +285,8 @@ public sealed class HouseholdInviteService : IHouseholdInviteService
             return false;
         }
 
-        _db.HouseholdInvites.Remove(invite);
-        await _db.SaveChangesAsync(cancellationToken);
+        db.HouseholdInvites.Remove(invite);
+        await db.SaveChangesAsync(cancellationToken);
         return true;
     }
 }

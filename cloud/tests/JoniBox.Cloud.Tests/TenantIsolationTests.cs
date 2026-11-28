@@ -15,7 +15,7 @@ public sealed class TenantIsolationTests
         public HttpContext? HttpContext { get; set; } = httpContext;
     }
 
-    private static HouseholdContext CreateHouseholdContext(AppDbContext db, ClaimsPrincipal? user)
+    private static HouseholdContext CreateHouseholdContext(SqliteDbFixture fixture, ClaimsPrincipal? user)
     {
         var httpContext = new DefaultHttpContext();
         if (user is not null)
@@ -25,11 +25,11 @@ public sealed class TenantIsolationTests
 
         var accessor = new FixedHttpContextAccessor(httpContext);
         var provisioning = new UserProvisioningService(
-            db,
+            fixture,
             Microsoft.Extensions.Options.Options.Create(new StorageOptions()),
             NullLogger<UserProvisioningService>.Instance);
 
-        return new HouseholdContext(db, provisioning, accessor);
+        return new HouseholdContext(fixture, provisioning, accessor);
     }
 
     private static ClaimsPrincipal CreatePrincipal(string sub, string name) =>
@@ -46,8 +46,8 @@ public sealed class TenantIsolationTests
         using var fixture = new SqliteDbFixture();
         await using var db = fixture.CreateContext();
 
-        var ctxA = CreateHouseholdContext(db, CreatePrincipal("kc|family-a", "FamilieA"));
-        var ctxB = CreateHouseholdContext(db, CreatePrincipal("kc|family-b", "FamilieB"));
+        var ctxA = CreateHouseholdContext(fixture, CreatePrincipal("kc|family-a", "FamilieA"));
+        var ctxB = CreateHouseholdContext(fixture, CreatePrincipal("kc|family-b", "FamilieB"));
 
         var scopeA = await ctxA.RequireHouseholdAsync();
         var scopeB = await ctxB.RequireHouseholdAsync();
@@ -90,11 +90,35 @@ public sealed class TenantIsolationTests
     public async Task HouseholdContext_UnauthenticatedUser_ThrowsUnauthorized()
     {
         using var fixture = new SqliteDbFixture();
-        await using var db = fixture.CreateContext();
 
-        var ctx = CreateHouseholdContext(db, user: null);
+        var ctx = CreateHouseholdContext(fixture, user: null);
 
         Assert.Null(await ctx.ResolveAsync());
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => ctx.RequireHouseholdAsync());
+    }
+
+    [Fact]
+    public async Task HouseholdContext_ConcurrentResolveAndLookups_DoNotTriggerDbContextConcurrencyError()
+    {
+        using var fixture = new SqliteDbFixture();
+        var ctx = CreateHouseholdContext(fixture, CreatePrincipal("kc|concurrent-user", "ParallelParent"));
+        var quota = new Web.Services.QuotaService(fixture, NullLogger<Web.Services.QuotaService>.Instance);
+
+        // Simulate MainLayout, DeviceSelector, QuotaBar, and Dashboard initializing simultaneously in one Blazor circuit.
+        var resolveTasks = Enumerable.Range(0, 8).Select(_ => ctx.ResolveAsync()).ToArray();
+        var scopes = await Task.WhenAll(resolveTasks);
+
+        Assert.All(scopes, s => Assert.NotNull(s));
+        var householdId = scopes[0]!.HouseholdId;
+        Assert.All(scopes, s => Assert.Equal(householdId, s!.HouseholdId));
+
+        var parallelReads = new Task[]
+        {
+            quota.GetUsageAsync(householdId),
+            quota.GetUsageAsync(householdId),
+            ctx.FindOwnedDeviceAsync(Guid.NewGuid()),
+            ctx.FindOwnedAlbumAsync(Guid.NewGuid())
+        };
+        await Task.WhenAll(parallelReads);
     }
 }

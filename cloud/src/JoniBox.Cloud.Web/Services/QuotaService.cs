@@ -54,18 +54,19 @@ public sealed class QuotaService : IQuotaService
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> HouseholdLocks = new();
     private static readonly CultureInfo GermanCulture = CultureInfo.GetCultureInfo("de-DE");
 
-    private readonly AppDbContext _db;
+    private readonly IDbContextFactory<AppDbContext> _dbFactory;
     private readonly ILogger<QuotaService> _logger;
 
-    public QuotaService(AppDbContext db, ILogger<QuotaService> logger)
+    public QuotaService(IDbContextFactory<AppDbContext> dbFactory, ILogger<QuotaService> logger)
     {
-        _db = db;
+        _dbFactory = dbFactory;
         _logger = logger;
     }
 
     public async Task<QuotaSnapshot> GetUsageAsync(Guid householdId, CancellationToken cancellationToken = default)
     {
-        return await ComputeSnapshotAsync(householdId, excludeUploadSessionId: null, cancellationToken);
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        return await ComputeSnapshotAsync(db, householdId, excludeUploadSessionId: null, cancellationToken);
     }
 
     public async Task<QuotaCheckResult> CheckAvailableAsync(
@@ -78,7 +79,8 @@ public sealed class QuotaService : IQuotaService
             throw new ArgumentOutOfRangeException(nameof(requestedBytes), "Requested bytes cannot be negative.");
         }
 
-        var snapshot = await ComputeSnapshotAsync(householdId, excludeUploadSessionId: null, cancellationToken);
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        var snapshot = await ComputeSnapshotAsync(db, householdId, excludeUploadSessionId: null, cancellationToken);
         if (requestedBytes <= snapshot.AvailableBytes)
         {
             return new QuotaCheckResult(true, snapshot);
@@ -96,9 +98,9 @@ public sealed class QuotaService : IQuotaService
             throw new ArgumentOutOfRangeException(nameof(uploadSession), "TotalExpectedBytes cannot be negative.");
         }
 
-        return await ExecuteAtomicallyAsync(uploadSession.HouseholdId, async ct =>
+        return await ExecuteAtomicallyAsync(uploadSession.HouseholdId, async (db, ct) =>
         {
-            var snapshot = await ComputeSnapshotAsync(uploadSession.HouseholdId, excludeUploadSessionId: null, ct);
+            var snapshot = await ComputeSnapshotAsync(db, uploadSession.HouseholdId, excludeUploadSessionId: null, ct);
             if (uploadSession.TotalExpectedBytes > snapshot.AvailableBytes)
             {
                 _logger.LogWarning(
@@ -114,10 +116,10 @@ public sealed class QuotaService : IQuotaService
                     BuildExceededMessage(uploadSession.TotalExpectedBytes, snapshot));
             }
 
-            _db.UploadSessions.Add(uploadSession);
-            await _db.SaveChangesAsync(ct);
+            db.UploadSessions.Add(uploadSession);
+            await db.SaveChangesAsync(ct);
 
-            var updatedSnapshot = await ComputeSnapshotAsync(uploadSession.HouseholdId, excludeUploadSessionId: null, ct);
+            var updatedSnapshot = await ComputeSnapshotAsync(db, uploadSession.HouseholdId, excludeUploadSessionId: null, ct);
             return new QuotaReservationResult<UploadSession>(true, uploadSession, updatedSnapshot);
         }, cancellationToken);
     }
@@ -132,9 +134,10 @@ public sealed class QuotaService : IQuotaService
             throw new ArgumentOutOfRangeException(nameof(album), "TotalBytes cannot be negative.");
         }
 
-        return await ExecuteAtomicallyAsync(album.HouseholdId, async ct =>
+        return await ExecuteAtomicallyAsync(album.HouseholdId, async (db, ct) =>
         {
             var snapshot = await ComputeSnapshotAsync(
+                db,
                 album.HouseholdId,
                 releaseUploadSessionId,
                 ct);
@@ -148,11 +151,11 @@ public sealed class QuotaService : IQuotaService
                     BuildExceededMessage(album.TotalBytes, snapshot));
             }
 
-            _db.Albums.Add(album);
+            db.Albums.Add(album);
 
             if (releaseUploadSessionId.HasValue)
             {
-                var session = await _db.UploadSessions
+                var session = await db.UploadSessions
                     .FirstOrDefaultAsync(
                         u => u.Id == releaseUploadSessionId.Value && u.HouseholdId == album.HouseholdId,
                         ct);
@@ -162,9 +165,9 @@ public sealed class QuotaService : IQuotaService
                 }
             }
 
-            await _db.SaveChangesAsync(ct);
+            await db.SaveChangesAsync(ct);
 
-            var updatedSnapshot = await ComputeSnapshotAsync(album.HouseholdId, excludeUploadSessionId: null, ct);
+            var updatedSnapshot = await ComputeSnapshotAsync(db, album.HouseholdId, excludeUploadSessionId: null, ct);
             return new QuotaReservationResult<Album>(true, album, updatedSnapshot);
         }, cancellationToken);
     }
@@ -198,25 +201,26 @@ public sealed class QuotaService : IQuotaService
         return $"Speicherlimit erreicht: Für diesen Vorgang werden {FormatBytes(requestedBytes)} benötigt, es sind jedoch nur noch {FormatBytes(snapshot.AvailableBytes)} von {FormatBytes(snapshot.QuotaBytes)} frei. Bitte lösche zuerst nicht mehr benötigte Alben aus der Cloud-Mediathek.";
     }
 
-    private async Task<QuotaSnapshot> ComputeSnapshotAsync(
+    private static async Task<QuotaSnapshot> ComputeSnapshotAsync(
+        AppDbContext db,
         Guid householdId,
         Guid? excludeUploadSessionId,
         CancellationToken cancellationToken)
     {
-        var household = await _db.Households
+        var household = await db.Households
             .AsNoTracking()
             .Where(h => h.Id == householdId)
             .Select(h => new { h.Id, h.StorageQuotaBytes })
             .FirstOrDefaultAsync(cancellationToken)
             ?? throw new KeyNotFoundException($"Household '{householdId}' was not found.");
 
-        var usedBytes = await _db.Albums
+        var usedBytes = await db.Albums
             .AsNoTracking()
             .Where(a => a.HouseholdId == householdId)
             .SumAsync(a => (long?)a.TotalBytes, cancellationToken) ?? 0L;
 
         var now = DateTimeOffset.UtcNow;
-        var openUploads = await _db.UploadSessions
+        var openUploads = await db.UploadSessions
             .AsNoTracking()
             .Where(u => u.HouseholdId == householdId
                 && u.Status == UploadSessionStatus.Open
@@ -240,7 +244,7 @@ public sealed class QuotaService : IQuotaService
 
     private async Task<TResult> ExecuteAtomicallyAsync<TResult>(
         Guid householdId,
-        Func<CancellationToken, Task<TResult>> action,
+        Func<AppDbContext, CancellationToken, Task<TResult>> action,
         CancellationToken cancellationToken)
     {
         var gate = HouseholdLocks.GetOrAdd(householdId, _ => new SemaphoreSlim(1, 1));
@@ -248,21 +252,17 @@ public sealed class QuotaService : IQuotaService
 
         try
         {
-            if (_db.Database.CurrentTransaction is not null)
-            {
-                return await action(cancellationToken);
-            }
-
-            await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
-            if (_db.Database.IsNpgsql())
+            await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            if (db.Database.IsNpgsql())
             {
                 // Row-level lock on the household record ensures cross-instance atomicity in PostgreSQL.
-                await _db.Database.ExecuteSqlInterpolatedAsync(
+                await db.Database.ExecuteSqlInterpolatedAsync(
                     $"SELECT \"Id\" FROM \"Households\" WHERE \"Id\" = {householdId} FOR UPDATE",
                     cancellationToken);
             }
 
-            var result = await action(cancellationToken);
+            var result = await action(db, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return result;
         }

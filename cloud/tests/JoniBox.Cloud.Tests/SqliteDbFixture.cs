@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace JoniBox.Cloud.Tests;
 
-public sealed class SqliteDbFixture : IDisposable
+public sealed class SqliteDbFixture : IDbContextFactory<AppDbContext>, IDisposable
 {
     private readonly SqliteConnection _connection;
     private readonly DbContextOptions<AppDbContext> _options;
@@ -23,6 +23,8 @@ public sealed class SqliteDbFixture : IDisposable
     }
 
     public AppDbContext CreateContext() => new(_options);
+
+    public AppDbContext CreateDbContext() => new(_options);
 
     public void Dispose()
     {

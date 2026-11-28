@@ -1,6 +1,6 @@
 @implements IDisposable
 @using Microsoft.EntityFrameworkCore
-@inject AppDbContext Db
+@inject IDbContextFactory<AppDbContext> DbFactory
 @inject IHouseholdContext HouseholdContext
 @inject IDeviceEventBus EventBus
 
@@ -83,7 +83,8 @@ else
 
         ResetEventSubscription(scope.HouseholdId);
 
-        _devices = await Db.Devices
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _devices = await db.Devices
             .AsNoTracking()
             .Where(d => d.HouseholdId == scope.HouseholdId)
             .OrderBy(d => d.Name)

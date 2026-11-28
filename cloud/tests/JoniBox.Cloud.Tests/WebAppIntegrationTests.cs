@@ -186,10 +186,13 @@ public sealed class WebAppIntegrationTests : IClassFixture<WebAppIntegrationTest
             {
                 services.RemoveAll<DbContextOptions<AppDbContext>>();
                 services.RemoveAll<IDbContextOptionsConfiguration<AppDbContext>>();
+                services.RemoveAll<IDbContextFactory<AppDbContext>>();
                 services.RemoveAll<AppDbContext>();
 
-                services.AddDbContext<AppDbContext>(options =>
+                services.AddDbContextFactory<AppDbContext>(options =>
                     options.UseSqlite(_sqliteConnection));
+                services.AddScoped(sp =>
+                    sp.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContext());
 
                 services.AddAuthentication(options =>
                 {

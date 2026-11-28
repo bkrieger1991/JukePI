@@ -2,7 +2,7 @@
 @attribute [Authorize]
 @implements IDisposable
 @using Microsoft.EntityFrameworkCore
-@inject AppDbContext Db
+@inject IDbContextFactory<AppDbContext> DbFactory
 @inject IHouseholdContext HouseholdContext
 @inject IHouseholdInviteService InviteService
 @inject ISnackbar Snackbar
@@ -142,7 +142,8 @@
             return;
         }
 
-        _members = await Db.HouseholdMembers
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _members = await db.HouseholdMembers
             .AsNoTracking()
             .Include(m => m.User)
             .Where(m => m.HouseholdId == scope.HouseholdId)

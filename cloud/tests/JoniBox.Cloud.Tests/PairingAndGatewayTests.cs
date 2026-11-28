@@ -36,7 +36,7 @@ public sealed class PairingAndGatewayTests : IClassFixture<WebAppIntegrationTest
         var eventBus = new DeviceEventBus(NullLogger<DeviceEventBus>.Instance);
         var connMgr = new DeviceConnectionManager(NullLogger<DeviceConnectionManager>.Instance);
         var service = new PairingService(
-            db,
+            fixture,
             dp,
             Microsoft.Extensions.Options.Options.Create(new CloudOptions { PublicBaseUrl = "https://jonibox.test" }),
             connMgr,

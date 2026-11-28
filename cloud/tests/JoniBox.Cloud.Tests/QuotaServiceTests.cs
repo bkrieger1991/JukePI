@@ -70,7 +70,7 @@ public sealed class QuotaServiceTests
 
         await db.SaveChangesAsync();
 
-        var quota = new QuotaService(db, NullLogger<QuotaService>.Instance);
+        var quota = new QuotaService(fixture, NullLogger<QuotaService>.Instance);
         var snapshot = await quota.GetUsageAsync(household.Id);
 
         var expectedUsed = OneGiB + 500 * 1024 * 1024L;
@@ -92,7 +92,7 @@ public sealed class QuotaServiceTests
         db.Households.Add(household);
         await db.SaveChangesAsync();
 
-        var quota = new QuotaService(db, NullLogger<QuotaService>.Instance);
+        var quota = new QuotaService(fixture, NullLogger<QuotaService>.Instance);
 
         // Reserve 800 MiB for an UploadSession.
         var session1 = new UploadSession
@@ -148,7 +148,7 @@ public sealed class QuotaServiceTests
         var tasks = Enumerable.Range(0, 6).Select(async index =>
         {
             await using var db = fixture.CreateContext();
-            var quota = new QuotaService(db, NullLogger<QuotaService>.Instance);
+            var quota = new QuotaService(fixture, NullLogger<QuotaService>.Instance);
             var session = new UploadSession
             {
                 HouseholdId = householdId,

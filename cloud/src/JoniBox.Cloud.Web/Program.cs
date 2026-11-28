@@ -62,8 +62,10 @@ catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
 var connectionString = builder.Configuration.GetConnectionString("Default")
     ?? "Host=localhost;Port=5432;Database=jonibox;Username=jonibox;Password=changeme";
 
-builder.Services.AddDbContext<AppDbContext>(options =>
+builder.Services.AddDbContextFactory<AppDbContext>(options =>
     options.UseNpgsql(connectionString));
+builder.Services.AddScoped(sp =>
+    sp.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContext());
 
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<IDeviceEventBus, DeviceEventBus>();

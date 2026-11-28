@@ -29,7 +29,7 @@ public sealed class UserProvisioningAndInviteTests
         await using var db = fixture.CreateContext();
 
         var service = new UserProvisioningService(
-            db,
+            fixture,
             Microsoft.Extensions.Options.Options.Create(new StorageOptions()),
             NullLogger<UserProvisioningService>.Instance);
 
@@ -58,7 +58,7 @@ public sealed class UserProvisioningAndInviteTests
         await using var db = fixture.CreateContext();
 
         var service = new UserProvisioningService(
-            db,
+            fixture,
             Microsoft.Extensions.Options.Options.Create(new StorageOptions()),
             NullLogger<UserProvisioningService>.Instance);
 
@@ -82,12 +82,12 @@ public sealed class UserProvisioningAndInviteTests
         await using var db = fixture.CreateContext();
 
         var provisioning = new UserProvisioningService(
-            db,
+            fixture,
             Microsoft.Extensions.Options.Options.Create(new StorageOptions()),
             NullLogger<UserProvisioningService>.Instance);
 
         var invites = new HouseholdInviteService(
-            db,
+            fixture,
             Microsoft.Extensions.Options.Options.Create(new CloudOptions { PublicBaseUrl = "https://jonibox.test" }),
             NullLogger<HouseholdInviteService>.Instance);
 
@@ -128,12 +128,12 @@ public sealed class UserProvisioningAndInviteTests
         await using var db = fixture.CreateContext();
 
         var provisioning = new UserProvisioningService(
-            db,
+            fixture,
             Microsoft.Extensions.Options.Options.Create(new StorageOptions()),
             NullLogger<UserProvisioningService>.Instance);
 
         var invites = new HouseholdInviteService(
-            db,
+            fixture,
             Microsoft.Extensions.Options.Options.Create(new CloudOptions { PublicBaseUrl = "https://jonibox.test" }),
             NullLogger<HouseholdInviteService>.Instance);
 

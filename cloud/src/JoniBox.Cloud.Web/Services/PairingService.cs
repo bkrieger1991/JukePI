@@ -67,7 +67,7 @@ public sealed class PairingService : IPairingService
     public const int PairingTtlSeconds = 600;
     private const string ProtectorPurpose = "JoniBox.Pairing.OneTimeToken.v1";
 
-    private readonly AppDbContext _db;
+    private readonly IDbContextFactory<AppDbContext> _dbFactory;
     private readonly IDataProtector _protector;
     private readonly CloudOptions _cloudOptions;
     private readonly IDeviceConnectionManager _connectionManager;
@@ -75,14 +75,14 @@ public sealed class PairingService : IPairingService
     private readonly ILogger<PairingService> _logger;
 
     public PairingService(
-        AppDbContext db,
+        IDbContextFactory<AppDbContext> dbFactory,
         IDataProtectionProvider dataProtectionProvider,
         IOptions<CloudOptions> cloudOptions,
         IDeviceConnectionManager connectionManager,
         IDeviceEventBus eventBus,
         ILogger<PairingService> logger)
     {
-        _db = db;
+        _dbFactory = dbFactory;
         _protector = dataProtectionProvider.CreateProtector(ProtectorPurpose);
         _cloudOptions = cloudOptions.Value;
         _connectionManager = connectionManager;
@@ -108,8 +108,10 @@ public sealed class PairingService : IPairingService
 
         var now = DateTimeOffset.UtcNow;
 
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+
         // Expire stale pending sessions (both globally expired and previous sessions for the same Pi).
-        var pendingSessions = await _db.PairingSessions
+        var pendingSessions = await db.PairingSessions
             .Where(s => s.Status == PairingSessionStatus.Pending)
             .ToListAsync(cancellationToken);
 
@@ -155,8 +157,8 @@ public sealed class PairingService : IPairingService
             CreatedAt = now
         };
 
-        _db.PairingSessions.Add(session);
-        await _db.SaveChangesAsync(cancellationToken);
+        db.PairingSessions.Add(session);
+        await db.SaveChangesAsync(cancellationToken);
 
         var baseUrl = (_cloudOptions.PublicBaseUrl ?? string.Empty).TrimEnd('/');
         var verifyUrl = string.IsNullOrEmpty(baseUrl)
@@ -188,7 +190,9 @@ public sealed class PairingService : IPairingService
             return new PairingPollResult(PairingPollStatus.Unauthorized);
         }
 
-        var session = await _db.PairingSessions
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+
+        var session = await db.PairingSessions
             .FirstOrDefaultAsync(s => s.Id == pairingId, cancellationToken);
 
         if (session is null)
@@ -209,7 +213,7 @@ public sealed class PairingService : IPairingService
             if (session.ExpiresAt <= now)
             {
                 session.Status = PairingSessionStatus.Expired;
-                await _db.SaveChangesAsync(cancellationToken);
+                await db.SaveChangesAsync(cancellationToken);
                 return new PairingPollResult(PairingPollStatus.Expired);
             }
 
@@ -224,7 +228,7 @@ public sealed class PairingService : IPairingService
             {
                 session.Status = PairingSessionStatus.Expired;
                 session.OneTimeTokenProtected = null;
-                await _db.SaveChangesAsync(cancellationToken);
+                await db.SaveChangesAsync(cancellationToken);
                 return new PairingPollResult(PairingPollStatus.Expired);
             }
 
@@ -238,7 +242,7 @@ public sealed class PairingService : IPairingService
                 _logger.LogError(ex, "Failed to unprotect one-time device token for pairing session {PairingId}", pairingId);
                 session.Status = PairingSessionStatus.Expired;
                 session.OneTimeTokenProtected = null;
-                await _db.SaveChangesAsync(cancellationToken);
+                await db.SaveChangesAsync(cancellationToken);
                 return new PairingPollResult(PairingPollStatus.Expired);
             }
 
@@ -246,7 +250,7 @@ public sealed class PairingService : IPairingService
             var deviceId = session.DeviceId.Value;
             session.OneTimeTokenProtected = null;
             session.Status = PairingSessionStatus.Consumed;
-            await _db.SaveChangesAsync(cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
 
             _logger.LogInformation(
                 "Delivered one-time device token for pairing session {PairingId} (device {DeviceId})",
@@ -272,7 +276,9 @@ public sealed class PairingService : IPairingService
             return new PairingApproveResult(false, "Bitte gib einen gültigen 6-stelligen Kopplungscode ein.");
         }
 
-        var session = await _db.PairingSessions
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+
+        var session = await db.PairingSessions
             .FirstOrDefaultAsync(
                 s => s.Code == normalizedCode && s.Status == PairingSessionStatus.Pending,
                 cancellationToken);
@@ -286,7 +292,7 @@ public sealed class PairingService : IPairingService
         if (session.ExpiresAt <= now)
         {
             session.Status = PairingSessionStatus.Expired;
-            await _db.SaveChangesAsync(cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
             return new PairingApproveResult(false, "Dieser Kopplungscode ist abgelaufen. Bitte fordere auf der JoniBox einen neuen Code an.");
         }
 
@@ -309,7 +315,7 @@ public sealed class PairingService : IPairingService
             CreatedAt = now
         };
 
-        _db.Devices.Add(device);
+        db.Devices.Add(device);
 
         session.Status = PairingSessionStatus.Approved;
         session.ClaimedByUserId = userId;
@@ -317,7 +323,7 @@ public sealed class PairingService : IPairingService
         session.DeviceId = device.Id;
         session.OneTimeTokenProtected = _protector.Protect(rawDeviceToken);
 
-        await _db.SaveChangesAsync(cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
 
         _eventBus.Publish(new DevicePairedEvent(householdId, device.Id, device.Name, now));
 
@@ -336,7 +342,9 @@ public sealed class PairingService : IPairingService
         Guid deviceId,
         CancellationToken cancellationToken = default)
     {
-        var device = await _db.Devices
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+
+        var device = await db.Devices
             .FirstOrDefaultAsync(d => d.Id == deviceId && d.HouseholdId == householdId, cancellationToken);
 
         if (device is null)
@@ -344,8 +352,8 @@ public sealed class PairingService : IPairingService
             return false;
         }
 
-        _db.Devices.Remove(device);
-        await _db.SaveChangesAsync(cancellationToken);
+        db.Devices.Remove(device);
+        await db.SaveChangesAsync(cancellationToken);
 
         await _connectionManager.DisconnectAsync(
             deviceId,

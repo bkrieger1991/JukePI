@@ -24,16 +24,16 @@ public interface IUserProvisioningService
 
 public sealed class UserProvisioningService : IUserProvisioningService
 {
-    private readonly AppDbContext _db;
+    private readonly IDbContextFactory<AppDbContext> _dbFactory;
     private readonly StorageOptions _storageOptions;
     private readonly ILogger<UserProvisioningService> _logger;
 
     public UserProvisioningService(
-        AppDbContext db,
+        IDbContextFactory<AppDbContext> dbFactory,
         IOptions<StorageOptions> storageOptions,
         ILogger<UserProvisioningService> logger)
     {
-        _db = db;
+        _dbFactory = dbFactory;
         _storageOptions = storageOptions.Value;
         _logger = logger;
     }
@@ -57,7 +57,9 @@ public sealed class UserProvisioningService : IUserProvisioningService
         var isNewUser = false;
         var joinedViaInvite = false;
 
-        var user = await _db.Users
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+
+        var user = await db.Users
             .Include(u => u.HouseholdMemberships)
             .ThenInclude(m => m.Household)
             .FirstOrDefaultAsync(u => u.OidcSub == oidcSub, cancellationToken);
@@ -71,7 +73,7 @@ public sealed class UserProvisioningService : IUserProvisioningService
                 DisplayName = displayName,
                 CreatedAt = now
             };
-            _db.Users.Add(user);
+            db.Users.Add(user);
             isNewUser = true;
             _logger.LogInformation("Provisioning new user for OIDC subject {OidcSub}", oidcSub);
         }
@@ -93,7 +95,7 @@ public sealed class UserProvisioningService : IUserProvisioningService
         if (!string.IsNullOrWhiteSpace(pendingInviteToken))
         {
             var tokenHash = TokenCrypto.Sha256Hex(pendingInviteToken.Trim());
-            var invite = await _db.HouseholdInvites
+            var invite = await db.HouseholdInvites
                 .Include(i => i.Household)
                 .FirstOrDefaultAsync(i => i.TokenHash == tokenHash, cancellationToken);
 
@@ -117,7 +119,7 @@ public sealed class UserProvisioningService : IUserProvisioningService
                         Role = HouseholdRole.Member,
                         JoinedAt = now
                     };
-                    _db.HouseholdMembers.Add(membership);
+                    db.HouseholdMembers.Add(membership);
                     user.HouseholdMemberships.Add(membership);
 
                     invite.UsedByUserId = user.Id;
@@ -167,8 +169,8 @@ public sealed class UserProvisioningService : IUserProvisioningService
                 JoinedAt = now
             };
 
-            _db.Households.Add(household);
-            _db.HouseholdMembers.Add(membership);
+            db.Households.Add(household);
+            db.HouseholdMembers.Add(membership);
             user.HouseholdMemberships.Add(membership);
             activeMembership = membership;
 
@@ -179,7 +181,7 @@ public sealed class UserProvisioningService : IUserProvisioningService
                 user.Id);
         }
 
-        await _db.SaveChangesAsync(cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
 
         return new ProvisionedUserResult(
             user,

@@ -50,22 +50,23 @@ public interface IHouseholdContext
 
 public sealed class HouseholdContext : IHouseholdContext
 {
-    private readonly AppDbContext _db;
+    private readonly IDbContextFactory<AppDbContext> _dbFactory;
     private readonly IUserProvisioningService _provisioningService;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly AuthenticationStateProvider? _authenticationStateProvider;
+    private readonly SemaphoreSlim _resolveLock = new(1, 1);
 
     private HouseholdScope? _currentScope;
     private List<HouseholdSummary> _availableHouseholds = new();
     private Guid? _selectedDeviceId;
 
     public HouseholdContext(
-        AppDbContext db,
+        IDbContextFactory<AppDbContext> dbFactory,
         IUserProvisioningService provisioningService,
         IHttpContextAccessor httpContextAccessor,
         AuthenticationStateProvider? authenticationStateProvider = null)
     {
-        _db = db;
+        _dbFactory = dbFactory;
         _provisioningService = provisioningService;
         _httpContextAccessor = httpContextAccessor;
         _authenticationStateProvider = authenticationStateProvider;
@@ -91,23 +92,36 @@ public sealed class HouseholdContext : IHouseholdContext
             return _currentScope;
         }
 
-        var principal = await GetCurrentPrincipalAsync();
-        if (principal?.Identity?.IsAuthenticated != true)
+        await _resolveLock.WaitAsync(cancellationToken);
+        try
         {
+            if (IsInitialized && _currentScope is not null)
+            {
+                return _currentScope;
+            }
+
+            var principal = await GetCurrentPrincipalAsync();
+            if (principal?.Identity?.IsAuthenticated != true)
+            {
+                IsInitialized = true;
+                _currentScope = null;
+                _availableHouseholds = new();
+                return null;
+            }
+
+            var provisioned = await _provisioningService.EnsureUserProvisionedAsync(
+                principal,
+                pendingInviteToken: null,
+                cancellationToken);
+
+            await LoadHouseholdsForUserAsync(provisioned.User, provisioned.ActiveHousehold.Id, cancellationToken);
             IsInitialized = true;
-            _currentScope = null;
-            _availableHouseholds = new();
-            return null;
+            return _currentScope;
         }
-
-        var provisioned = await _provisioningService.EnsureUserProvisionedAsync(
-            principal,
-            pendingInviteToken: null,
-            cancellationToken);
-
-        await LoadHouseholdsForUserAsync(provisioned.User, provisioned.ActiveHousehold.Id, cancellationToken);
-        IsInitialized = true;
-        return _currentScope;
+        finally
+        {
+            _resolveLock.Release();
+        }
     }
 
     public async Task<HouseholdScope> RequireHouseholdAsync(CancellationToken cancellationToken = default)
@@ -124,7 +138,9 @@ public sealed class HouseholdContext : IHouseholdContext
     public async Task<bool> SwitchHouseholdAsync(Guid householdId, CancellationToken cancellationToken = default)
     {
         var scope = await RequireHouseholdAsync(cancellationToken);
-        var membership = await _db.HouseholdMembers
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+
+        var membership = await db.HouseholdMembers
             .AsNoTracking()
             .Include(m => m.Household)
             .Include(m => m.User)
@@ -157,7 +173,9 @@ public sealed class HouseholdContext : IHouseholdContext
     public async Task<Device?> FindOwnedDeviceAsync(Guid deviceId, CancellationToken cancellationToken = default)
     {
         var scope = await RequireHouseholdAsync(cancellationToken);
-        return await _db.Devices
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        return await db.Devices
+            .AsNoTracking()
             .FirstOrDefaultAsync(
                 d => d.Id == deviceId && d.HouseholdId == scope.HouseholdId,
                 cancellationToken);
@@ -166,7 +184,9 @@ public sealed class HouseholdContext : IHouseholdContext
     public async Task<Album?> FindOwnedAlbumAsync(Guid albumId, CancellationToken cancellationToken = default)
     {
         var scope = await RequireHouseholdAsync(cancellationToken);
-        return await _db.Albums
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        return await db.Albums
+            .AsNoTracking()
             .FirstOrDefaultAsync(
                 a => a.Id == albumId && a.HouseholdId == scope.HouseholdId,
                 cancellationToken);
@@ -175,7 +195,9 @@ public sealed class HouseholdContext : IHouseholdContext
     public async Task<Alarm?> FindOwnedAlarmAsync(Guid alarmId, CancellationToken cancellationToken = default)
     {
         var scope = await RequireHouseholdAsync(cancellationToken);
-        return await _db.Alarms
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        return await db.Alarms
+            .AsNoTracking()
             .Include(a => a.Device)
             .FirstOrDefaultAsync(
                 a => a.Id == alarmId && a.Device.HouseholdId == scope.HouseholdId,
@@ -185,7 +207,9 @@ public sealed class HouseholdContext : IHouseholdContext
     public async Task<CompanionToken?> FindOwnedCompanionTokenAsync(Guid tokenId, CancellationToken cancellationToken = default)
     {
         var scope = await RequireHouseholdAsync(cancellationToken);
-        return await _db.CompanionTokens
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        return await db.CompanionTokens
+            .AsNoTracking()
             .FirstOrDefaultAsync(
                 t => t.Id == tokenId && t.HouseholdId == scope.HouseholdId,
                 cancellationToken);
@@ -194,7 +218,9 @@ public sealed class HouseholdContext : IHouseholdContext
     public async Task<UploadSession?> FindOwnedUploadSessionAsync(Guid sessionId, CancellationToken cancellationToken = default)
     {
         var scope = await RequireHouseholdAsync(cancellationToken);
-        return await _db.UploadSessions
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        return await db.UploadSessions
+            .AsNoTracking()
             .FirstOrDefaultAsync(
                 u => u.Id == sessionId && u.HouseholdId == scope.HouseholdId,
                 cancellationToken);
@@ -202,7 +228,8 @@ public sealed class HouseholdContext : IHouseholdContext
 
     private async Task LoadHouseholdsForUserAsync(User user, Guid preferredHouseholdId, CancellationToken cancellationToken)
     {
-        var rawMemberships = await _db.HouseholdMembers
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        var rawMemberships = await db.HouseholdMembers
             .AsNoTracking()
             .Include(m => m.Household)
             .Where(m => m.UserId == user.Id)
