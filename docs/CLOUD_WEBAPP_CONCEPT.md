@@ -1,7 +1,7 @@
 # JoniBox Cloud-WebApp – Architekturkonzept & Agent-Umsetzungsplan (.NET 10 / Blazor)
 
 > **Status:** Finalisiert & freigegeben zur Umsetzung (unabhängig von `PROJECT.md`) – *Rev. 2: Online-Medien-Downloads exklusiv im verschlankten Desktop-Importer, VPS nur für lokale Uploads & Webradio*  
-> **Architektur-Stack:** **.NET 10 LTS (`net10.0`, ASP.NET Core + Blazor InteractiveServer + MudBlazor)**, **PostgreSQL 16 + EF Core**, **Keycloak (OIDC)**, **Docker auf VPS** + schlanker **Python Device Agent** (Raspberry Pi 3B) + verschlankter **Electron Desktop Media-Importer (`desktop/`)**  
+> **Architektur-Stack:** **.NET 10 LTS (`net10.0`, ASP.NET Core + Blazor InteractiveServer + MudBlazor)**, **PostgreSQL 16 + EF Core**, **Keycloak (OIDC)**, **Docker auf VPS** + schlanker **Python Device Agent** (Raspberry Pi 3B) + schlanker **C# .NET 10 WPF Desktop Media-Importer (`desktop-v2/`)**  
 > **Speicher- & Mandantenmodell:** Persistente Cloud-Mediathek pro Account/Haushalt mit **5 GiB Speicherlimit** (Mandanten- & Multi-Box-fähig von Tag 1)  
 > **Migrationsstrategie:** **Clean Break – keine Rückwärtskompatibilität, kein Dual-Mode, keine Erstmigration lokaler Alben!** Der vorherige Stand ist auf dem alten Branch gesichert; der Umbau erfolgt direkt und konsequent.
 
@@ -127,10 +127,10 @@ Jeder KI-Agent, der dieses Dokument umsetzt, **muss** folgende Regeln einhalten:
 
 *(Explizit **NICHT** im Cloud-Server benötigt: `YouTubeMusicAPI`, `yt-dlp`, `deno`, `pot-provider`!)*
 
-### 2.2 Desktop Media-Importer (`desktop/`, verschlankt in Phase `C7`)
+### 2.2 Desktop Media-Importer (`desktop-v2/`, umgesetzt in Phase `C7`)
 
-- **Bestehender Stack bleibt erhalten:** Electron + React 19 + TypeScript + Mantine UI v9 (`youtubei.js`, `yt-dlp`, `ffmpeg`, `fast-xml-parser`, `music-metadata`, `node-taglib-sharp`, `sharp`).
-- **Scope-Reduktion:** Nur noch Online-Quellen-Discovery (`YouTube Music`, `ARD Audiothek`, `Podcasts & RSS`, `LibriVox`, `Direkt-Link`), lokale Paketierung/ReplayGain und **Cloud-Upload** (`CloudUploadTransport` via `POST/PUT /api/importer/uploads/*`). Alle Box-Verwaltungs-, LAN-, mDNS-, SMB- und Webradio-Module werden entfernt.
+- **Einheitlicher .NET-10-Stack:** C# `.NET 10` (`JoniBox.Importer.Core` auf `net10.0` + `JoniBox.Importer.Wpf` auf `net10.0-windows`, elegantes JoniBox Dark-Theme `#12151C` / `#1B202B` / `#2B7DE9` inkl. Windows-11-Dark-Titlebar) + xUnit-Testsuite (`JoniBox.Importer.Tests`).
+- **Scope-Fokus:** Ausschließlich Online-Quellen-Discovery (`YouTube Music` via InnerTube, `ARD Audiothek` GraphQL, `Podcasts & RSS`, `LibriVox`, `Direkt-Link` via `yt-dlp`), lokale MP3-Konvertierung (`192 kbps` Musik / `128 kbps` Hörbuch), `SkiaSharp` 600×600 Cover-Normalisierung, `ReplayGain 2.0` (`-18,0 LUFS`), Windows-DPAPI-Token-Speicherung und **5-MiB-Chunked-Cloud-Upload** (`CloudTransportClient` gegen `/api/importer/*`). Keine Box-Verwaltungs-, LAN-, mDNS-, SMB- oder Webradio-Module.
 
 ### 2.3 Raspberry Pi Runtime (`requirements.txt`)
 
@@ -602,20 +602,16 @@ JoniBox/
   2. `UploadAndRadio.razor` (2 klare Tabs: **`📁 Lokale Dateien hochladen`** mit Stage-2-Album-Detail-Vorschau & **`📻 Webradio anlegen`** mit `RadioBuilder.razor`).
 - **Exit Criteria:** Große lokale MP3-/M4B-Hörbücher (z. B. 400 MB) lassen sich über den Browser zuverlässig hochladen, normalisieren, im 5-GiB-Quota verbuchen und auf die Box(en) synchronisieren; Webradio-Kacheln lassen sich inkl. Stream-Test pflegen; das VPS-Docker-Image enthält kein `yt-dlp`/`deno`.
 
-### Phase C7: Schlanker Desktop Media-Importer (`desktop/`) & Cloud-Kopplung `[PLANNED]`
+### Phase C7: Schlanker Desktop Media-Importer (`desktop-v2/` in C# .NET 10 WPF) & Cloud-Kopplung `[DONE]`
 - **Aufgaben (Cloud – Importer Companion API):**
-  1. `CompanionToken`-Entity + Migration (`jb_imp_...`, SHA-256-Hash, widerrufbar), `CompanionTokenService` & `CompanionTokenAuthHandler`.
+  1. `CompanionToken`-Entity + `CompanionTokenService` (`jb_imp_...`, SHA-256-Hash, widerrufbar) & `CompanionTokenAuthHandler`.
   2. Importer-Endpoints unter `/api/importer/*`: `GET /api/importer/me` (Haushalt, 5-GiB-Quota, gekoppelte Boxen + `last_unknown_tag`), `POST /api/importer/uploads/init`, `PUT /api/importer/uploads/{sessionId}/files/{fileIndex}/chunks/{chunkIndex}`, `POST /api/importer/uploads/{sessionId}/commit` (übernimmt bereits lokal paketierte Alben, prüft Integrität/Manifest, erstellt `Album` + optionale `DeviceAlbums` + `DownloadAlbum`-Sync-Jobs + `SYNC_WAKEUP`), `DELETE /api/importer/uploads/{sessionId}`.
-  3. UI-Integration in `Settings.razor`: Bereich **`💻 Desktop Media-Importer`** zum Erstellen (einmalige Token-Anzeige + Kopier-Button), Auflisten und Widerrufen von Importer-Tokens.
-- **Aufgaben (Desktop-Tool `desktop/` – Radikale Verschlankung auf NUR Online-Browsing & Download → Cloud-Upload):**
-  1. **Entfernen:** Alle Box-Verwaltungs-, LAN- & Webradio-Bestandteile aus `desktop/`: `DashboardView`, `LibraryView`, `AlarmsView`, `SettingsView`, `BackupRestoreModal`, `SmartphoneQrModal`, `StatisticsPanel`, `AlbumEditorModal`, `RadioBuilderPanel`, `radioBrowser.ts`, `discovery.ts` (`bonjour-service`), `LocalNetworkTransport`, SMB-Transfer-Code sowie unbenutzte Pakete (`bonjour-service`, `recharts`, `@mantine/charts`, `qrcode.react`, `archiver`).
-  2. **Behalten:** Ausschließlich die Online-Medien-Discovery & lokale Download-/Paketierungs-Pipeline (`ytmusic.ts`, `ard.ts`, `podcast.ts`, `librivox.ts`, `link.ts`, `downloader.ts`, `packager.ts`, `audioNormalizer.ts` inkl. ReplayGain 2.0 & `sharp` Cover-Normalisierung) sowie `MediaDiscoveryView` (ohne Webradio- & ohne Box-Bibliotheks-Tab).
-  3. **Neu (`desktop/src/main/services/cloudTransport.ts` + `CloudConnectionBar.tsx`):**
-     - Kopplung per **Cloud-URL + Importer-Token (`jb_imp_...`)**, sicher gespeichert über Electron `safeStorage`.
-     - Anzeige von Verbindungsstatus, Haushaltsname, freiem **5-GiB-Cloud-Quota** und auswählbaren Ziel-JoniBoxen (inkl. **`⚡ Letzte gescannte Kachel von Box übernehmen`** über `/api/importer/me`).
-     - **Chunked Upload (5 MB)** des fertig heruntergeladenen & normalisierten Albums an `/api/importer/uploads/*` mit Fortschrittsbalken & Retry.
-  4. Bestehende Vitest-Suite in `desktop/` auf den verschlankten Importer + `cloudTransport.ts` aktualisieren.
-- **Exit Criteria:** Der verschlankte `JoniBox Media Importer` (`desktop/`) koppelt sich per Token mit der Cloud-WebApp, zeigt freies 5-GiB-Quota & Boxen an, sucht/lädt Alben von YouTube Music / ARD / Podcasts / LibriVox / Direkt-Link lokal am PC herunter und lädt sie zuverlässig per Chunked Upload in die Cloud – woraufhin die Ziel-JoniBox automatisch synchronisiert.
+  3. UI-Integration in `Settings.razor`: Tab **`Desktop-Importer`** zum Kopieren der Cloud-Server-URL sowie Erstellen (einmalige Token-Anzeige + Kopier-Button), Auflisten und Widerrufen von Importer-Tokens.
+- **Aufgaben (Neue Companion-App `desktop-v2/` – C# .NET 10 WPF im JoniBox Dark-Theme):**
+  1. **`JoniBox.Importer.Core` (`net10.0`):** Online-Discovery-Provider (`YtMusicProvider`, `ArdAudiothekProvider`, `PodcastProvider`, `LibriVoxProvider`, `UniversalLinkProvider`), `MediaDownloader` (`192 kbps` Musik / `128 kbps` Hörbuch + Kapitel-Splitting), `CoverProcessor` (`SkiaSharp` 600×600 + iTunes/MusicBrainz Cover-Suche), `ReplayGainService` (`-18,0 LUFS`), `AlbumPackager` (inkl. lokaler Vorbereitungs-Warteschlange), `NfcUtils`, `BinaryLocator`, `SecretStore` (Windows DPAPI) und `CloudTransportClient` (5-MiB-Chunked-Upload mit Retry & Cancel).
+  2. **`JoniBox.Importer.Wpf` (`net10.0-windows`):** Elegantes Dark-Theme (`#12151C` / `#161A23` / `#1B202B` / `#2B7DE9`) mit Windows-11-Dark-Titlebar, `CloudConnectionBar` (Status, Haushalt, 5-GiB-Quota-Balken, Kopplungs-Dialog), `DiscoveryView` (YouTube Music, Hörspiele & Podcasts inkl. kuratierter Empfehlungen, Direkt-Link), `AlbumDetailView` (Cover-Editor, Ziel-Boxen + **`⚡ Letzte Kachel übernehmen`**, Track-Editor, Live-Fortschritt) und `QueueView`.
+  3. **`JoniBox.Importer.Tests` (`net10.0` xUnit):** Automatisierte Unit-Tests für `CloudTransportClient`, alle Online-Provider, `NfcUtils`, `AlbumPackager`, `CoverProcessor`, `ReplayGainService` und `SecretStore` + Cloud-Integrationstests (`PhaseC7ImporterApiTests`).
+- **Exit Criteria:** Der schlanke `JoniBox Media Importer` (`desktop-v2/`) koppelt sich per Token mit der Cloud-WebApp, zeigt freies 5-GiB-Quota & Boxen an, sucht/lädt Alben von YouTube Music / ARD / Podcasts / LibriVox / Direkt-Link lokal am PC herunter und lädt sie zuverlässig per Chunked Upload in die Cloud – woraufhin die Ziel-JoniBox automatisch synchronisiert.
 
 ### Phase C8: Legacy-Entfernung (`pwa/`), Backup/Export, Tests & VPS-Go-Live `[PLANNED]`
 - **Aufgaben:**
