@@ -568,7 +568,7 @@ Die Umsetzung erfolgt in **4 klar abgegrenzten Phasen**. Nach jeder Phase werden
      - Max-Active-Token-Limit & CleanupWorker-Purge
 - **Exit Criteria:** `dotnet build cloud/JoniBox.Cloud.sln` und `dotnet test cloud/JoniBox.Cloud.sln` vollständig grün.
 
-### Phase S2: Pi-Bundle-Pipeline, Docker-Build & Setup-Endpoints `[PLANNED]`
+### Phase S2: Pi-Bundle-Pipeline, Docker-Build & Setup-Endpoints `[DONE]`
 - **Aufgaben:**
   1. `scripts/build_pi_bundle.sh` erstellen (packt Runtime-Dateien mit LF-Normalisierung, berechnet `.sha256`, erzeugt `bundle-manifest.json`, kopiert `bootstrap-pi.sh`).
   2. `Services/PiBundleProvider.cs` (`IPiBundleProvider` / `PiBundleProvider`) implementieren und als Singleton in `Program.cs` registrieren.
