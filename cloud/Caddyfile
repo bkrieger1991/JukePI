@@ -1,4 +1,4 @@
-{$JONIBOX_DOMAIN:jonibox.example.com} {
+{$JUKEPI_DOMAIN:jukepi.example.com} {
     encode zstd gzip
 
     header {

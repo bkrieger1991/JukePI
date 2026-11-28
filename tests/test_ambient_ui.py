@@ -9,10 +9,10 @@ import types
 import unittest
 from unittest.mock import MagicMock, patch
 
-from jonibox.audio_engine import AudioEngine
-from jonibox.config_manager import ConfigManager, DisplayConfig, JoniBoxConfig
-from jonibox.library_scanner import Album, LibraryScanner
-from jonibox.state_machine import ScreenMode, StateMachine
+from jukepi.audio_engine import AudioEngine
+from jukepi.config_manager import ConfigManager, DisplayConfig, JukePIConfig
+from jukepi.library_scanner import Album, LibraryScanner
+from jukepi.state_machine import ScreenMode, StateMachine
 from tests.test_milestone2 import _FakeRect, _build_fake_pygame
 
 
@@ -112,11 +112,11 @@ def _build_ambient_fake_pygame() -> MagicMock:
 def _load_ambient_modules(fake_pg: MagicMock):
     """Reload ambient UI modules under the supplied fake pygame module."""
     with patch.dict("sys.modules", {"pygame": fake_pg}):
-        import jonibox.ui.ambient_theme as ambient_mod
-        import jonibox.ui.widgets.progress_bar as progress_mod
-        import jonibox.ui.widgets.track_list_overlay as overlay_mod
-        import jonibox.ui.screens.player_screen as player_mod
-        import jonibox.ui.renderer as renderer_mod
+        import jukepi.ui.ambient_theme as ambient_mod
+        import jukepi.ui.widgets.progress_bar as progress_mod
+        import jukepi.ui.widgets.track_list_overlay as overlay_mod
+        import jukepi.ui.screens.player_screen as player_mod
+        import jukepi.ui.renderer as renderer_mod
 
         importlib.reload(ambient_mod)
         importlib.reload(progress_mod)
@@ -274,7 +274,7 @@ class TestAmbientPlayerAndOverlayIntegration(unittest.TestCase):
     """Tests for PlayerScreen crossfade, config toggle, TrackListOverlay, and UIRenderer."""
 
     def _make_state(self, album: Album, ambient_enabled: bool = True) -> MagicMock:
-        cfg = JoniBoxConfig.from_dict({"display": {"ambient_ui_enabled": ambient_enabled}})
+        cfg = JukePIConfig.from_dict({"display": {"ambient_ui_enabled": ambient_enabled}})
         cfg_mgr = MagicMock()
         cfg_mgr.get_config.return_value = cfg
 

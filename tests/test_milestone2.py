@@ -1,4 +1,4 @@
-"""Unit tests for JoniBox Milestone 2 advanced playback logic & settings engine."""
+"""Unit tests for JukePI Milestone 2 advanced playback logic & settings engine."""
 
 from datetime import datetime
 import json
@@ -9,8 +9,8 @@ import types
 import unittest
 from unittest.mock import MagicMock, patch
 
-from jonibox.audio_engine import AudioEngine, PlaybackStatus
-from jonibox.config_manager import (
+from jukepi.audio_engine import AudioEngine, PlaybackStatus
+from jukepi.config_manager import (
     ConfigManager,
     DisplayConfig,
     UsageLimitsConfig,
@@ -18,9 +18,9 @@ from jonibox.config_manager import (
     resolve_day_mascot_paths,
     resolve_evening_mascot_paths,
 )
-from jonibox.display_manager import DisplayManager
-from jonibox.library_scanner import LibraryScanner
-from jonibox.state_machine import (
+from jukepi.display_manager import DisplayManager
+from jukepi.library_scanner import LibraryScanner
+from jukepi.state_machine import (
     ScreenMode,
     StateMachine,
     is_daytime_mascot_hours,
@@ -111,7 +111,7 @@ class TestVirtualVolumeMapping(unittest.TestCase):
             mock_proc.pid = 777
             mock_proc.poll.return_value = None
 
-            with patch("jonibox.audio_engine.subprocess.Popen", return_value=mock_proc) as popen_mock:
+            with patch("jukepi.audio_engine.subprocess.Popen", return_value=mock_proc) as popen_mock:
                 engine = AudioEngine(
                     socket_path=sock_path,
                     startup_volume=35,
@@ -344,7 +344,7 @@ class TestUsageLimitsAndBedtime(unittest.TestCase):
 
         fake_pg = _build_fake_pygame()
         with patch.dict(sys.modules, {"pygame": fake_pg}):
-            from jonibox.ui.screens.idle_screen import IdleScreen
+            from jukepi.ui.screens.idle_screen import IdleScreen
 
             fonts = {
                 "huge": MagicMock(),
@@ -435,12 +435,12 @@ class TestDisplayPowerManagement(unittest.TestCase):
                 self.assertEqual(env.get("DISPLAY"), ":0")
 
                 with (
-                    patch("jonibox.display_manager.os.name", "posix"),
+                    patch("jukepi.display_manager.os.name", "posix"),
                     patch(
-                        "jonibox.display_manager.shutil.which",
+                        "jukepi.display_manager.shutil.which",
                         side_effect=lambda cmd: "/usr/bin/wlopm" if cmd == "wlopm" else None,
                     ),
-                    patch("jonibox.display_manager.subprocess.run") as run_mock,
+                    patch("jukepi.display_manager.subprocess.run") as run_mock,
                     patch.object(dm, "_open_touch_wake_fd"),
                     patch.object(dm, "_close_touch_wake_fd"),
                 ):
@@ -457,12 +457,12 @@ class TestDisplayPowerManagement(unittest.TestCase):
 
                 # vcgencmd returning display_power=1 on Bookworm KMS must not count as off
                 with (
-                    patch("jonibox.display_manager.os.name", "posix"),
+                    patch("jukepi.display_manager.os.name", "posix"),
                     patch(
-                        "jonibox.display_manager.shutil.which",
+                        "jukepi.display_manager.shutil.which",
                         side_effect=lambda cmd: "/usr/bin/vcgencmd" if cmd == "vcgencmd" else None,
                     ),
-                    patch("jonibox.display_manager.subprocess.run") as run_mock,
+                    patch("jukepi.display_manager.subprocess.run") as run_mock,
                 ):
                     run_mock.return_value = MagicMock(returncode=0, stdout="display_power=1\n")
                     self.assertFalse(dm._apply_backlight_power(False))
@@ -478,8 +478,8 @@ class TestDisplayPowerManagement(unittest.TestCase):
             dm._touch_wake_fd = 99
 
             with (
-                patch("jonibox.display_manager.os.read", side_effect=[b"\x08\x00\x00", BlockingIOError()]),
-                patch("jonibox.display_manager.os.close") as close_mock,
+                patch("jukepi.display_manager.os.read", side_effect=[b"\x08\x00\x00", BlockingIOError()]),
+                patch("jukepi.display_manager.os.close") as close_mock,
                 patch.object(dm, "_apply_backlight_power", return_value=True) as power_mock,
             ):
                 self.assertFalse(dm.update(is_active_playback=False, now=150.0))
@@ -516,7 +516,7 @@ class TestDisplayPowerManagement(unittest.TestCase):
             # Now test UIRenderer consuming the first wake-up tap when asleep
             fake_pg = _build_fake_pygame()
             with patch.dict(sys.modules, {"pygame": fake_pg}):
-                from jonibox.ui.renderer import UIRenderer
+                from jukepi.ui.renderer import UIRenderer
 
                 renderer = UIRenderer(sm, fullscreen=False)
                 renderer.initialize()
@@ -598,7 +598,7 @@ class TestDayAndEveningIdleMascot(unittest.TestCase):
     def test_idle_screen_and_renderer_select_day_and_evening_mascots(self) -> None:
         fake_pg = _build_fake_pygame()
         with patch.dict(sys.modules, {"pygame": fake_pg}):
-            from jonibox.ui.renderer import UIRenderer
+            from jukepi.ui.renderer import UIRenderer
 
             with tempfile.TemporaryDirectory() as tmpdir:
                 day_img = os.path.join(tmpdir, "idle_mascot_day.jpg")

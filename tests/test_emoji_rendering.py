@@ -63,11 +63,11 @@ def _make_emoji_fake_pygame(*, include_frombytes: bool = True) -> MagicMock:
 
 
 def _load_emoji_module(fake_pg: MagicMock):
-    """Import jonibox.ui.emoji_text cleanly under a mocked pygame module."""
-    if "jonibox.ui.emoji_text" in sys.modules:
-        del sys.modules["jonibox.ui.emoji_text"]
+    """Import jukepi.ui.emoji_text cleanly under a mocked pygame module."""
+    if "jukepi.ui.emoji_text" in sys.modules:
+        del sys.modules["jukepi.ui.emoji_text"]
     with patch.dict(sys.modules, {"pygame": fake_pg}):
-        return importlib.import_module("jonibox.ui.emoji_text")
+        return importlib.import_module("jukepi.ui.emoji_text")
 
 
 class TestEmojiTokenization(unittest.TestCase):
@@ -77,7 +77,7 @@ class TestEmojiTokenization(unittest.TestCase):
         self.fake_pg = _make_emoji_fake_pygame()
         self.mod = _load_emoji_module(self.fake_pg)
 
-    def test_all_jonibox_emojis_and_mixed_strings(self) -> None:
+    def test_all_jukepi_emojis_and_mixed_strings(self) -> None:
         all_emojis = ["📢", "🍽️", "🦷", "🛏️", "👋", "🧥", "❤️", "🎙️", "🔊", "⏰", "💤", "☀️", "🔔"]
         for emoji in all_emojis:
             self.assertTrue(self.mod.has_emoji(emoji), f"Expected emoji detection for {emoji!r}")
@@ -281,17 +281,17 @@ class TestEmojiFont(unittest.TestCase):
 
 
 class TestRendererAndInstallIntegration(unittest.TestCase):
-    """Tests for UIRenderer font wrapping and jonibox-install.sh package inclusion."""
+    """Tests for UIRenderer font wrapping and jukepi-install.sh package inclusion."""
 
     def test_ui_renderer_wraps_all_fonts_in_emoji_font(self) -> None:
         fake_pg = _make_emoji_fake_pygame()
         with patch.dict(sys.modules, {"pygame": fake_pg}):
-            for mod_name in ("jonibox.ui.emoji_text", "jonibox.ui.renderer"):
+            for mod_name in ("jukepi.ui.emoji_text", "jukepi.ui.renderer"):
                 if mod_name in sys.modules:
                     del sys.modules[mod_name]
 
-            emoji_mod = importlib.import_module("jonibox.ui.emoji_text")
-            renderer_mod = importlib.import_module("jonibox.ui.renderer")
+            emoji_mod = importlib.import_module("jukepi.ui.emoji_text")
+            renderer_mod = importlib.import_module("jukepi.ui.renderer")
 
             sm = MagicMock()
             renderer = renderer_mod.UIRenderer(sm, fullscreen=False)
@@ -311,7 +311,7 @@ class TestRendererAndInstallIntegration(unittest.TestCase):
 
     def test_install_script_includes_fonts_noto_color_emoji(self) -> None:
         repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        install_path = os.path.join(repo_root, "jonibox-install.sh")
+        install_path = os.path.join(repo_root, "jukepi-install.sh")
         with open(install_path, "r", encoding="utf-8") as handle:
             content = handle.read()
         self.assertIn("fonts-noto-color-emoji", content)

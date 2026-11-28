@@ -14,16 +14,16 @@ _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
-from jonibox.announcement_manager import AnnouncementManager
-from jonibox.audio_engine import AudioEngine
-from jonibox.config_manager import (
+from jukepi.announcement_manager import AnnouncementManager
+from jukepi.audio_engine import AudioEngine
+from jukepi.config_manager import (
     DEFAULT_PIPER_MODEL_PATH,
     AnnouncementConfig,
     ConfigManager,
-    JoniBoxConfig,
+    JukePIConfig,
 )
-from jonibox.library_scanner import LibraryScanner
-from jonibox.state_machine import StateMachine
+from jukepi.library_scanner import LibraryScanner
+from jukepi.state_machine import StateMachine
 
 
 def _find_posix_bash() -> str | None:
@@ -120,7 +120,7 @@ class TestPiperDetectionAndFallbackChain(unittest.TestCase):
 
             # Binary present, model missing -> falls back to pico2wave, then espeak-ng, then None.
             with patch(
-                "jonibox.announcement_manager.shutil.which",
+                "jukepi.announcement_manager.shutil.which",
                 side_effect=lambda name: f"/usr/bin/{name}" if name in ("piper", "pico2wave", "espeak-ng") else None,
             ):
                 self.assertEqual(
@@ -129,7 +129,7 @@ class TestPiperDetectionAndFallbackChain(unittest.TestCase):
                 )
 
             with patch(
-                "jonibox.announcement_manager.shutil.which",
+                "jukepi.announcement_manager.shutil.which",
                 side_effect=lambda name: f"/usr/bin/{name}" if name in ("piper", "espeak-ng") else None,
             ):
                 self.assertEqual(
@@ -137,7 +137,7 @@ class TestPiperDetectionAndFallbackChain(unittest.TestCase):
                     "espeak-ng",
                 )
 
-            with patch("jonibox.announcement_manager.shutil.which", return_value=None):
+            with patch("jukepi.announcement_manager.shutil.which", return_value=None):
                 self.assertIsNone(
                     AnnouncementManager.detect_tts_backend(tts_engine="auto", piper_dir=piper_dir)
                 )
@@ -147,7 +147,7 @@ class TestPiperDetectionAndFallbackChain(unittest.TestCase):
             self.assertEqual(mgr.resolve_piper_model_path(DEFAULT_PIPER_MODEL_PATH), kerstin_path)
 
             with patch(
-                "jonibox.announcement_manager.shutil.which",
+                "jukepi.announcement_manager.shutil.which",
                 side_effect=lambda name: f"/usr/bin/{name}" if name in ("piper", "pico2wave", "espeak-ng") else None,
             ):
                 self.assertEqual(
@@ -185,9 +185,9 @@ class TestPiperDetectionAndFallbackChain(unittest.TestCase):
                 return types.SimpleNamespace(returncode=0, stderr="")
 
             with patch(
-                "jonibox.announcement_manager.shutil.which",
+                "jukepi.announcement_manager.shutil.which",
                 side_effect=lambda name: "/opt/piper/piper" if name == "piper" else None,
-            ), patch("jonibox.announcement_manager.subprocess.run", side_effect=fake_piper_ok):
+            ), patch("jukepi.announcement_manager.subprocess.run", side_effect=fake_piper_ok):
                 prepared = mgr.prepare_tts_announcement(
                     text="Wir müssen los – bitte Schuhe anziehen!",
                     icon="🧥",
@@ -231,10 +231,10 @@ class TestPiperDetectionAndFallbackChain(unittest.TestCase):
                 return types.SimpleNamespace(returncode=0, stderr="")
 
             with patch(
-                "jonibox.announcement_manager.shutil.which",
+                "jukepi.announcement_manager.shutil.which",
                 side_effect=lambda name: f"/usr/bin/{name}" if name in ("piper", "espeak-ng") else None,
             ), patch(
-                "jonibox.announcement_manager.subprocess.run",
+                "jukepi.announcement_manager.subprocess.run",
                 side_effect=fake_timeout_then_espeak,
             ):
                 fallback_prepared = mgr.prepare_tts_announcement(
@@ -256,10 +256,10 @@ class TestPiperDetectionAndFallbackChain(unittest.TestCase):
                 return types.SimpleNamespace(returncode=2, stderr="model error")
 
             with patch(
-                "jonibox.announcement_manager.shutil.which",
+                "jukepi.announcement_manager.shutil.which",
                 side_effect=lambda name: f"/usr/bin/{name}" if name in ("piper", "espeak-ng") else None,
             ), patch(
-                "jonibox.announcement_manager.subprocess.run",
+                "jukepi.announcement_manager.subprocess.run",
                 side_effect=fake_piper_fail,
             ) as run_mock:
                 forced_fail = mgr.prepare_tts_announcement(
@@ -305,9 +305,9 @@ class TestPiperDetectionAndFallbackChain(unittest.TestCase):
                 return types.SimpleNamespace(returncode=0, stderr="")
 
             with patch(
-                "jonibox.announcement_manager.shutil.which",
+                "jukepi.announcement_manager.shutil.which",
                 side_effect=lambda name: "/opt/piper/piper" if name == "piper" else None,
-            ), patch("jonibox.announcement_manager.subprocess.run", side_effect=fake_piper_ok):
+            ), patch("jukepi.announcement_manager.subprocess.run", side_effect=fake_piper_ok):
                 prepared = mgr.prepare_tts_announcement(
                     text="Eiszeit!",
                     chime_enabled=False,
@@ -339,9 +339,9 @@ class TestPiperDetectionAndFallbackChain(unittest.TestCase):
                 )
             captured_cmds.clear()
             with patch(
-                "jonibox.announcement_manager.shutil.which",
+                "jukepi.announcement_manager.shutil.which",
                 side_effect=lambda name: "/opt/piper/piper" if name == "piper" else None,
-            ), patch("jonibox.announcement_manager.subprocess.run", side_effect=fake_piper_ok):
+            ), patch("jukepi.announcement_manager.subprocess.run", side_effect=fake_piper_ok):
                 prepared_clean = mgr.prepare_tts_announcement(
                     text="Hallo!",
                     chime_enabled=False,
@@ -375,9 +375,9 @@ class TestPresetWavCachingAndCleanup(unittest.TestCase):
                 return types.SimpleNamespace(returncode=0, stderr="")
 
             with patch(
-                "jonibox.announcement_manager.shutil.which",
+                "jukepi.announcement_manager.shutil.which",
                 side_effect=lambda name: "/opt/piper/piper" if name == "piper" else None,
-            ), patch("jonibox.announcement_manager.subprocess.run", side_effect=fake_piper_run):
+            ), patch("jukepi.announcement_manager.subprocess.run", side_effect=fake_piper_run):
                 first = mgr.prepare_tts_announcement(
                     preset_id="essen",
                     tts_engine="auto",

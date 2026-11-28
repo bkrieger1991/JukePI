@@ -10,9 +10,9 @@ import types
 import unittest
 from unittest.mock import MagicMock, patch
 
-from jonibox.audio_engine import AudioEngine, PlaybackStatus
-from jonibox.config_manager import ConfigManager
-from jonibox.library_scanner import (
+from jukepi.audio_engine import AudioEngine, PlaybackStatus
+from jukepi.config_manager import ConfigManager
+from jukepi.library_scanner import (
     Album,
     LibraryScanner,
     RadioStation,
@@ -20,8 +20,8 @@ from jonibox.library_scanner import (
     build_album_tracks,
     derive_track_title_from_filename,
 )
-from jonibox.state_machine import ScreenMode, StateMachine
-from jonibox.statistics_manager import StatisticsManager
+from jukepi.state_machine import ScreenMode, StateMachine
+from jukepi.statistics_manager import StatisticsManager
 from tests.test_milestone2 import _FakeRect, _build_fake_pygame
 
 
@@ -289,9 +289,9 @@ class TestTrackListOverlayAndPlayerScreen(unittest.TestCase):
     def _load_ui_with_fake_pg(self):
         fake_pg = _build_fake_pygame()
         with patch.dict("sys.modules", {"pygame": fake_pg}):
-            import jonibox.ui.widgets.track_list_overlay as overlay_mod
-            import jonibox.ui.screens.player_screen as player_mod
-            import jonibox.ui.renderer as renderer_mod
+            import jukepi.ui.widgets.track_list_overlay as overlay_mod
+            import jukepi.ui.screens.player_screen as player_mod
+            import jukepi.ui.renderer as renderer_mod
 
             importlib.reload(overlay_mod)
             importlib.reload(player_mod)
@@ -541,7 +541,7 @@ class TestMPVIPCAndTrackIndexSync(unittest.TestCase):
             ]
 
             engine = AudioEngine(socket_path=sock_path)
-            with patch("jonibox.audio_engine.socket.socket", return_value=mock_sock):
+            with patch("jukepi.audio_engine.socket.socket", return_value=mock_sock):
                 reply = engine.send_command(["loadfile", "/music/01.mp3", "replace"], timeout=1.0)
 
             self.assertEqual(reply, {"data": {"playlist_entry_id": 23}, "error": "success"})
@@ -561,7 +561,7 @@ class TestMPVIPCAndTrackIndexSync(unittest.TestCase):
             ]
 
             engine = AudioEngine(socket_path=sock_path)
-            with patch("jonibox.audio_engine.socket.socket", return_value=mock_sock):
+            with patch("jukepi.audio_engine.socket.socket", return_value=mock_sock):
                 reply = engine.send_command(["loadfile", "/music/01.mp3", "replace"], timeout=1.0)
 
             self.assertIsNone(reply)
@@ -581,7 +581,7 @@ class TestMPVIPCAndTrackIndexSync(unittest.TestCase):
             return {"error": "success"}
 
         engine.send_command = fake_send  # type: ignore[method-assign]
-        with patch("jonibox.audio_engine.time.sleep"):
+        with patch("jukepi.audio_engine.time.sleep"):
             engine.load_album_files(
                 [
                     "/music/01 - Giraffenaffenzeit.mp3",

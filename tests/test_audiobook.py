@@ -6,10 +6,10 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock
 
-from jonibox.audio_engine import AudioEngine, PlaybackStatus
-from jonibox.config_manager import ConfigManager
-from jonibox.library_scanner import LibraryScanner
-from jonibox.state_machine import ScreenMode, StateMachine
+from jukepi.audio_engine import AudioEngine, PlaybackStatus
+from jukepi.config_manager import ConfigManager
+from jukepi.library_scanner import LibraryScanner
+from jukepi.state_machine import ScreenMode, StateMachine
 
 
 def _make_minimal_mp3_bytes() -> bytes:

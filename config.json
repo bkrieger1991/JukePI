@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "device_name": "JoniBox",
+  "device_name": "JukePI",
   "volume": {
     "max_hardware_limit": 60,
     "current_virtual_volume": 40,
@@ -25,7 +25,7 @@
     "weekend_evening_end": "21:00"
   },
   "cloud": {
-    "server_url": "https://jonibox.example.com",
+    "server_url": "https://jukepi.example.com",
     "heartbeat_interval_seconds": 30,
     "max_download_rate_kbps": 0,
     "min_free_disk_mb": 500
@@ -42,7 +42,7 @@
     "chime_enabled": true,
     "display_hold_seconds": 6,
     "tts_engine": "auto",
-    "piper_model": "/home/jonibox/assets/piper/de_DE-thorsten-medium.onnx",
+    "piper_model": "/home/jukepi/assets/piper/de_DE-thorsten-medium.onnx",
     "piper_length_scale": 1.0
   },
   "audio_normalization": {

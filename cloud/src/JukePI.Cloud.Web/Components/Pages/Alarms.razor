@@ -1,0 +1,438 @@
+@page "/alarms"
+@attribute [Authorize]
+@implements IDisposable
+@using JukePI.Cloud.Web.Components.Dialogs
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject IHouseholdContext HouseholdContext
+@inject IAlarmService AlarmService
+@inject IDeviceCommandService CommandService
+@inject IDeviceEventBus EventBus
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Wecker – JukePI</PageTitle>
+
+<div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-4">
+    <div>
+        <MudText Typo="Typo.h4" Style="font-weight: 700;">Wecker</MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary">
+            @(_device is not null ? $"Weckzeiten für „{_device.Name}“" : "Lege Weckzeiten, Wochentage und Klingeltöne für deine JukePI fest.")
+        </MudText>
+    </div>
+    @if (_device is not null)
+    {
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Rounded.AlarmAdd"
+                   OnClick="OpenCreateDialogAsync">
+            Neuer Wecker
+        </MudButton>
+    }
+</div>
+
+@if (_device is null)
+{
+    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+        Noch keine JukePI gekoppelt. Kopple zuerst eine Box unter
+        <MudLink Href="/pair">Box koppeln</MudLink>, um Wecker einzurichten.
+    </MudAlert>
+}
+else
+{
+    @if (_status.Alarm is not null && _status.Alarm.State is "ringing" or "snoozed")
+    {
+        <MudAlert Severity="Severity.Warning" Variant="Variant.Filled" Class="mb-4">
+            <div class="d-flex flex-wrap align-center justify-space-between gap-3">
+                <div>
+                    <MudText Typo="Typo.subtitle1" Style="font-weight: 700;">
+                        @(_status.Alarm.State == "ringing" ? "⏰ Wecker klingelt gerade!" : $"💤 Wecker schlummert bis {_status.Alarm.SnoozeUntil}")
+                    </MudText>
+                    <MudText Typo="Typo.body2">
+                        @_status.Alarm.Label (@_status.Alarm.Time)
+                    </MudText>
+                </div>
+                <MudStack Row="true" Spacing="2">
+                    @if (_status.Alarm.State == "ringing" && _status.Alarm.SnoozeCount < _status.Alarm.MaxSnoozeCount)
+                    {
+                        <MudButton Variant="Variant.Outlined"
+                                   Color="Color.Inherit"
+                                   StartIcon="@Icons.Material.Rounded.Snooze"
+                                   Disabled="_busy"
+                                   OnClick="SnoozeAlarmAsync">
+                            Schlummern
+                        </MudButton>
+                    }
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Dark"
+                               StartIcon="@Icons.Material.Rounded.AlarmOff"
+                               Disabled="_busy"
+                               OnClick="DismissAlarmAsync">
+                        Ausschalten
+                    </MudButton>
+                </MudStack>
+            </div>
+        </MudAlert>
+    }
+
+    @if (!_device.IsOnline)
+    {
+        <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mb-4">
+            „@_device.Name“ ist aktuell offline. Änderungen an Weckern werden gespeichert und automatisch synchronisiert, sobald die Box wieder verbunden ist.
+        </MudAlert>
+    }
+
+    @if (_alarms.Count == 0)
+    {
+        <MudPaper Class="pa-6 text-center" Elevation="1" Style="border: 1px solid #2E374A;">
+            <MudIcon Icon="@Icons.Material.Rounded.Alarm" Size="Size.Large" Color="Color.Secondary" Class="mb-2" />
+            <MudText Typo="Typo.h6" Class="mb-1">Noch keine Wecker angelegt</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
+                Erstelle einen Morgenwecker mit sanftem Einblenden, individuellem Klingelton und Schlummerfunktion.
+            </MudText>
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       StartIcon="@Icons.Material.Rounded.AlarmAdd"
+                       OnClick="OpenCreateDialogAsync">
+                Ersten Wecker anlegen
+            </MudButton>
+        </MudPaper>
+    }
+    else
+    {
+        <MudGrid Spacing="3">
+            @foreach (var alarm in _alarms)
+            {
+                <MudItem xs="12" md="6">
+                    <MudCard Elevation="1" Style="@($"border: 1px solid {(alarm.Enabled ? "#2E374A" : "#222836")}; opacity: {(alarm.Enabled ? "1" : "0.75")};")">
+                        <MudCardContent>
+                            <div class="d-flex align-start justify-space-between gap-2">
+                                <div>
+                                    <MudText Typo="Typo.h3" Style="font-weight: 700; line-height: 1.1;">@alarm.Time</MudText>
+                                    <MudText Typo="Typo.subtitle1" Class="mt-1">@alarm.Label</MudText>
+                                </div>
+                                <MudSwitch T="bool"
+                                           Value="@alarm.Enabled"
+                                           ValueChanged="@(val => ToggleAlarmAsync(alarm, val))"
+                                           Color="Color.Primary"
+                                           Disabled="_busy" />
+                            </div>
+
+                            <div class="d-flex flex-wrap gap-2 mt-3">
+                                <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined" Icon="@Icons.Material.Rounded.Repeat">
+                                    @alarm.RepeatSummaryDe
+                                </MudChip>
+                                <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Outlined" Icon="@Icons.Material.Rounded.MusicNote">
+                                    @ResolveSoundName(alarm.Sound)
+                                </MudChip>
+                                <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Outlined" Icon="@Icons.Material.Rounded.VolumeUp">
+                                    @alarm.Volume %
+                                </MudChip>
+                            </div>
+
+                            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-2 d-block">
+                                Einblenden: @alarm.FadeInSeconds s · Schlummern: @alarm.SnoozeMinutes Min. (max. @alarm.MaxSnoozeCount×)
+                            </MudText>
+                        </MudCardContent>
+                        <MudCardActions Class="px-4 pb-3 pt-0 d-flex justify-space-between">
+                            <MudButton Size="Size.Small"
+                                       Variant="Variant.Outlined"
+                                       Color="Color.Info"
+                                       StartIcon="@Icons.Material.Rounded.NotificationsActive"
+                                       Disabled="@(!_device.IsOnline || _busy)"
+                                       OnClick="@(() => TestAlarmAsync(alarm))">
+                                Testen
+                            </MudButton>
+                            <div>
+                                <MudIconButton Icon="@Icons.Material.Rounded.Edit"
+                                               Size="Size.Small"
+                                               Color="Color.Default"
+                                               aria-label="Wecker bearbeiten"
+                                               Disabled="_busy"
+                                               OnClick="@(() => OpenEditDialogAsync(alarm))" />
+                                <MudIconButton Icon="@Icons.Material.Rounded.DeleteOutline"
+                                               Size="Size.Small"
+                                               Color="Color.Error"
+                                               aria-label="Wecker löschen"
+                                               Disabled="_busy"
+                                               OnClick="@(() => DeleteAlarmAsync(alarm))" />
+                            </div>
+                        </MudCardActions>
+                    </MudCard>
+                </MudItem>
+            }
+        </MudGrid>
+    }
+}
+
+@code {
+    private Device? _device;
+    private DeviceStatusDto _status = new();
+    private IReadOnlyList<AlarmDto> _alarms = Array.Empty<AlarmDto>();
+    private IReadOnlyList<AlarmSoundDto> _availableSounds = Array.Empty<AlarmSoundDto>();
+    private bool _busy;
+    private IDisposable? _eventSubscription;
+    private Guid? _subscribedHouseholdId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        HouseholdContext.StateChanged += OnContextChanged;
+        await LoadDataAsync();
+    }
+
+    private async Task LoadDataAsync()
+    {
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null)
+        {
+            _device = null;
+            _alarms = Array.Empty<AlarmDto>();
+            ResetEventSubscription(null);
+            return;
+        }
+
+        ResetEventSubscription(scope.HouseholdId);
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var devices = await db.Devices
+            .AsNoTracking()
+            .Where(d => d.HouseholdId == scope.HouseholdId)
+            .OrderBy(d => d.Name)
+            .ToListAsync();
+
+        _device = devices.FirstOrDefault(d => d.Id == HouseholdContext.SelectedDeviceId)
+            ?? devices.FirstOrDefault();
+
+        if (_device is null)
+        {
+            _alarms = Array.Empty<AlarmDto>();
+            _availableSounds = Array.Empty<AlarmSoundDto>();
+            _status = new DeviceStatusDto();
+            return;
+        }
+
+        if (HouseholdContext.SelectedDeviceId != _device.Id)
+        {
+            HouseholdContext.SelectDevice(_device.Id);
+        }
+
+        _status = DeviceStatusDto.ParseOrDefault(_device.ReportedStatusJson);
+        _availableSounds = AlarmSoundDto.ParseList(_device.AlarmSoundsJson);
+        _alarms = await AlarmService.GetAlarmsAsync(scope.HouseholdId, _device.Id);
+    }
+
+    private string ResolveSoundName(string soundFilename)
+    {
+        if (string.IsNullOrWhiteSpace(soundFilename))
+        {
+            return "Standard-Gong";
+        }
+
+        var match = _availableSounds.FirstOrDefault(s =>
+            string.Equals(s.Filename, soundFilename, StringComparison.OrdinalIgnoreCase));
+        return match?.DisplayName ?? soundFilename;
+    }
+
+    private async Task OpenCreateDialogAsync()
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        var parameters = new DialogParameters<AlarmEditorDialog>
+        {
+            { x => x.AvailableSounds, _availableSounds }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true };
+        var dialog = await DialogService.ShowAsync<AlarmEditorDialog>("Neuer Wecker", parameters, options);
+        var result = await dialog.Result;
+        if (result is null || result.Canceled || result.Data is not AlarmInput input)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var res = await AlarmService.CreateAlarmAsync(scope.HouseholdId, _device.Id, input);
+            Snackbar.Add(res.Message, res.Succeeded ? (res.DeliveredLive ? Severity.Success : Severity.Info) : Severity.Error);
+            await LoadDataAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task OpenEditDialogAsync(AlarmDto alarm)
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        var parameters = new DialogParameters<AlarmEditorDialog>
+        {
+            { x => x.Existing, alarm },
+            { x => x.AvailableSounds, _availableSounds }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true };
+        var dialog = await DialogService.ShowAsync<AlarmEditorDialog>("Wecker bearbeiten", parameters, options);
+        var result = await dialog.Result;
+        if (result is null || result.Canceled || result.Data is not AlarmInput input)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var res = await AlarmService.UpdateAlarmAsync(scope.HouseholdId, _device.Id, alarm.Id, input);
+            Snackbar.Add(res.Message, res.Succeeded ? (res.DeliveredLive ? Severity.Success : Severity.Info) : Severity.Error);
+            await LoadDataAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ToggleAlarmAsync(AlarmDto alarm, bool enabled)
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        _busy = true;
+        try
+        {
+            var res = await AlarmService.ToggleAlarmAsync(scope.HouseholdId, _device.Id, alarm.Id, enabled);
+            Snackbar.Add(res.Message, res.Succeeded ? (res.DeliveredLive ? Severity.Success : Severity.Info) : Severity.Error);
+            await LoadDataAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task DeleteAlarmAsync(AlarmDto alarm)
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Wecker löschen?",
+            $"Möchtest du den Wecker „{alarm.Label}“ ({alarm.Time}) wirklich entfernen?",
+            yesText: "Löschen",
+            cancelText: "Abbrechen");
+
+        if (confirmed != true) return;
+
+        _busy = true;
+        try
+        {
+            var res = await AlarmService.DeleteAlarmAsync(scope.HouseholdId, _device.Id, alarm.Id);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Info : Severity.Error);
+            await LoadDataAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task TestAlarmAsync(AlarmDto alarm)
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        _busy = true;
+        try
+        {
+            var res = await CommandService.AlarmTestAsync(scope.HouseholdId, _device.Id, alarm.Id);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Success : Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task SnoozeAlarmAsync()
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        _busy = true;
+        try
+        {
+            var res = await CommandService.AlarmSnoozeAsync(scope.HouseholdId, _device.Id);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Info : Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task DismissAlarmAsync()
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        _busy = true;
+        try
+        {
+            var res = await CommandService.AlarmDismissAsync(scope.HouseholdId, _device.Id);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Info : Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void ResetEventSubscription(Guid? householdId)
+    {
+        if (_subscribedHouseholdId == householdId) return;
+        _eventSubscription?.Dispose();
+        _eventSubscription = null;
+        _subscribedHouseholdId = householdId;
+
+        if (householdId.HasValue)
+        {
+            _eventSubscription = EventBus.Subscribe(householdId.Value, OnDeviceEvent);
+        }
+    }
+
+    private void OnDeviceEvent(DeviceRealtimeEvent realtimeEvent)
+    {
+        if (realtimeEvent is DevicePresenceChangedEvent or DeviceStatusUpdatedEvent or DeviceAlarmsUpdatedEvent or DevicePairedEvent or DeviceUnpairedEvent)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                await LoadDataAsync();
+                StateHasChanged();
+            });
+        }
+    }
+
+    private async void OnContextChanged()
+    {
+        await InvokeAsync(async () =>
+        {
+            await LoadDataAsync();
+            StateHasChanged();
+        });
+    }
+
+    public void Dispose()
+    {
+        HouseholdContext.StateChanged -= OnContextChanged;
+        _eventSubscription?.Dispose();
+    }
+}

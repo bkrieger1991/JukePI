@@ -1,9 +1,9 @@
-# JoniBox Core, Cloud Device Agent & Tests
+# JukePI Core, Cloud Device Agent & Tests
 Pillow>=10.0.0
 httpx>=0.27.0
 websockets>=13.0
 segno>=1.6.0
 
-# Raspberry Pi hardware/kiosk packages (installed on the Pi via jonibox-install.sh / apt):
+# Raspberry Pi hardware/kiosk packages (installed on the Pi via jukepi-install.sh / apt):
 # pygame>=2.5.0
 # mfrc522

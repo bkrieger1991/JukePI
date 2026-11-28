@@ -8,17 +8,17 @@ import unittest
 from unittest.mock import MagicMock, patch
 import zipfile
 
-from jonibox.audio_engine import AudioEngine, PlaybackStatus
-from jonibox.config_manager import ConfigManager, JoniBoxConfig, RadioConfig
-from jonibox.library_scanner import (
+from jukepi.audio_engine import AudioEngine, PlaybackStatus
+from jukepi.config_manager import ConfigManager, JukePIConfig, RadioConfig
+from jukepi.library_scanner import (
     Album,
     LibraryScanner,
     RadioStation,
     is_valid_stream_url,
     parse_radio_stations,
 )
-from jonibox.state_machine import ScreenMode, StateMachine
-from jonibox.statistics_manager import StatisticsManager
+from jukepi.state_machine import ScreenMode, StateMachine
+from jukepi.statistics_manager import StatisticsManager
 from tests.test_milestone2 import _FakeRect, _build_fake_pygame
 
 
@@ -64,7 +64,7 @@ class TestRadioConfigAndLibraryScanner(unittest.TestCase):
     """Tests for RadioConfig validation, stream URL security, and LibraryScanner."""
 
     def test_radio_config_defaults_and_clamping(self) -> None:
-        cfg = JoniBoxConfig.from_dict({})
+        cfg = JukePIConfig.from_dict({})
         self.assertTrue(cfg.radio.enabled)
         self.assertEqual(cfg.radio.reconnect_attempts, 3)
         self.assertEqual(cfg.radio.reconnect_delay_seconds, 3)
@@ -126,7 +126,7 @@ class TestRadioConfigAndLibraryScanner(unittest.TestCase):
                 "Unsafe_Radio",
                 "TAG_BAD",
                 "Unsafe",
-                stream_url="file:///home/jonibox/secret.mp3",
+                stream_url="file:///home/jukepi/secret.mp3",
             )
 
             scanner = LibraryScanner(tmpdir)
@@ -333,9 +333,9 @@ class TestRadioTouchUI(unittest.TestCase):
     def test_single_station_hides_skip_buttons_and_error_retry_works(self) -> None:
         fake_pg = _build_fake_pygame()
         with patch.dict("sys.modules", {"pygame": fake_pg}):
-            from jonibox.ui.screens.player_screen import PlayerScreen
-            from jonibox.ui.widgets.progress_bar import ProgressBar
-            from jonibox.ui.widgets.touch_button import TransportButtons
+            from jukepi.ui.screens.player_screen import PlayerScreen
+            from jukepi.ui.widgets.progress_bar import ProgressBar
+            from jukepi.ui.widgets.touch_button import TransportButtons
 
             # Ensure widgets use the patched pygame
             tb = TransportButtons()

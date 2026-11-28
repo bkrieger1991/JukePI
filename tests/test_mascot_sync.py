@@ -8,13 +8,13 @@ from unittest.mock import MagicMock, patch
 
 import httpx
 
-from jonibox.alarm_manager import AlarmManager
-from jonibox.cloud.command_handler import CommandHandler
-from jonibox.cloud.credentials import CredentialsStore, DeviceCredentials
-from jonibox.cloud.sync_manager import SyncManager
-from jonibox.config_manager import ConfigManager
-from jonibox.library_scanner import LibraryScanner
-from jonibox.state_machine import StateMachine
+from jukepi.alarm_manager import AlarmManager
+from jukepi.cloud.command_handler import CommandHandler
+from jukepi.cloud.credentials import CredentialsStore, DeviceCredentials
+from jukepi.cloud.sync_manager import SyncManager
+from jukepi.config_manager import ConfigManager
+from jukepi.library_scanner import LibraryScanner
+from jukepi.state_machine import StateMachine
 
 
 class TestMascotSyncAndReload(unittest.TestCase):
@@ -127,9 +127,9 @@ class TestMascotSyncAndReload(unittest.TestCase):
                 self.assertEqual(fh.read(), slot_bytes["idle_evening"])
             with open(os.path.join(music_dir, "bedtime_mascot.jpg"), "rb") as fh:
                 self.assertEqual(fh.read(), slot_bytes["bedtime"])
-            with open(os.path.join(home_dir, "assets", "jonibox_splash_800x480.png"), "rb") as fh:
+            with open(os.path.join(home_dir, "assets", "jukepi_splash_800x480.png"), "rb") as fh:
                 self.assertEqual(fh.read(), slot_bytes["kiosk"])
-            with open(os.path.join(home_dir, "assets", "jonibox_splash.png"), "rb") as fh:
+            with open(os.path.join(home_dir, "assets", "jukepi_splash.png"), "rb") as fh:
                 self.assertEqual(fh.read(), slot_bytes["kiosk"])
 
             result_events = [p for a, p in events if a == "SYNC_JOB_RESULT"]
@@ -205,7 +205,7 @@ class TestMascotSyncAndReload(unittest.TestCase):
 
     def test_idle_screen_request_reload_clears_cached_surfaces(self) -> None:
         with patch.dict("sys.modules", {"pygame": MagicMock()}):
-            from jonibox.ui.screens.idle_screen import IdleScreen
+            from jukepi.ui.screens.idle_screen import IdleScreen
 
             idle = IdleScreen()
             idle._loaded = True

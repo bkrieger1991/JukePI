@@ -10,18 +10,18 @@ import types
 import unittest
 from unittest.mock import MagicMock, patch
 
-from jonibox.alarm_manager import (
+from jukepi.alarm_manager import (
     AlarmEntry,
     AlarmManager,
     derive_sound_label,
     validate_sound_filename,
 )
-from jonibox.announcement_manager import AnnouncementManager
-from jonibox.audio_engine import AudioEngine
-from jonibox.config_manager import ConfigManager
-from jonibox.display_manager import DisplayManager
-from jonibox.library_scanner import LibraryScanner
-from jonibox.state_machine import ScreenMode, StateMachine
+from jukepi.announcement_manager import AnnouncementManager
+from jukepi.audio_engine import AudioEngine
+from jukepi.config_manager import ConfigManager
+from jukepi.display_manager import DisplayManager
+from jukepi.library_scanner import LibraryScanner
+from jukepi.state_machine import ScreenMode, StateMachine
 from tests.test_milestone2 import _build_fake_pygame
 
 
@@ -299,17 +299,17 @@ class TestStateMachineAlarmLifecycle(unittest.TestCase):
 
 
 class TestAlarmOverlayAPIAndManager(unittest.TestCase):
-    """Tests for AlarmOverlay, /api/alarms REST routes, and JoniBox Manager integration."""
+    """Tests for AlarmOverlay, /api/alarms REST routes, and JukePI Manager integration."""
 
     def test_alarm_overlay_draw_and_touch_controls(self) -> None:
         fake_pg = _build_fake_pygame()
         with patch.dict(sys.modules, {"pygame": fake_pg}):
-            for mod_name in ("jonibox.ui.widgets.alarm_overlay", "jonibox.ui.renderer"):
+            for mod_name in ("jukepi.ui.widgets.alarm_overlay", "jukepi.ui.renderer"):
                 if mod_name in sys.modules:
                     del sys.modules[mod_name]
 
-            renderer_mod = importlib.import_module("jonibox.ui.renderer")
-            overlay_mod = importlib.import_module("jonibox.ui.widgets.alarm_overlay")
+            renderer_mod = importlib.import_module("jukepi.ui.renderer")
+            overlay_mod = importlib.import_module("jukepi.ui.widgets.alarm_overlay")
 
             with tempfile.TemporaryDirectory() as tmpdir:
                 cfg_mgr = ConfigManager(config_path=os.path.join(tmpdir, "config.json"))

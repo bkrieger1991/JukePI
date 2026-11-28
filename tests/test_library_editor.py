@@ -11,11 +11,11 @@ from unittest.mock import MagicMock
 
 from PIL import Image
 
-from jonibox.audio_engine import AudioEngine, PlaybackStatus
-from jonibox.config_manager import ConfigManager
-from jonibox.library_scanner import LibraryScanner
-from jonibox.nfc_utils import is_nfc_tools_serial, normalize_tag_id
-from jonibox.state_machine import ScreenMode, StateMachine
+from jukepi.audio_engine import AudioEngine, PlaybackStatus
+from jukepi.config_manager import ConfigManager
+from jukepi.library_scanner import LibraryScanner
+from jukepi.nfc_utils import is_nfc_tools_serial, normalize_tag_id
+from jukepi.state_machine import ScreenMode, StateMachine
 
 
 def _make_png_bytes(width: int = 300, height: int = 200, color: tuple[int, int, int, int] = (20, 110, 220, 255)) -> bytes:

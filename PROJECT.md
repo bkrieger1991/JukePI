@@ -1,4 +1,4 @@
-# JoniBox - Technical Project Specification & Agent Blueprint
+# JukePI - Technical Project Specification & Agent Blueprint
 
 > **Status:** Cloud Architecture v3.0 Completed (`C1`–`C8` `[DONE]`)  
 > **Target Audience:** 9-year-old child (Client/End User), Parents (Administrators)  
@@ -6,13 +6,13 @@
 > **Display:** 5-inch IPS Capacitive Touchscreen (800×480, HDMI + USB Touch)  
 > **Audio Subsystem:** PipeWire / ALSA -> Onboard 3.5mm -> Ground Loop Isolator -> PAM8403 Class D Amp -> 2× 40mm 4Ω 5W Speakers  
 > **NFC Subsystem:** RC522 Reader (13.56 MHz SPI) -> NTAG213 / NTAG215 Tiles  
-> **Cloud & Companion Stack:** `.NET 10 LTS` (ASP.NET Core + Blazor InteractiveServer + MudBlazor + PostgreSQL 16 + Keycloak OIDC) in `cloud/`, `.NET 10 WPF` Media Importer in `desktop-v2/`, and Python Device Agent on Raspberry Pi in `jonibox/`
+> **Cloud & Companion Stack:** `.NET 10 LTS` (ASP.NET Core + Blazor InteractiveServer + MudBlazor + PostgreSQL 16 + Keycloak OIDC) in `cloud/`, `.NET 10 WPF` Media Importer in `desktop-v2/`, and Python Device Agent on Raspberry Pi in `jukepi/`
 
 ---
 
 ## 1. Project Mission & High-Level Architecture
 
-The **JoniBox** is a modern, screen-enabled, haptic audio player replacing commercial closed-ecosystem toys (e.g., Toniebox) for older kids who do not yet own a personal smartphone. 
+The **JukePI** is a modern, screen-enabled, haptic audio player replacing commercial closed-ecosystem toys (e.g., Toniebox) for older kids who do not yet own a personal smartphone. 
 
 Physical album tokens (4×4 cm resin tiles containing printed cover art and an embedded NFC tag) are placed into a shallow recess on the wooden enclosure. Placing a token triggers immediate, seamless **100 % offline** playback of synced albums/audiobooks, displaying high-resolution cover art, track information, and interactive touch controls on an embedded 5-inch screen.
 
@@ -20,7 +20,7 @@ Physical album tokens (4×4 cm resin tiles containing printed cover art and an e
 
 ```text
 ┌─────────────────────────────────────────────┐  ┌─────────────────────────────────────┐
-│   Parent Devices (Phone / Tablet / Browser) │  │ JoniBox Media Importer (desktop-v2/)│
+│   Parent Devices (Phone / Tablet / Browser) │  │ JukePI Media Importer (desktop-v2/)│
 │   Blazor InteractiveServer (.NET 10 + Mud)  │  │ Slim .NET 10 WPF Dark-Theme App     │
 │   • Keycloak OIDC Login & 5 GiB Household   │  │ • Online Discovery & Home-IP DL:    │
 │   • Live Dashboard, Alarms & Voice Announce │  │   YTMusic, ARD, Podcasts, LibriVox, │
@@ -30,7 +30,7 @@ Physical album tokens (4×4 cm resin tiles containing printed cover art and an e
                │ Blazor SignalR (WSS) │ HTTPS (OIDC Cookie)         │ HTTPS (Bearer jb_imp_...)
                ▼                      ▼                             ▼
 ┌──────────────────────────────────────────────────────────────────────────────────────┐
-│              JoniBox Cloud Server (cloud/ — .NET 10 LTS / Docker on VPS)             │
+│              JukePI Cloud Server (cloud/ — .NET 10 LTS / Docker on VPS)             │
 │   • PostgreSQL 16 + EF Core (Households, Devices, Albums, DeviceAlbums, SyncJobs)    │
 │   • Persistent Storage Volume (/data/storage, 5 GiB/household) + Ephemeral Voice     │
 │   • Device Gateway (WSS /ws/device + Range File Downloads + One-Time Pairing)        │
@@ -39,10 +39,10 @@ Physical album tokens (4×4 cm resin tiles containing printed cover art and an e
                                            │ Outbound WSS + HTTPS Range-DL
                                            │ (Authorization: Bearer jb_dev_...)
 ┌──────────────────────────────────────────┴───────────────────────────────────────────┐
-│                 JoniBox (Raspberry Pi 3B — Zero Open Local Ports!)                   │
+│                 JukePI (Raspberry Pi 3B — Zero Open Local Ports!)                   │
 │                                                                                      │
 │   ┌────────────────────────┐    ┌──────────────────┐    ┌────────────────────────┐   │
-│   │  jonibox/cloud/ Agent  │    │   RFID Service   │    │ Config & Alarm Manager │   │
+│   │  jukepi/cloud/ Agent  │    │   RFID Service   │    │ Config & Alarm Manager │   │
 │   │  (WSS + Range Sync)    │    │  (RC522 Polling) │    │ (100 % Local Offline!) │   │
 │   └───────────┬────────────┘    └────────┬─────────┘    └───────────┬────────────┘   │
 │               └──────────────────┐       │       ┌──────────────────┘                │
@@ -100,15 +100,15 @@ The RC522 NFC Reader connects via a **contiguous 2x4 pin block (Pins 17–24)** 
 
 ---
 
-## 3. JoniBox Core Software Architecture (Raspberry Pi)
+## 3. JukePI Core Software Architecture (Raspberry Pi)
 
 The Raspberry Pi application is implemented in Python 3, structured into loosely coupled, single-responsibility modules.
 
 ### 3.1 Directory Structure
 
 ```text
-/home/jonibox/
-├── jonibox/
+/home/jukepi/
+├── jukepi/
 │   ├── __init__.py
 │   ├── main.py                     # Entry point & thread coordinator (starts CloudAgent)
 │   ├── config_manager.py           # Loads, validates & updates config.json (with cloud section)
@@ -129,7 +129,7 @@ The Raspberry Pi application is implemented in Python 3, structured into loosely
 │   │   ├── cloud_client.py         # Persistent WSS /ws/device + reconnect + heartbeat
 │   │   ├── command_handler.py      # Dispatches Cloud commands to local Pi subsystems
 │   │   ├── sync_manager.py         # Resumable Range downloads, SHA-256, .staging/, delta sync
-│   │   └── unpair.py               # CLI helper: python3 -m jonibox.cloud.unpair
+│   │   └── unpair.py               # CLI helper: python3 -m jukepi.cloud.unpair
 │   └── ui/
 │       ├── __init__.py
 │       ├── renderer.py             # Pygame main loop (800×480 fullscreen)
@@ -165,36 +165,36 @@ The Raspberry Pi application is implemented in Python 3, structured into loosely
 
 #### Repository Workspace Overview (Development Root)
 ```text
-JoniBox/
-├── jonibox/                        # Raspberry Pi Python core, Pygame UI & Cloud Device Agent
+JukePI/
+├── jukepi/                        # Raspberry Pi Python core, Pygame UI & Cloud Device Agent
 ├── cloud/                          # .NET 10 Cloud Server & Blazor WebApp (Docker + PostgreSQL + Keycloak)
-│   ├── src/JoniBox.Cloud.Web/      # Blazor InteractiveServer + MudBlazor + WSS Gateway + Minimal APIs
-│   └── tests/JoniBox.Cloud.Tests/  # xUnit test suite (60 tests)
+│   ├── src/JukePI.Cloud.Web/      # Blazor InteractiveServer + MudBlazor + WSS Gateway + Minimal APIs
+│   └── tests/JukePI.Cloud.Tests/  # xUnit test suite (60 tests)
 ├── desktop-v2/                     # Slim Windows Desktop Media-Importer (.NET 10 WPF Dark-Theme)
-│   ├── src/JoniBox.Importer.Core/  # Multi-source discovery, ReplayGain 2.0, 5 MiB chunked cloud upload
-│   ├── src/JoniBox.Importer.Wpf/   # WPF Dark-Theme UI + Windows DPAPI token store
-│   └── tests/JoniBox.Importer.Tests/# xUnit test suite (18 tests)
+│   ├── src/JukePI.Importer.Core/  # Multi-source discovery, ReplayGain 2.0, 5 MiB chunked cloud upload
+│   ├── src/JukePI.Importer.Wpf/   # WPF Dark-Theme UI + Windows DPAPI token store
+│   └── tests/JukePI.Importer.Tests/# xUnit test suite (18 tests)
 ├── Alarms/                         # Curated local .mp3 alarm ringtones
 ├── assets/                         # Pi splash & system assets
 ├── docs/                           # CLOUD_WEBAPP_CONCEPT.md & design specs
 ├── scripts/                        # Pi setup helper (setup_piper.sh)
 ├── tests/                          # Python unittest suite (135 tests: Pi core, Cloud agent, kiosk)
 ├── requirements.txt                # Pi core & Cloud agent dependencies (Pillow, httpx, websockets, segno)
-├── jonibox-install.sh              # Idempotent Pi kiosk & dependency installer (no Samba/FastAPI)
+├── jukepi-install.sh              # Idempotent Pi kiosk & dependency installer (no Samba/FastAPI)
 └── deploy.ps1                      # Syncs Pi Python runtime + Alarms/ via SSH
 ```
-*(All legacy local-network components — `jonibox/api/`, `jonibox/web/`, `pwa/`, Electron `desktop/`, `scripts/setup_https.sh`, and `scripts/setup_smb.sh` — have been cleanly removed.)*
+*(All legacy local-network components — `jukepi/api/`, `jukepi/web/`, `pwa/`, Electron `desktop/`, `scripts/setup_https.sh`, and `scripts/setup_smb.sh` — have been cleanly removed.)*
 
 ---
 
 ## 4. Configuration Schema (`config.json`)
 
-The device configuration is stored in `/home/jonibox/config.json`. The `config_manager.py` enforces validation and fallback defaults.
+The device configuration is stored in `/home/jukepi/config.json`. The `config_manager.py` enforces validation and fallback defaults.
 
 ```json
 {
   "version": 1,
-  "device_name": "JoniBox",
+  "device_name": "JukePI",
   "volume": {
     "max_hardware_limit": 60,
     "current_virtual_volume": 40,
@@ -219,7 +219,7 @@ The device configuration is stored in `/home/jonibox/config.json`. The `config_m
     "weekend_evening_end": "21:00"
   },
   "cloud": {
-    "server_url": "https://jonibox.example.com",
+    "server_url": "https://jukepi.example.com",
     "heartbeat_interval_seconds": 30,
     "max_download_rate_kbps": 0,
     "min_free_disk_mb": 500
@@ -269,7 +269,7 @@ The device runs a deterministic finite state machine (`state_machine.py`) handli
 
 1. **Tag Placed (New Tag):**
    * Resets any previous playback session.
-   * Loads album from `/home/jonibox/music/<folder>/`.
+   * Loads album from `/home/jukepi/music/<folder>/`.
    * If the tag has a remembered position from earlier, resumes from that position; otherwise starts at track 1, 00:00.
    * Transitions state to `PLAYING`. Screen activates if sleeping.
 2. **Tag Removed:**
@@ -295,7 +295,7 @@ The device runs a deterministic finite state machine (`state_machine.py`) handli
 
 ## 6. Cloud Server API, Device Gateway & Backup Architecture (`cloud/`)
 
-The Raspberry Pi exposes **no local HTTP API or open port**. Instead, all parent web UI interactions, device sync, and desktop imports run through the `.NET 10` Cloud Server (`cloud/src/JoniBox.Cloud.Web`, documented in full in [`docs/CLOUD_WEBAPP_CONCEPT.md`](docs/CLOUD_WEBAPP_CONCEPT.md)):
+The Raspberry Pi exposes **no local HTTP API or open port**. Instead, all parent web UI interactions, device sync, and desktop imports run through the `.NET 10` Cloud Server (`cloud/src/JukePI.Cloud.Web`, documented in full in [`docs/CLOUD_WEBAPP_CONCEPT.md`](docs/CLOUD_WEBAPP_CONCEPT.md)):
 
 | Area | Endpoints / Transport | Auth & Purpose |
 |---|---|---|
@@ -310,16 +310,16 @@ The Raspberry Pi exposes **no local HTTP API or open port**. Instead, all parent
 
 ## 7. Windows Desktop Media-Importer (`desktop-v2/` — .NET 10 WPF)
 
-Online media discovery and downloads run **exclusively** on the parent's Windows PC (using the household's residential IP — zero `yt-dlp`/`deno` on the VPS) via the slim **JoniBox Media Importer** in `desktop-v2/`:
+Online media discovery and downloads run **exclusively** on the parent's Windows PC (using the household's residential IP — zero `yt-dlp`/`deno` on the VPS) via the slim **JukePI Media Importer** in `desktop-v2/`:
 
 ### 7.1 Architecture & Projects
-* **`JoniBox.Importer.Core` (`net10.0`):**
+* **`JukePI.Importer.Core` (`net10.0`):**
   * **Online Discovery Providers:** `YtMusicProvider` (InnerTube album/artist/playlist browsing + locked-track & other-version detection), `ArdAudiothekProvider` (GraphQL search & curated kids' picks), `PodcastProvider` (iTunes DE + RSS feeds), `LibriVoxProvider`, and `UniversalLinkProvider` (`yt-dlp` links + chapter splitting).
   * **Local Packaging Pipeline:** `MediaDownloader` (`192 kbps` music / `128 kbps` audiobook to preserve the 5 GiB cloud quota), `CoverProcessor` (`SkiaSharp` 600×600 center-crop + iTunes/MusicBrainz cover lookup + fallback cover), `ReplayGainService` (`-18.0 LUFS` EBU R128 + `TagLibSharp`), `AlbumPackager` (local staging queue), `NfcUtils`, `BinaryLocator`, and `SecretStore` (Windows DPAPI).
   * **Cloud Transport (`CloudTransportClient`):** Authenticates via `jb_imp_...` token against `/api/importer/*`, displays household 5 GiB quota & paired boxes (including `last_unknown_tag`), and uploads albums via resumable 5 MiB chunks with retry & cancel.
-* **`JoniBox.Importer.Wpf` (`net10.0-windows`):**
+* **`JukePI.Importer.Wpf` (`net10.0-windows`):**
   * Dark-theme WPF UI (`#12151C` / `#161A23` / `#1B202B` / `#2B7DE9` + Windows 11 dark titlebar), `CloudConnectionBar`, `DiscoveryView`, `AlbumDetailView` (cover editor, target boxes + **„⚡ Letzte Kachel übernehmen“**, track editor, live upload progress), and `QueueView`.
-* **`JoniBox.Importer.Tests` (`net10.0` xUnit):** Automated unit tests for all providers, packager, ReplayGain, NFC normalization, DPAPI secret store, and `CloudTransportClient`.
+* **`JukePI.Importer.Tests` (`net10.0` xUnit):** Automated unit tests for all providers, packager, ReplayGain, NFC normalization, DPAPI secret store, and `CloudTransportClient`.
 
 
 ---
@@ -358,7 +358,7 @@ When an autonomous AI agent implements or modifies this repository, it must adhe
    * Whenever a milestone introduces system dependencies, packages (`apt`, `pip`), OS configurations, or manual setup steps, the agent **MUST** document the exact terminal commands and procedures in a dedicated `INSTALL.md` at the project root.
    * Separate sections must exist for:
      - **Cloud Server Setup (`cloud/`):** VPS Docker Compose, PostgreSQL 16, Keycloak OIDC client, reverse proxy & backups.
-     - **Raspberry Pi Setup (`jonibox/`):** OS packages, audio config, GPIO permissions, systemd kiosk service, Piper TTS & cloud pairing (no Samba/FastAPI/local TLS).
+     - **Raspberry Pi Setup (`jukepi/`):** OS packages, audio config, GPIO permissions, systemd kiosk service, Piper TTS & cloud pairing (no Samba/FastAPI/local TLS).
      - **Windows Media-Importer Setup (`desktop-v2/`):** `.NET 10` SDK build/run for the WPF Media Importer plus external media tools (`ffmpeg`, `yt-dlp`).
 
 ---
@@ -394,7 +394,7 @@ To achieve a pitch-black, silent startup sequence:
 
 Instead of a black screen or scrolling code, show a custom branded boot image:
 * Install the splash engine: `sudo apt install -y plymouth plymouth-themes`
-* Place the custom splash graphic (e.g. `jonibox_splash.png` matching the 800x480 resolution) into a dedicated Plymouth theme.
+* Place the custom splash graphic (e.g. `jukepi_splash.png` matching the 800x480 resolution) into a dedicated Plymouth theme.
 * The splash renders instantly during early boot and seamlessly transitions directly into the Pygame full-screen kiosk without displaying any intermediate desktop.
 
 ### 10.3 Desktop Elimination (Dedicated Kiosk Session)
@@ -402,34 +402,34 @@ Instead of a black screen or scrolling code, show a custom branded boot image:
 The standard Raspberry Pi OS Desktop (LXDE / PIXEL / Wayfire panel) must never load or flash on screen:
 
 * **Option A: Pure Standalone Kiosk (Recommended):**
-  * Configure system to boot into Console Auto-login (User `jonibox`):
+  * Configure system to boot into Console Auto-login (User `jukepi`):
     `sudo raspi-config nonint do_boot_behaviour B2`
-  * Run the Pygame application directly on top of the Linux DRM/KMS framebuffer or via a minimal, borderless Wayland compositor like `cage` or minimal X11 (`xinit /home/jonibox/jonibox.py -- -nocursor`).
+  * Run the Pygame application directly on top of the Linux DRM/KMS framebuffer or via a minimal, borderless Wayland compositor like `cage` or minimal X11 (`xinit /home/jukepi/jukepi.py -- -nocursor`).
 * **Option B: Windowed Desktop Strip-Down:**
   * If running under the standard X11 session:
-    Remove the panel autostart (`/etc/xdg/lxsession/LXDE-pi/autostart`) and disable the desktop manager (`@pcmanfm --desktop --profile LXDE-pi`), running only the full-screen Python process with `@python3 /home/jonibox/jonibox.py`.
+    Remove the panel autostart (`/etc/xdg/lxsession/LXDE-pi/autostart`) and disable the desktop manager (`@pcmanfm --desktop --profile LXDE-pi`), running only the full-screen Python process with `@python3 /home/jukepi/jukepi.py`.
 
-### 10.4 Systemd Kiosk Autostart Service (`jonibox.service`)
+### 10.4 Systemd Kiosk Autostart Service (`jukepi.service`)
 
 The application runs as a managed, auto-restarting systemd service:
 
-Create `/etc/systemd/system/jonibox.service`:
+Create `/etc/systemd/system/jukepi.service`:
 ```ini
 [Unit]
-Description=JoniBox Jukebox Kiosk Application
+Description=JukePI Jukebox Kiosk Application
 After=network.target sound.target pipewire.service
 Wants=sound.target
 
 [Service]
 Type=simple
-User=jonibox
-Group=jonibox
-WorkingDirectory=/home/jonibox
+User=jukepi
+Group=jukepi
+WorkingDirectory=/home/jukepi
 Environment=DISPLAY=:0
 Environment=XDG_RUNTIME_DIR=/run/user/1000
 Environment=WAYLAND_DISPLAY=wayland-0
 Environment=SDL_AUDIODRIVER=dummy
-ExecStart=/usr/bin/python3 /home/jonibox/jonibox/main.py
+ExecStart=/usr/bin/python3 /home/jukepi/jukepi/main.py
 Restart=always
 RestartSec=2
 StandardOutput=journal
@@ -442,7 +442,7 @@ WantedBy=graphical.target
 Enable and activate:
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl enable jonibox.service
+sudo systemctl enable jukepi.service
 ```
 
 ---
@@ -451,7 +451,7 @@ sudo systemctl enable jonibox.service
 
 To ensure maximum code quality, prevent AI context exhaustion, and allow rigorous manual verification at each phase, execution MUST proceed through sequential milestones:
 
-### Milestone 1: JoniBox Core Modularization (Raspberry Pi) [DONE]
+### Milestone 1: JukePI Core Modularization (Raspberry Pi) [DONE]
 * Refactor the validated prototype into clean, single-responsibility modules:
   - `config_manager.py`: Configuration loading, validation, and defaults.
   - `rfid_service.py`: Non-blocking RC522 polling thread with debouncing.
@@ -478,9 +478,9 @@ To ensure maximum code quality, prevent AI context exhaustion, and allow rigorou
   - Multipart upload handler: `POST /api/library/upload`.
 * **Exit Criteria:** API runs alongside the player without audio stutter; endpoints verified via curl or automated tests.
 
-### Milestone 4: Windows Companion App - Core Admin Client (`JoniBox Manager`) [DONE]
+### Milestone 4: Windows Companion App - Core Admin Client (`JukePI Manager`) [DONE]
 * Build the CustomTkinter desktop application on Windows:
-  - Auto-discovery of JoniBox via mDNS (`jonibox.local:8080`) with connection health indicator.
+  - Auto-discovery of JukePI via mDNS (`jukepi.local:8080`) with connection health indicator.
   - Settings manager: Visual sliders for volume limits, time-pickers for usage hours, and sleep timeout.
   - Live status dashboard: Displays currently playing track, virtual volume, and WiFi strength.
   - One-click actions: Remote reboot, service restart.
@@ -493,118 +493,118 @@ To ensure maximum code quality, prevent AI context exhaustion, and allow rigorou
   - Preview & customization: Editable album title/artist, audiobook toggle (`audiobook`), cover art preview, and interactive per-track selection checkboxes.
   - Tag assignment: One-click **"⚡ Letzte gescannte Kachel von Box übernehmen"** fetching from the Pi API, plus automatic normalization of NFC Tools 7-byte/4-byte hex serials (`normalize_tag_id()`).
   - Downloader & packager: Asynchronous `spotdl` CLI execution with real-time progress and retries (Spotify) or selective file copy (local), zero-padded filename normalization, `album.json` generation, and standardized `cover.jpg`.
-  - Offline staging & deployment: Local preparation queue (*„💾 Lokal vorbereiten (ohne Box)“*) for staging albums without a box connection, plus direct SMB copy (`\\jonibox\Musik\<folder>\`) or REST upload followed by rescan trigger.
-* **Exit Criteria:** Pasting a Spotify link or selecting a local MP3 folder and clicking deploy (directly or from the offline queue) produces a fully functional, playable album on the JoniBox.
+  - Offline staging & deployment: Local preparation queue (*„💾 Lokal vorbereiten (ohne Box)“*) for staging albums without a box connection, plus direct SMB copy (`\\jukepi\Musik\<folder>\`) or REST upload followed by rescan trigger.
+* **Exit Criteria:** Pasting a Spotify link or selecting a local MP3 folder and clicking deploy (directly or from the offline queue) produces a fully functional, playable album on the JukePI.
 
 ### Milestone 6: Final Appliance Polish & Kiosk Deployment (Raspberry Pi) [DONE]
 * Configure the Raspberry Pi as a dedicated, silent consumer appliance:
-  - Setup `jonibox.service` with auto-restart on boot. (was already done - but check the service anyway)
+  - Setup `jukepi.service` with auto-restart on boot. (was already done - but check the service anyway)
   - Configure silent boot in `cmdline.txt` and `config.txt` (disable rainbow screen, kernel logs, blinking cursor).
   - Install and configure custom Plymouth boot splash screen.
   - Disable standard desktop taskbar/desktop environment (direct boot into kiosk).
 * Complete the full setup checklist in `INSTALL.md`.
-* **Exit Criteria:** Powering on the device shows only the custom boot logo before directly entering the JoniBox full-screen kiosk; zero Linux text visible.
+* **Exit Criteria:** Powering on the device shows only the custom boot logo before directly entering the JukePI full-screen kiosk; zero Linux text visible.
 
 ### Milestone 7: Web Radio Tiles (Radio-Kacheln) [DONE]
 * Extend the Pi Core (`library_scanner.py`, `audio_engine.py`, `state_machine.py`, `statistics_manager.py`, `config_manager.py`) to support `type: "radio"` tiles with strict `http://`/`https://` URL validation, `mpv` stream playback + ICY metadata polling, auto-reconnect, and live-compatible statistics.
 * Adapt the Pi Touch UI (`player_screen.py`, `progress_bar.py`, `touch_button.py`) for live radio mode (`● LIVE` status pill, non-scrubbable live bar, hiding Prev/Next buttons on single-station tiles, station zapping on multi-station tiles, and kid-friendly reconnect/error handling).
 * Extend the Pi REST API (`/api/library`, `/api/library/upload`, `/api/status`) for audio-less radio bundles and live radio telemetry.
-* Extend the Windows Companion App (`JoniBox Manager`):
+* Extend the Windows Companion App (`JukePI Manager`):
   - Add 3rd source mode (`📻 Webradio`) inside the existing Importer tab (`spotify_importer_view.py`) featuring curated German kids' presets, `radio-browser.info` search, manual stream URL entry, optional multi-station list, and a `▶ Stream testen` pre-flight check.
   - Update the library list badges, Live Status Dashboard (`status_dashboard.py`), Statistics Dashboard (`statistics_view.py`), and Settings View (`settings_view.py` toggle for `radio.enabled`).
 * Add automated unit tests (`tests/test_radio.py`) and verify whether `INSTALL.md` requires any updates.
-* **Exit Criteria:** Placing a radio tile starts live stream playback with station logo and ICY track info, hides Prev/Next on single-station tiles (while allowing zapping on multi-station tiles), handles disconnects and bedtime locks gracefully, and can be authored/deployed end-to-end from `JoniBox Manager`.
+* **Exit Criteria:** Placing a radio tile starts live stream playback with station logo and ICY track info, hides Prev/Next on single-station tiles (while allowing zapping on multi-station tiles), handles disconnects and bedtime locks gracefully, and can be authored/deployed end-to-end from `JukePI Manager`.
 
 ### Milestone 8: Interactive Track & Station List (Interaktive Track-Liste) [DONE]
 * Extend the Pi Core (`audio_engine.py`, `state_machine.py`, `library_scanner.py`, `statistics_manager.py`):
   - Add `AudioEngine.select_track(index)` to jump directly to any playlist track via `mpv` IPC (`playlist-pos`) and ensure playback is active.
   - Add `StateMachine.select_track(index)` supporting albums, audiobooks (immediately persisting updated progress), and multi-station radio tiles (switching station via `_start_radio_station()`), while respecting lock/bedtime states and reporting manual track skips to `StatisticsManager`.
   - Extend `library_scanner.py` with clean filename-to-title parsing (zero new Pi dependencies, 100% backward compatible with existing albums) and optional parsing of a `"tracks"` metadata array in `album.json`.
-* Implement the Pi Touch UI (`jonibox/ui/widgets/track_list_overlay.py`, `jonibox/ui/screens/player_screen.py`, `jonibox/ui/renderer.py`):
+* Implement the Pi Touch UI (`jukepi/ui/widgets/track_list_overlay.py`, `jukepi/ui/screens/player_screen.py`, `jukepi/ui/renderer.py`):
   - Add a dedicated large button below the album cover on `PlayerScreen` (`Rect(30, 396, 340, 56)`, ≥ 60 px touch hitbox) labeled `≡ Titel (X / Y)`, `≡ Kapitel (X / Y)`, or `≡ Sender (X / Y)` depending on tile type; hide it whenever the tile has `<= 1` item.
   - Build the fullscreen 800×480 `TrackListOverlay` with header (48×48 cover thumbnail, album/tile title, large `✕ Zurück` button), 5–6 large touch rows (~62 px height each), active-item `▶` highlight with auto-scroll on open, combined touch-drag scrolling (~14 px drag-vs-tap threshold) + right-edge `▲`/`▼` page buttons (≥ 64×64 px) + scrollbar, auto-close on selection / tag removal / tag switch / bedtime, and display-wake activity reporting.
-* Optionally enrich `JoniBox Manager` (`spotify_importer.py`) to write optional `"tracks"` metadata (filename, clean title, duration) into `album.json` on future imports without requiring re-upload of existing albums.
+* Optionally enrich `JukePI Manager` (`spotify_importer.py`) to write optional `"tracks"` metadata (filename, clean title, duration) into `album.json` on future imports without requiring re-upload of existing albums.
 * Add automated unit tests (`tests/test_track_list.py`) covering metadata parsing, `AudioEngine.select_track()`, `StateMachine.select_track()` (albums, audiobooks, multi-station radio, bedtime lock), and `TrackListOverlay` touch/drag/paging interactions (with mocked `pygame`).
 * **Exit Criteria:** Tapping the list button on multi-track albums, audiobooks, or multi-station radio tiles opens a responsive fullscreen list pre-scrolled to the active item; tapping any row starts that track/chapter/station immediately and returns to `PlayerScreen`, while single-track and single-station tiles keep the button hidden.
 
 ### Milestone 9: Parent Smartphone Announcements (Eltern-Durchsage vom Smartphone & PC) [DONE]
 * Extend the Pi Core (`config_manager.py`, `announcement_manager.py`, `audio_engine.py`, `state_machine.py`):
   - Add `AnnouncementConfig` (`announcement` section in `config.json` with `enabled`, `min_volume`, `chime_enabled`, `display_hold_seconds`).
-  - Implement `AnnouncementManager` (`jonibox/announcement_manager.py`) providing curated German household presets, pure-Python two-tone WAV chime generation, local German TTS synthesis (`espeak-ng` / `pico2wave` with graceful chime-only visual fallback if no TTS binary is installed), and uploaded smartphone voice-clip handling (`.wav`, `.mp3`, `.ogg`, `.webm`, `.m4a`).
+  - Implement `AnnouncementManager` (`jukepi/announcement_manager.py`) providing curated German household presets, pure-Python two-tone WAV chime generation, local German TTS synthesis (`espeak-ng` / `pico2wave` with graceful chime-only visual fallback if no TTS binary is installed), and uploaded smartphone voice-clip handling (`.wav`, `.mp3`, `.ogg`, `.webm`, `.m4a`).
   - Extend `StateMachine` and `AudioEngine` to interrupt active playback (Album, Audiobook, or Web Radio), wake the display, snapshot the exact playback state (`track_index`, `time_pos`, `radio_station_index`, `is_playing`, and current virtual volume), apply at least `announcement.min_volume` (capped by `volume.max_hardware_limit`), play the chime + announcement audio (bypassing `BEDTIME` lock), hold the fullscreen banner for `display_hold_seconds`, restore the previous virtual volume, and automatically resume the interrupted playback at the exact saved position.
-* Implement the Pi Touch UI (`jonibox/ui/widgets/announcement_overlay.py`, `jonibox/ui/renderer.py`):
+* Implement the Pi Touch UI (`jukepi/ui/widgets/announcement_overlay.py`, `jukepi/ui/renderer.py`):
   - Render a high-contrast fullscreen 800×480 `AnnouncementOverlay` on top of any active screen mode (`IDLE`, `PLAYING`, `TAG_REMOVED_GRACE`, `BEDTIME`, etc.) showing `📢 Durchsage von Mama & Papa`, a large icon/emoji, wrapped announcement text (e.g., `🍽️ Essen ist fertig!`), and a large `✓ Verstanden` button (≥ 60×60 px) to dismiss the banner early once audio completes.
-* Extend the Pi FastAPI Server (`jonibox/api/routes/announce.py`, `jonibox/api/server.py`, `jonibox/api/routes/status.py`):
-  - Serve a zero-install, mobile-first German Web-App at `GET /announce` (`http://jonibox.local:8080/announce`) with one-tap Quick-Buttons, custom Freitext-TTS input, smartphone voice recording / upload (`MediaRecorder` + HTTP-compatible `<input type="file" accept="audio/*" capture>`), and seamless API token handling (`?token=...` stored in `localStorage`).
+* Extend the Pi FastAPI Server (`jukepi/api/routes/announce.py`, `jukepi/api/server.py`, `jukepi/api/routes/status.py`):
+  - Serve a zero-install, mobile-first German Web-App at `GET /announce` (`http://jukepi.local:8080/announce`) with one-tap Quick-Buttons, custom Freitext-TTS input, smartphone voice recording / upload (`MediaRecorder` + HTTP-compatible `<input type="file" accept="audio/*" capture>`), and seamless API token handling (`?token=...` stored in `localStorage`).
   - Expose `GET /api/announce/presets`, `POST /api/announce/tts`, `POST /api/announce/audio`, and `POST /api/announce/dismiss`, and include `"announcement"` status telemetry in `GET /api/status`.
-* Extend the Windows Companion App (`JoniBox Manager` — `status_dashboard.py`, `settings_view.py`, `transport.py`):
+* Extend the Windows Companion App (`JukePI Manager` — `status_dashboard.py`, `settings_view.py`, `transport.py`):
   - Add a `📢 Durchsage senden` card in `status_dashboard.py` with Quick-Preset buttons, custom text input, and a Smartphone Web-App URL / QR-Code dialog (`http://<pi-ip>:8080/announce`).
   - Add announcement configuration controls (`Durchsagen erlauben`, `Mindest-Lautstärke für Durchsagen`, `Gong vor Durchsage`) in `settings_view.py`.
 * Add automated unit tests (`tests/test_announcements.py`) and document optional `espeak-ng` installation in `INSTALL.md`.
-* **Exit Criteria:** Parents can open `http://<pi-ip>:8080/announce` on their smartphone (or use `JoniBox Manager`) to send a one-tap preset, custom TTS text, or recorded voice message; JoniBox wakes its display, shows the fullscreen announcement banner, pauses active music/audiobook/radio, plays the chime + announcement at audible volume (even during bedtime), and automatically resumes the previous playback at the exact position afterward.
+* **Exit Criteria:** Parents can open `http://<pi-ip>:8080/announce` on their smartphone (or use `JukePI Manager`) to send a one-tap preset, custom TTS text, or recorded voice message; JukePI wakes its display, shows the fullscreen announcement banner, pauses active music/audiobook/radio, plays the chime + announcement at audible volume (even during bedtime), and automatically resumes the previous playback at the exact position afterward.
 
 ### Milestone 10: Dynamic Cover Colors (Ambient UI) [DONE]
-* Create `jonibox/ui/ambient_theme.py` (pure Pygame + `colorsys`, zero new Pi dependencies) extracting a dominant dark-mode palette (`bg_top`, `bg_bottom`, `card_tint`, `accent_color`, `cover_glow`) from downscaled `24×24` cover artwork with strict contrast clamping and neutral fallback.
+* Create `jukepi/ui/ambient_theme.py` (pure Pygame + `colorsys`, zero new Pi dependencies) extracting a dominant dark-mode palette (`bg_top`, `bg_bottom`, `card_tint`, `accent_color`, `cover_glow`) from downscaled `24×24` cover artwork with strict contrast clamping and neutral fallback.
 * Pre-render and cache 800×480 gradient surfaces per `(cover_path, mtime)` in `PlayerScreen` / `UIRenderer` for zero per-frame CPU overhead on Raspberry Pi 3B, with ~350 ms crossfade on album switch and subtle header tinting in `TrackListOverlay`.
-* Add `display.ambient_ui_enabled` (`true` by default) in `config_manager.py`, `JoniBox Manager` (`settings_view.py`), and Mobile Web-App settings.
+* Add `display.ambient_ui_enabled` (`true` by default) in `config_manager.py`, `JukePI Manager` (`settings_view.py`), and Mobile Web-App settings.
 * Add automated unit tests (`tests/test_ambient_ui.py`).
 * **Exit Criteria:** Placing any album or radio tile tints the `PlayerScreen` with a harmonious, high-contrast dark gradient derived from `cover.jpg` at steady 30 FPS; monochrome or missing covers fall back cleanly and toggling the setting restores the static dark theme.
 
 ### Milestone 11: Mobile Parent PWA, Trusted Local HTTPS & Alarm Clock (Weckerfunktion) [DONE]
-* Replace `jonibox/api/announce_webapp.py` cleanly (no `/announce` legacy redirect or backward-compatibility debt) with the unified, extensible **JoniBox Parent Mobile Web-App (PWA)** served at root `/` (`http://jonibox:8080/` and `https://jonibox/`), updating `JoniBox Manager`'s QR/URL dialog (`smartphone_announce_dialog.py`) to point directly to `/`.
+* Replace `jukepi/api/announce_webapp.py` cleanly (no `/announce` legacy redirect or backward-compatibility debt) with the unified, extensible **JukePI Parent Mobile Web-App (PWA)** served at root `/` (`http://jukepi:8080/` and `https://jukepi/`), updating `JukePI Manager`'s QR/URL dialog (`smartphone_announce_dialog.py`) to point directly to `/`.
 * Implement a mobile bottom-navigation shell (`🏠 Start`, `📢 Durchsage`, `⏰ Wecker`, `📚 Bibliothek`, `⚙️ Mehr`), `manifest.webmanifest`, app icons, and root-scoped Service Worker (`sw.js`).
 * Implement **Trusted Local HTTPS** (eliminating browser *"Unsicher"* warnings and unlocking PWA installation, Service Workers, native `MediaRecorder`, and Android **Web NFC (`NDEFReader`)** for Milestone 12):
-  - Primary LAN blueprint using a dedicated **JoniBox Local Root CA** (`scripts/setup_https.sh` / `mkcert`) + leaf certificate with SANs (`jonibox`, `jonibox.local`, static LAN IP) served via Caddy reverse proxy on `:443` (or Uvicorn TLS on `:8443`) + one-time CA onboarding page (`GET /setup`, `GET /setup/ca.crt`).
+  - Primary LAN blueprint using a dedicated **JukePI Local Root CA** (`scripts/setup_https.sh` / `mkcert`) + leaf certificate with SANs (`jukepi`, `jukepi.local`, static LAN IP) served via Caddy reverse proxy on `:443` (or Uvicorn TLS on `:8443`) + one-time CA onboarding page (`GET /setup`, `GET /setup/ca.crt`).
   - Document **Let's Encrypt DNS-01** as a zero-client-setup alternative for parents with a custom domain and local DNS override.
-* Implement **Alarm Clock (`Weckerfunktion`)**: new `jonibox/alarm_manager.py` (persisted in `/home/jonibox/alarms.json`) supporting **unlimited (`X`) smartphone-style alarms** (time `HH:MM`, repeat modes: one-shot, daily, or specific weekdays `Mo–So`, quick On/Off toggle per alarm), alarm sounds restricted strictly to local `.mp3` files placed in the repository's `Alarms/` directory (deployed to `/home/jonibox/Alarms/` via `deploy.ps1`, looped via `mpv` with a built-in pure-Python chime fallback only if `Alarms/` is empty or a file is missing), configurable target volume (clamped to `max_hardware_limit`), gentle fade-in ramp, configurable snooze duration & max snooze count, auto-stop safety timeout, and bedtime bypass.
-* Implement fullscreen 800×480 `AlarmOverlay` (`jonibox/ui/widgets/alarm_overlay.py`) with large `☀️ Aufstehen / Aus` and `💤 Noch X Min` buttons, `/api/alarms` + `/api/alarms/sounds` REST routes, `GET /api/status` alarm telemetry, Web-App `⏰ Wecker` tab, and `JoniBox Manager` integration.
+* Implement **Alarm Clock (`Weckerfunktion`)**: new `jukepi/alarm_manager.py` (persisted in `/home/jukepi/alarms.json`) supporting **unlimited (`X`) smartphone-style alarms** (time `HH:MM`, repeat modes: one-shot, daily, or specific weekdays `Mo–So`, quick On/Off toggle per alarm), alarm sounds restricted strictly to local `.mp3` files placed in the repository's `Alarms/` directory (deployed to `/home/jukepi/Alarms/` via `deploy.ps1`, looped via `mpv` with a built-in pure-Python chime fallback only if `Alarms/` is empty or a file is missing), configurable target volume (clamped to `max_hardware_limit`), gentle fade-in ramp, configurable snooze duration & max snooze count, auto-stop safety timeout, and bedtime bypass.
+* Implement fullscreen 800×480 `AlarmOverlay` (`jukepi/ui/widgets/alarm_overlay.py`) with large `☀️ Aufstehen / Aus` and `💤 Noch X Min` buttons, `/api/alarms` + `/api/alarms/sounds` REST routes, `GET /api/status` alarm telemetry, Web-App `⏰ Wecker` tab, and `JukePI Manager` integration.
 * Add automated unit tests (`tests/test_alarms.py`, `tests/test_pwa_webapp.py`) and document HTTPS/CA setup in `INSTALL.md`.
-* **Exit Criteria:** Parents can install JoniBox as a trusted HTTPS PWA on iOS/Android without certificate warnings, create/manage multiple daily or weekday alarms with curated local `.mp3` ringtones from `Alarms/` via `⏰ Wecker`, and JoniBox reliably wakes the child with fade-in audio, snooze/dismiss touch controls, and chime fallback.
+* **Exit Criteria:** Parents can install JukePI as a trusted HTTPS PWA on iOS/Android without certificate warnings, create/manage multiple daily or weekday alarms with curated local `.mp3` ringtones from `Alarms/` via `⏰ Wecker`, and JukePI reliably wakes the child with fade-in audio, snooze/dismiss touch controls, and chime fallback.
 
 ### Milestone 12: Library Editor & Smartphone PWA NFC Tagging [DONE]
 * Support **Desktop Upload (without `tag_id`) → Smartphone PWA NFC Tagging**:
-  - Refactor `LibraryScanner` to maintain dual indexes (`_albums_by_folder` for all valid folders including unassigned `tag_id: ""`, alongside `_library` for assigned RFID playback) and allow empty/omitted `tag_id` in `POST /api/library/upload` and `JoniBox Manager` deploy.
-  - Move `normalize_tag_id()` into a shared `jonibox/nfc_utils.py` module used by both Raspberry Pi backend and `JoniBox Manager`.
-  - Add Smartphone PWA **`📡 Kachel zuweisen`** flow supporting native **Android Chrome Web NFC (`NDEFReader`)** (`event.serialNumber` -> backend `normalize_tag_id()` -> `SimpleMFRC522` decimal ID) plus automatic **iOS Safari / Universal Fallback** (live-polling `/api/status/last-unknown-tag` while tapping the tile onto the JoniBox + hex paste).
-* Add Pi REST API endpoints in `jonibox/api/routes/library.py`: `GET /api/library/{id}/cover` (ETag-cached cover serving), `PATCH /api/library/{id}` (atomic `album.json` metadata & NFC tag reassignment with duplicate-tag HTTP `409` protection + optional `force_reassign`), `PUT /api/library/{id}/cover` (cover upload & square normalization), and `POST /api/library/{id}/reset-progress`.
+  - Refactor `LibraryScanner` to maintain dual indexes (`_albums_by_folder` for all valid folders including unassigned `tag_id: ""`, alongside `_library` for assigned RFID playback) and allow empty/omitted `tag_id` in `POST /api/library/upload` and `JukePI Manager` deploy.
+  - Move `normalize_tag_id()` into a shared `jukepi/nfc_utils.py` module used by both Raspberry Pi backend and `JukePI Manager`.
+  - Add Smartphone PWA **`📡 Kachel zuweisen`** flow supporting native **Android Chrome Web NFC (`NDEFReader`)** (`event.serialNumber` -> backend `normalize_tag_id()` -> `SimpleMFRC522` decimal ID) plus automatic **iOS Safari / Universal Fallback** (live-polling `/api/status/last-unknown-tag` while tapping the tile onto the JukePI + hex paste).
+* Add Pi REST API endpoints in `jukepi/api/routes/library.py`: `GET /api/library/{id}/cover` (ETag-cached cover serving), `PATCH /api/library/{id}` (atomic `album.json` metadata & NFC tag reassignment with duplicate-tag HTTP `409` protection + optional `force_reassign`), `PUT /api/library/{id}/cover` (cover upload & square normalization), and `POST /api/library/{id}/reset-progress`.
 * Implement a **two-tier editing UX**:
   - **Mobile Web-App (`📚 Bibliothek` tab — Lightweight Quick-Editor):** Filter by `⚠️ Noch ohne Kachel`, search/filter library with cover thumbnails, quick edit of `titel`, `interpret`, `audiobook`, NFC `tag_id` (via Web NFC or `⚡ Letzte Kachel übernehmen`), cover photo upload, reset audiobook progress, and delete album.
-  - **Windows `JoniBox Manager` (Full Library Editor):** Everything above plus multi-station radio list editing/testing, track display-title editing (`album.json["tracks"]`), and per-album statistics inspection/reset, while keeping heavy audio workflows (Spotify downloads, local MP3 folder imports, offline staging) desktop-only.
+  - **Windows `JukePI Manager` (Full Library Editor):** Everything above plus multi-station radio list editing/testing, track display-title editing (`album.json["tracks"]`), and per-album statistics inspection/reset, while keeping heavy audio workflows (Spotify downloads, local MP3 folder imports, offline staging) desktop-only.
 * Add automated unit tests (`tests/test_library_editor.py`).
-* **Exit Criteria:** Parents can upload albums from the Windows PC without assigning an NFC tag yet, scan and bind the physical NFC tile directly via the Smartphone PWA (Android Web NFC or iOS/box-tap fallback), and edit metadata, covers, or progress from either PWA or `JoniBox Manager` without re-uploading audio files.
+* **Exit Criteria:** Parents can upload albums from the Windows PC without assigning an NFC tag yet, scan and bind the physical NFC tile directly via the Smartphone PWA (Android Web NFC or iOS/box-tap fallback), and edit metadata, covers, or progress from either PWA or `JukePI Manager` without re-uploading audio files.
 
 ### Milestone 13: Lean Local Metadata & State Backup / Restore [DONE]
 * Implement a lean **Local Metadata & State Snapshot Backup & Restore** pipeline keeping backup archives compact (`~2–15 MB`, `< 5 s`) by excluding multi-GB audio files:
   - `GET /api/backup/snapshot` streams a ZIP containing `config.json` (with `api_token` redacted by default), `alarms.json`, all `music/*/album.json`, `music/*/statistics.json`, all `music/*/cover.jpg`, mascot images, and a `manifest.json` audio file inventory (filenames, sizes, mtimes).
   - `POST /api/backup/restore` supports `dry_run` preview and selective restore flags (`restore_config`, `restore_alarms`, `restore_library_metadata`, `restore_statistics`), flagging any albums whose audio folders are not yet present on disk.
-* Integrate snapshot export/restore directly into the Mobile PWA (`⚙️ Mehr` tab) and Windows `JoniBox Manager` (including an optional local backup folder with rolling snapshot retention).
+* Integrate snapshot export/restore directly into the Mobile PWA (`⚙️ Mehr` tab) and Windows `JukePI Manager` (including an optional local backup folder with rolling snapshot retention).
 * Keep `manifest.json` structured cleanly so full-media incremental sync or self-hosted S3/MinIO uploads can be layered on in a future milestone if needed (explicitly out of scope for Milestone 13).
 * Add automated unit tests (`tests/test_backup.py`).
-* **Exit Criteria:** Parents can export and restore lightweight metadata, cover, tag-mapping, alarm, config, and statistics snapshots in seconds from either their smartphone PWA or Windows `JoniBox Manager`.
+* **Exit Criteria:** Parents can export and restore lightweight metadata, cover, tag-mapping, alarm, config, and statistics snapshots in seconds from either their smartphone PWA or Windows `JukePI Manager`.
 
 ### Milestone 14: Automatic Volume Normalization (ReplayGain / Loudnorm) [DONE]
-* Extend `config_manager.py` (`AudioNormalizationConfig` / `audio_normalization` section) and `AudioEngine` (`jonibox/audio_engine.py`) with native zero-CPU `mpv` ReplayGain (`--replaygain=album|track`, `--replaygain-preamp`, `--replaygain-fallback`, `--replaygain-clip=no`) for local albums and audiobooks, plus conservative real-time leveling (`dynaudnorm` + `radio_gain_db`) exclusively for live Web Radio streams (automatically cleared on local/announcement playback).
-* Extend `JoniBox Manager` (`spotify_importer.py`) to run lossless EBU R128 loudness analysis (`ffmpeg` `ebur128` / `rsgain`) during Spotify and local folder imports and write standard ReplayGain 2.0 tags via `mutagen` without re-encoding, plus a one-click retroactive library scan button for existing albums on the box.
-* Add normalization settings in `JoniBox Manager` (`settings_view.py`) and Mobile PWA (`⚙️ Mehr`), plus unit tests (`tests/test_audio_normalization.py`).
+* Extend `config_manager.py` (`AudioNormalizationConfig` / `audio_normalization` section) and `AudioEngine` (`jukepi/audio_engine.py`) with native zero-CPU `mpv` ReplayGain (`--replaygain=album|track`, `--replaygain-preamp`, `--replaygain-fallback`, `--replaygain-clip=no`) for local albums and audiobooks, plus conservative real-time leveling (`dynaudnorm` + `radio_gain_db`) exclusively for live Web Radio streams (automatically cleared on local/announcement playback).
+* Extend `JukePI Manager` (`spotify_importer.py`) to run lossless EBU R128 loudness analysis (`ffmpeg` `ebur128` / `rsgain`) during Spotify and local folder imports and write standard ReplayGain 2.0 tags via `mutagen` without re-encoding, plus a one-click retroactive library scan button for existing albums on the box.
+* Add normalization settings in `JukePI Manager` (`settings_view.py`) and Mobile PWA (`⚙️ Mehr`), plus unit tests (`tests/test_audio_normalization.py`).
 * **Exit Criteria:** Newly imported and retroactively tagged albums/audiobooks play at consistent perceived loudness via zero-CPU `mpv` ReplayGain, live radio streams are leveled to match local content without clipping, and `volume.max_hardware_limit` remains strictly enforced.
 
 ### Milestone 15: Natural Announcement Voice (Piper TTS) on Raspberry Pi [DONE]
-* Upgrade `AnnouncementManager` (`jonibox/announcement_manager.py`) with offline neural **Piper TTS** (`piper` CLI + local German `.onnx` voice model under `/home/jonibox/assets/piper/`, e.g., `de_DE-thorsten-medium` or `de_DE-kerstin-low`), using the priority fallback chain `piper` → `pico2wave` → `espeak-ng` → chime-only visual fallback, plus local WAV caching for curated `DEFAULT_ANNOUNCEMENT_PRESETS` (instant `< 50 ms` playback on Raspberry Pi 3B).
-* Extend `config.json` (`announcement` section) with `tts_engine` (`"auto" | "piper" | "pico2wave" | "espeak-ng" | "chime_only"`), `piper_model`, and `piper_length_scale`, and expose TTS engine + speech-rate controls in both the Mobile PWA (`⚙️ Mehr`) and Windows `JoniBox Manager` (`settings_view.py`).
+* Upgrade `AnnouncementManager` (`jukepi/announcement_manager.py`) with offline neural **Piper TTS** (`piper` CLI + local German `.onnx` voice model under `/home/jukepi/assets/piper/`, e.g., `de_DE-thorsten-medium` or `de_DE-kerstin-low`), using the priority fallback chain `piper` → `pico2wave` → `espeak-ng` → chime-only visual fallback, plus local WAV caching for curated `DEFAULT_ANNOUNCEMENT_PRESETS` (instant `< 50 ms` playback on Raspberry Pi 3B).
+* Extend `config.json` (`announcement` section) with `tts_engine` (`"auto" | "piper" | "pico2wave" | "espeak-ng" | "chime_only"`), `piper_model`, and `piper_length_scale`, and expose TTS engine + speech-rate controls in both the Mobile PWA (`⚙️ Mehr`) and Windows `JukePI Manager` (`settings_view.py`).
 * Provide an idempotent Pi setup script (`scripts/setup_piper.sh`) and document Piper binary + German `.onnx` voice installation in `INSTALL.md` (keeping large `.onnx` models out of git and routine `deploy.ps1` syncs).
 * Add automated unit tests (`tests/test_piper_tts.py`).
 * **Exit Criteria:** Preset and custom announcements play with a natural offline German Piper voice (falling back cleanly down `piper` → `pico2wave` → `espeak-ng` → chime-only if Piper or its `.onnx` model is absent), and curated presets play instantaneously from cache.
 
 ### Milestone 16: Kid Quick-Reply Buttons & Live Reply Feedback (Teil 2 — Rückantwort) [PLANNED]
 * Extend `config.json` (`announcement` section) with `quick_replies_enabled` (`true` by default).
-* Upgrade `AnnouncementOverlay` (`jonibox/ui/widgets/announcement_overlay.py`) and `StateMachine` (`jonibox/state_machine.py`) with **3 large Kid Quick-Reply buttons** (`👍 Komme gleich!`, `⏳ Noch 5 Min!`, `✓ Okay!`, each `~224×68 px`) that record the child's response, dismiss the banner, and auto-resume playback.
-* Extend `GET /api/status` (`announcement` + `last_announcement` with `announcement_id`, `reply`, `dismissed_by`) and add `GET /api/announce/history` (in-memory ring buffer of the last 5 announcements + replies) so both the Smartphone PWA (`📢 Durchsage` tab, with optional `navigator.vibrate`) and Windows `JoniBox Manager` (`status_dashboard.py`) display live child-reply feedback.
+* Upgrade `AnnouncementOverlay` (`jukepi/ui/widgets/announcement_overlay.py`) and `StateMachine` (`jukepi/state_machine.py`) with **3 large Kid Quick-Reply buttons** (`👍 Komme gleich!`, `⏳ Noch 5 Min!`, `✓ Okay!`, each `~224×68 px`) that record the child's response, dismiss the banner, and auto-resume playback.
+* Extend `GET /api/status` (`announcement` + `last_announcement` with `announcement_id`, `reply`, `dismissed_by`) and add `GET /api/announce/history` (in-memory ring buffer of the last 5 announcements + replies) so both the Smartphone PWA (`📢 Durchsage` tab, with optional `navigator.vibrate`) and Windows `JukePI Manager` (`status_dashboard.py`) display live child-reply feedback.
 * Add automated unit tests (`tests/test_quick_replies.py`).
-* **Exit Criteria:** Tapping any quick-reply button on the JoniBox touchscreen dismisses the banner, resumes playback, and displays the child's reply live in the parent PWA and `JoniBox Manager`.
+* **Exit Criteria:** Tapping any quick-reply button on the JukePI touchscreen dismisses the banner, resumes playback, and displays the child's reply live in the parent PWA and `JukePI Manager`.
 
 ### Milestone 17: Album-Centric Media Discovery, Multi-Source Offline Importer & UI Redesign [DONE]
 * Remove `spotdl` and replace cross-catalog blind matching with direct-origin offline media discovery providers (`youtubei.js` + `yt-dlp` for YouTube Music/YouTube, ARD Audiothek GraphQL API, Apple iTunes Search + RSS/Atom Podcasts, LibriVox/Internet Archive, Universal Link chapter splitting, and local directory inspection).
-* Structure `JoniBox Manager` around a 5-tab top navigation (`📊 Dashboard`, `🔍 Entdecken`, `📚 Bibliothek`, `⏰ Wecker`, `⚙️ Einstellungen`), a 2-stage discovery workflow (responsive card grid -> album detail & track selection), and a dedicated library/offline-staging view.
+* Structure `JukePI Manager` around a 5-tab top navigation (`📊 Dashboard`, `🔍 Entdecken`, `📚 Bibliothek`, `⏰ Wecker`, `⚙️ Einstellungen`), a 2-stage discovery workflow (responsive card grid -> album detail & track selection), and a dedicated library/offline-staging view.
 * **Exit Criteria:** Parents can browse cohesive albums/radio plays/podcasts/audiobooks across direct sources, verify track availability upfront, and deploy normalized ReplayGain-tagged packages offline or to the box.
 
 ### Milestone 18: Electron + React + Mantine Desktop Rewrite, React Mobile PWA & Legacy Removal [DONE] *(Superseded by Cloud Architecture Phases C1–C8)*
@@ -612,28 +612,28 @@ To ensure maximum code quality, prevent AI context exhaustion, and allow rigorou
 
 ### Cloud Architecture v3.0 (Phases C1–C8) [DONE]
 Full architecture and phase breakdown in [`docs/CLOUD_WEBAPP_CONCEPT.md`](docs/CLOUD_WEBAPP_CONCEPT.md):
-* **Phase C1 (`[DONE]`):** `.NET 10` Cloud foundation (`cloud/JoniBox.Cloud.sln`), PostgreSQL 16 + EF Core schema, Keycloak OIDC + PKCE, Just-in-Time household provisioning, invite links, `QuotaService` (5 GiB default), MudBlazor dark-mode shell & PWA, Docker Compose stack.
-* **Phase C2 (`[DONE]`):** Device pairing (`/api/device/pairing/*`, `/pair`, 800×480 QR `PairingScreen`), `WSS /ws/device` gateway, `jonibox/cloud/` Python Device Agent, and Clean Break removal of Pi FastAPI (`jonibox/api/`), `jonibox/web/`, `setup_https.sh`, and `setup_smb.sh`.
+* **Phase C1 (`[DONE]`):** `.NET 10` Cloud foundation (`cloud/JukePI.Cloud.sln`), PostgreSQL 16 + EF Core schema, Keycloak OIDC + PKCE, Just-in-Time household provisioning, invite links, `QuotaService` (5 GiB default), MudBlazor dark-mode shell & PWA, Docker Compose stack.
+* **Phase C2 (`[DONE]`):** Device pairing (`/api/device/pairing/*`, `/pair`, 800×480 QR `PairingScreen`), `WSS /ws/device` gateway, `jukepi/cloud/` Python Device Agent, and Clean Break removal of Pi FastAPI (`jukepi/api/`), `jukepi/web/`, `setup_https.sh`, and `setup_smb.sh`.
 * **Phase C3 (`[DONE]`):** Live Dashboard, volume/config/alarm remote control with offline `SyncJobs` queueing, listening statistics, and device/household settings.
 * **Phase C4 (`[DONE]`):** Parent announcements (German TTS presets, custom text, mobile `MediaRecorder` voice clips via short-lived `EphemeralBlobs` + `StorageCleanupWorker`).
 * **Phase C5 (`[DONE]`):** Persistent multi-box cloud library (`Albums` ↔ `DeviceAlbums`), resumable `Range` + SHA-256 Pi album sync (`.staging/`), delta meta/cover updates, and Android Chrome Web NFC (`NDEFReader`).
 * **Phase C6 (`[DONE]`):** Browser 5 MiB chunked uploads (`chunkedUploader.js`), `TagLibSharp` + `ffprobe` `.m4b` chapter inspection, `SkiaSharp` 600×600 covers, `ffmpeg` ReplayGain 2.0, web radio builder (`RadioBrowserProvider`), and VPS slimming (zero `yt-dlp`/`deno` on VPS).
 * **Phase C7 (`[DONE]`):** Cloud Companion Importer API (`/api/importer/*`, `CompanionTokens` `jb_imp_...`) and slim `.NET 10 WPF` dark-theme Windows Media Importer (`desktop-v2/`).
-* **Phase C8 (`[DONE]`):** Removal of legacy `pwa/` & Electron `desktop/`, simplified `jonibox-install.sh` & `deploy.ps1` (no Samba/FastAPI), compact household/device Cloud Backup ZIP export & restore (`BackupService`, `/api/backup/*`, `Settings → Backup & Export`), test suite hardening (60 Cloud + 18 Importer + 135 Python tests), and updated `INSTALL.md`/`PROJECT.md`.
+* **Phase C8 (`[DONE]`):** Removal of legacy `pwa/` & Electron `desktop/`, simplified `jukepi-install.sh` & `deploy.ps1` (no Samba/FastAPI), compact household/device Cloud Backup ZIP export & restore (`BackupService`, `/api/backup/*`, `Settings → Backup & Export`), test suite hardening (60 Cloud + 18 Importer + 135 Python tests), and updated `INSTALL.md`/`PROJECT.md`.
 
 ---
 
 ## 12. Feature Extension Specification: Web Radio Tiles (Radio-Kacheln)
 
 ### 12.1 Overview, Scope & Extensibility
-Web Radio Tiles allow children to listen to parent-approved internet radio stations (e.g., German kids' radio stations) simply by placing a physical NFC tile on the JoniBox, while maintaining the closed, child-safe appliance philosophy.
+Web Radio Tiles allow children to listen to parent-approved internet radio stations (e.g., German kids' radio stations) simply by placing a physical NFC tile on the JukePI, while maintaining the closed, child-safe appliance philosophy.
 
 * **Scope (Live Web Radio Only):** Initial implementation focuses strictly on live internet radio streams (`type: "radio"`). Podcasts / RSS feeds are intentionally excluded for now to keep playback and UI lean and robust.
 * **Extensible Discriminator:** Introducing a `type` field on tile manifests (`"album"` as the implicit default when omitted, `"radio"` for live streams) keeps the schema cleanly extensible for future content types (e.g., `"podcast"`).
-* **Parent-Curated Whitelist:** Children can never browse or enter arbitrary URLs on the JoniBox; only stations explicitly configured by parents via `JoniBox Manager` and assigned to an NFC tag can be played.
+* **Parent-Curated Whitelist:** Children can never browse or enter arbitrary URLs on the JukePI; only stations explicitly configured by parents via `JukePI Manager` and assigned to an NFC tag can be played.
 
 ### 12.2 Data Model & `album.json` Schema (`library_scanner.py`)
-Radio tiles reuse the existing folder structure under `/home/jonibox/music/<station_slug>/` containing `album.json` and an optional `cover.jpg` (station logo), **without local audio files**.
+Radio tiles reuse the existing folder structure under `/home/jukepi/music/<station_slug>/` containing `album.json` and an optional `cover.jpg` (station logo), **without local audio files**.
 
 * **Backward Compatibility:** If `type` is omitted in `album.json`, the entry defaults to `"album"`. For `type: "radio"`, `audiobook` is always forced to `false`.
 * **Flexible Single/Multi-Station Model:**
@@ -697,11 +697,11 @@ When `current_album.media_type == "radio"`, the 800×480 `PlayerScreen` switches
 * **Error Handling:** If the stream cannot connect (no WiFi or station offline after retries), display a kid-friendly German message (e.g., *„Sender schläft gerade oder kein WLAN.“*) alongside a large **`↻ Nochmal versuchen`** touch button.
 
 ### 12.5 Pi REST API Extensions
-* **`GET /api/library`:** Includes `"type": "album" | "radio"`, `"stream_url"`, and `"stations"` for each entry so `JoniBox Manager` renders appropriate badges and station counts.
+* **`GET /api/library`:** Includes `"type": "album" | "radio"`, `"stream_url"`, and `"stations"` for each entry so `JukePI Manager` renders appropriate badges and station counts.
 * **`GET /api/status`:** Adds `"media_type": "album" | "radio"`, `"is_live": bool`, `"radio_state"` (`"connecting" | "buffering" | "live" | "paused" | "error" | null`), `"station_index"`, and `"station_count"` (plus live ICY title inside `playback.track_title`).
 * **`POST /api/library/upload`:** Accepts audio-less bundles when `album.json` specifies `"type": "radio"` and contains valid `http://`/`https://` stream URL(s), rejecting invalid URL schemes with HTTP `400`.
 
-### 12.6 Parent Companion App (`JoniBox Manager`) Integration
+### 12.6 Parent Companion App (`JukePI Manager`) Integration
 * **3rd Source Mode in Importer Tab (`spotify_importer_view.py`):**
   * Extend `_SOURCE_MODE_LABELS` in the existing **„🎵 Alben-Upload“** tab with **`"📻 Webradio": "radio"`** (no new top-level navigation tab required).
   * Switching to `"📻 Webradio"` adapts the form to display:
@@ -721,11 +721,11 @@ When `current_album.media_type == "radio"`, the 800×480 `PlayerScreen` switches
 ## 13. Feature Extension Specification: Interactive Track & Station List (Interaktive Track-Liste)
 
 ### 13.1 Overview & Scope
-The Interactive Track & Station List lets children browse and jump directly to a specific song, audiobook chapter, or radio station on the JoniBox touchscreen instead of repeatedly tapping the Next button.
+The Interactive Track & Station List lets children browse and jump directly to a specific song, audiobook chapter, or radio station on the JukePI touchscreen instead of repeatedly tapping the Next button.
 
 * **Supported Tile Types:** Applies uniformly to **music albums** (track list), **audiobooks** (chapter list), and **multi-station radio tiles** (station list) whenever `len(items) > 1`.
 * **Automatic Hiding for Single-Item Tiles:** For single-track albums (`len(tracks) <= 1`) and single-station radio tiles (`len(stations) <= 1`), the list trigger button is hidden completely to keep the interface clean.
-* **On-Device Scope:** Implemented on the JoniBox Pi Core and Pygame Touch UI (plus optional `"tracks"` metadata enrichment in `JoniBox Manager` during future uploads). Remote parent track selection via REST API is intentionally deferred as an optional future extension.
+* **On-Device Scope:** Implemented on the JukePI Pi Core and Pygame Touch UI (plus optional `"tracks"` metadata enrichment in `JukePI Manager` during future uploads). Remote parent track selection via REST API is intentionally deferred as an optional future extension.
 
 ### 13.2 Entry Point & Fullscreen Overlay UX (`player_screen.py`, `track_list_overlay.py`)
 * **Trigger Button on `PlayerScreen` (`player_screen.py`):**
@@ -736,7 +736,7 @@ The Interactive Track & Station List lets children browse and jump directly to a
     * Audiobook: **`≡ Kapitel (X / Y)`**
     * Multi-station Radio: **`≡ Sender (X / Y)`**
   * Hidden whenever `Y <= 1` or when playback is in an error or disabled state.
-* **Fullscreen 800×480 Overlay (`jonibox/ui/widgets/track_list_overlay.py`):**
+* **Fullscreen 800×480 Overlay (`jukepi/ui/widgets/track_list_overlay.py`):**
   * **Header Bar (~76 px height):** Shows a 48×48 px album/station cover thumbnail, the album or tile title (cleanly truncated with ellipsis if needed), and a large **`✕ Zurück`** button (≥ 60×60 px) on the top-right.
   * **List Viewport (~404 px height):** Renders full-width rows (~62 px height each, fitting 5–6 large touch targets simultaneously) with zero-padded item number (`01`, `02`, ...), clean track/chapter/station title, and optional duration (`MM:SS` when known) or station subtitle on radio tiles.
   * **Active Item Highlight & Auto-Scroll:** The currently playing item is highlighted with an accent border/background and a **`▶`** indicator. Opening the overlay automatically scrolls so the active item is visible/centered in the viewport.
@@ -785,17 +785,17 @@ The Interactive Track & Station List lets children browse and jump directly to a
   * Calls `notify_user_activity()` and triggers an immediate UI refresh.
 
 ### 13.5 Optional Parent Enrichment & Future Remote Extension
-* **Future Import Enrichment (Optional):** `JoniBox Manager` (`spotify_importer.py`) may write the optional `"tracks"` metadata array into `album.json` on future Spotify and local MP3 imports so newly uploaded albums carry exact titles and durations automatically; already-deployed albums continue working unchanged via filename fallback.
-* **Deferred Remote Control Extension:** Remote parent track selection (`POST /api/playback/select-track` and a track picker in `JoniBox Manager`'s Live Status Dashboard) is deferred for now and can be layered directly onto `StateMachine.select_track(index)` later without architectural changes.
+* **Future Import Enrichment (Optional):** `JukePI Manager` (`spotify_importer.py`) may write the optional `"tracks"` metadata array into `album.json` on future Spotify and local MP3 imports so newly uploaded albums carry exact titles and durations automatically; already-deployed albums continue working unchanged via filename fallback.
+* **Deferred Remote Control Extension:** Remote parent track selection (`POST /api/playback/select-track` and a track picker in `JukePI Manager`'s Live Status Dashboard) is deferred for now and can be layered directly onto `StateMachine.select_track(index)` later without architectural changes.
 
 ---
 
 ## 14. Feature Extension Specification: Parent Smartphone Announcements (Eltern-Durchsage)
 
 ### 14.1 Overview & Design Goals
-The Parent Smartphone Announcement feature turns the JoniBox into a kid-friendly family intercom, allowing parents to send spoken or text-based announcements straight into the child's room from a smartphone or PC.
+The Parent Smartphone Announcement feature turns the JukePI into a kid-friendly family intercom, allowing parents to send spoken or text-based announcements straight into the child's room from a smartphone or PC.
 
-* **Zero-Install Smartphone Experience:** Served directly from the Raspberry Pi's existing FastAPI server (`http://jonibox.local:8080/announce` / `http://<pi-ip>:8080/announce`) as a responsive mobile Web-App that can be pinned to the iOS/Android Home Screen, complemented by a quick-announce card and Smartphone QR/URL helper inside the Windows `JoniBox Manager`.
+* **Zero-Install Smartphone Experience:** Served directly from the Raspberry Pi's existing FastAPI server (`http://jukepi.local:8080/announce` / `http://<pi-ip>:8080/announce`) as a responsive mobile Web-App that can be pinned to the iOS/Android Home Screen, complemented by a quick-announce card and Smartphone QR/URL helper inside the Windows `JukePI Manager`.
 * **Non-Destructive Playback Interruption:** Automatically pauses any active album, audiobook, or live web radio stream, plays a gentle chime and the announcement, and seamlessly resumes playback at the exact saved position afterward.
 * **Parent Priority:** Wakes the sleeping 5" display, guarantees audible playback via a configurable minimum announcement volume, and works even when `BEDTIME` (`usage_limits`) is active.
 
@@ -809,9 +809,9 @@ The Parent Smartphone Announcement feature turns the JoniBox into a kid-friendly
      * `🧥 Wir müssen los – bitte Schuhe anziehen!`
   2. **Custom Text-to-Speech (`Freitext-Vorlesen`):** Parents type any free-form German message (up to 200 characters, e.g., *„Oma und Opa sind da!“*), which is displayed on the 5" screen and read aloud.
   3. **Smartphone Voice Recording / Audio Upload (`Sprachaufnahme`):** Parents record or select a short voice clip (up to 30 seconds / 10 MB in `.wav`, `.mp3`, `.ogg`, `.webm`, or `.m4a` format, playable directly by `mpv` / `ffmpeg`) with an optional display caption (defaulting to *„🎙️ Sprachnachricht von Mama & Papa“*).
-* **Chime & Offline TTS Pipeline (`jonibox/announcement_manager.py`):**
-  * **Pure-Python Notification Gong (`chime.wav`):** Synthesizes a warm, pleasant two-tone sine-wave chime (e.g., `C5 -> G5` with soft envelope) in `/tmp/jonibox_announce/` using Python's standard `wave` + `math` modules—requiring zero external audio assets.
-  * **Offline German TTS:** Invokes `espeak-ng -v de` (or `pico2wave -l de-DE` when available) to render a local `.wav` file into `/tmp/jonibox_announce/`. If no TTS binary is installed (e.g., on a Windows development PC or minimal image), gracefully falls back to playing the notification chime while still displaying the fullscreen visual text banner.
+* **Chime & Offline TTS Pipeline (`jukepi/announcement_manager.py`):**
+  * **Pure-Python Notification Gong (`chime.wav`):** Synthesizes a warm, pleasant two-tone sine-wave chime (e.g., `C5 -> G5` with soft envelope) in `/tmp/jukepi_announce/` using Python's standard `wave` + `math` modules—requiring zero external audio assets.
+  * **Offline German TTS:** Invokes `espeak-ng -v de` (or `pico2wave -l de-DE` when available) to render a local `.wav` file into `/tmp/jukepi_announce/`. If no TTS binary is installed (e.g., on a Windows development PC or minimal image), gracefully falls back to playing the notification chime while still displaying the fullscreen visual text banner.
 * **Configuration Schema Extension (`config.json`):**
 
 ```json
@@ -852,10 +852,10 @@ The Parent Smartphone Announcement feature turns the JoniBox into a kid-friendly
   * Central hero area: Large emoji/icon (e.g., `🍽️`, `🦷`, `🛏️`, `🎙️`) and auto-wrapped, high-legibility German message text (`huge` / `title` font).
   * Footer area: Shows **`🔊 Durchsage läuft …`** while audio is playing, and a large **`✓ Verstanden`** touch button (≥ 60×60 px) to dismiss the overlay early and immediately trigger auto-resume.
 
-### 14.5 Pi REST API & Zero-Install Smartphone Web-App (`jonibox/api/routes/announce.py`)
+### 14.5 Pi REST API & Zero-Install Smartphone Web-App (`jukepi/api/routes/announce.py`)
 * **`GET /announce` (Public HTML Entry Point):**
   * Serves a self-contained, responsive mobile HTML5/CSS/JS Web-App (dark child-friendly theme, large touch buttons).
-  * The HTML page itself is served without requiring a custom HTTP header so any smartphone browser can open `http://jonibox.local:8080/announce` (or `http://<pi-ip>:8080/announce?token=<api_token>`) directly; the page JavaScript reads `?token=` on first visit, persists it in `localStorage`, and attaches `X-API-Token` to all `/api/announce/*` requests.
+  * The HTML page itself is served without requiring a custom HTTP header so any smartphone browser can open `http://jukepi.local:8080/announce` (or `http://<pi-ip>:8080/announce?token=<api_token>`) directly; the page JavaScript reads `?token=` on first visit, persists it in `localStorage`, and attaches `X-API-Token` to all `/api/announce/*` requests.
   * **Voice Recording over HTTP & HTTPS:** Combines in-browser `MediaRecorder` (when available) with a mobile-native `<input type="file" accept="audio/*" capture>` fallback so voice recording works reliably on iOS Safari and Android Chrome even over plain local `http://`.
 * **`GET /api/announce/presets`:** Returns the list of curated German quick-announcement presets (`id`, `icon`, `text`, `label`).
 * **`POST /api/announce/tts`:** Triggers a preset or custom text announcement:
@@ -870,9 +870,9 @@ The Parent Smartphone Announcement feature turns the JoniBox into a kid-friendly
 
 * **`POST /api/announce/audio`:** `multipart/form-data` endpoint accepting an uploaded audio clip (`file`), optional `text` caption, `icon`, and `resume_playback` flag.
 * **`POST /api/announce/dismiss`:** Immediately stops/dismisses an active announcement and triggers playback restoration.
-* **`GET /api/status` Extension:** Includes `"announcement": {"active": false, "text": "", "icon": "", "phase": null}` so both the smartphone Web-App and `JoniBox Manager` show live feedback while an announcement is playing.
+* **`GET /api/status` Extension:** Includes `"announcement": {"active": false, "text": "", "icon": "", "phase": null}` so both the smartphone Web-App and `JukePI Manager` show live feedback while an announcement is playing.
 
-### 14.6 Windows Companion App (`JoniBox Manager`) Integration
+### 14.6 Windows Companion App (`JukePI Manager`) Integration
 * **Live Status Dashboard (`status_dashboard.py`):**
   * Adds a **`📢 Durchsage senden`** section with one-click preset buttons, a custom text entry + **`📢 Vorlesen`** button, and a **`📱 Smartphone-App`** button displaying the direct mobile URL (`http://<pi-ip>:8080/announce`) and QR code for instant phone pairing.
 * **Settings View (`settings_view.py`):**
@@ -889,7 +889,7 @@ Dynamic Cover Colors (*Ambient UI*) give the 5-inch 800×480 IPS display a polis
 * **Zero New Pi Dependencies:** Implemented purely with `pygame` + Python's standard `colorsys` module (no Pillow, NumPy, or ColorThief dependency required on the Raspberry Pi).
 * **Steady 30 FPS on Raspberry Pi 3B:** Color extraction and 800×480 gradient rendering run **once per cover change**, never per frame.
 
-### 15.2 Color Extraction & Contrast Algorithm (`jonibox/ui/ambient_theme.py`)
+### 15.2 Color Extraction & Contrast Algorithm (`jukepi/ui/ambient_theme.py`)
 * **`AmbientPalette` Dataclass:**
   * `bg_top: tuple[int, int, int]` — Upper gradient color (deep, desaturated cover tone).
   * `bg_bottom: tuple[int, int, int]` — Lower gradient color (even darker anchor tone for grounded bottom controls).
@@ -922,18 +922,18 @@ Dynamic Cover Colors (*Ambient UI*) give the 5-inch 800×480 IPS display a polis
     }
   }
   ```
-* Toggleable from both `JoniBox Manager` (`settings_view.py` — *„Dynamische Cover-Farben (Ambient UI)“*) and the Mobile Web-App (`⚙️ Mehr`).
+* Toggleable from both `JukePI Manager` (`settings_view.py` — *„Dynamische Cover-Farben (Ambient UI)“*) and the Mobile Web-App (`⚙️ Mehr`).
 
 ---
 
 ## 16. Feature Extension Specification: Mobile Parent PWA, Trusted Local HTTPS & Alarm Clock (Weckerfunktion)
 
 ### 16.1 Unified Mobile Parent Web-App (`GET /`) & Extensible Navigation Shell
-To turn the JoniBox into a smartphone-friendly family hub without requiring a PC, Milestone 9's temporary `jonibox/api/announce_webapp.py` is cleanly replaced (no legacy `/announce` route or redirect debt) by a modular **Mobile Parent Web-App** hosted directly at root `/` (`http://jonibox:8080/` and `https://jonibox/`).
+To turn the JukePI into a smartphone-friendly family hub without requiring a PC, Milestone 9's temporary `jukepi/api/announce_webapp.py` is cleanly replaced (no legacy `/announce` route or redirect debt) by a modular **Mobile Parent Web-App** hosted directly at root `/` (`http://jukepi:8080/` and `https://jukepi/`).
 
 ```text
 ┌─────────────────────────────────────────────┐
-│ 🎵 JoniBox  ● Verbunden   [▶ Die drei ??? ] │  ← Persistent Mini-Player Bar
+│ 🎵 JukePI  ● Verbunden   [▶ Die drei ??? ] │  ← Persistent Mini-Player Bar
 ├─────────────────────────────────────────────┤
 │                                             │
 │   Active View Container (scrollable)        │
@@ -949,64 +949,64 @@ To turn the JoniBox into a smartphone-friendly family hub without requiring a PC
 ```
 
 * **Clean Root Entry Point & QR Update:**
-  * `GET /` serves the unified Mobile Parent PWA built into `jonibox/web/index.html`.
-  * `JoniBox Manager`'s QR/URL modal (`SmartphoneQrModal.tsx`) points directly to `https://jonibox/` (or `http://<pi-ip>:8080/`).
-* **Compiled React + Mantine Frontend Architecture (`pwa/` -> `jonibox/web/`):**
-  * Authored in `pwa/` using **React (`^19.2.0`) + TypeScript (`^5.9.0`) + Mantine UI v9** (`@mantine/core`, `@mantine/hooks`, `@mantine/modals`, `@mantine/notifications`, `lucide-react`) + **TanStack Query** and compiled via Vite (`npm run build`) directly into `jonibox/web/` — **no Node.js, npm, or bundler is required on the Raspberry Pi itself**.
-  * `deploy.ps1` runs Step 1/5 (`cd pwa && npm run build`, pass `-SkipWebBuild` to skip) automatically before packaging `jonibox/` and uploading to the Pi.
-  * Modular typed client & views under `pwa/src/`: `api.ts`, `types.ts`, `theme.ts`, `App.tsx`, and views (`HomeView.tsx`, `AnnounceView.tsx`, `AlarmsView.tsx`, `LibraryView.tsx`, `SettingsView.tsx`), served statically by FastAPI (`jonibox/api/server.py`).
+  * `GET /` serves the unified Mobile Parent PWA built into `jukepi/web/index.html`.
+  * `JukePI Manager`'s QR/URL modal (`SmartphoneQrModal.tsx`) points directly to `https://jukepi/` (or `http://<pi-ip>:8080/`).
+* **Compiled React + Mantine Frontend Architecture (`pwa/` -> `jukepi/web/`):**
+  * Authored in `pwa/` using **React (`^19.2.0`) + TypeScript (`^5.9.0`) + Mantine UI v9** (`@mantine/core`, `@mantine/hooks`, `@mantine/modals`, `@mantine/notifications`, `lucide-react`) + **TanStack Query** and compiled via Vite (`npm run build`) directly into `jukepi/web/` — **no Node.js, npm, or bundler is required on the Raspberry Pi itself**.
+  * `deploy.ps1` runs Step 1/5 (`cd pwa && npm run build`, pass `-SkipWebBuild` to skip) automatically before packaging `jukepi/` and uploading to the Pi.
+  * Modular typed client & views under `pwa/src/`: `api.ts`, `types.ts`, `theme.ts`, `App.tsx`, and views (`HomeView.tsx`, `AnnounceView.tsx`, `AlarmsView.tsx`, `LibraryView.tsx`, `SettingsView.tsx`), served statically by FastAPI (`jukepi/api/server.py`).
 * **Token Handling (`?token=...`):**
-  * Visiting `https://jonibox/?token=<api_token>` (or scanning the QR code shown in `JoniBox Manager`) stores the token in `localStorage`, strips it from the browser URL via `history.replaceState`, and attaches `X-API-Token` to every `/api/*` `fetch()` call.
+  * Visiting `https://jukepi/?token=<api_token>` (or scanning the QR code shown in `JukePI Manager`) stores the token in `localStorage`, strips it from the browser URL via `history.replaceState`, and attaches `X-API-Token` to every `/api/*` `fetch()` call.
 
 ### 16.2 Progressive Web App (PWA) Architecture
 * **`GET /manifest.webmanifest`:**
-  * `name`: `"JoniBox Eltern-App"`, `short_name`: `"JoniBox"`, `start_url`: `"/"`, `scope`: `"/"`, `display`: `"standalone"`, `background_color`: `"#10141a"`, `theme_color`: `"#1a2332"`, plus `192×192` and `512×512` PNG app icons (including `maskable` variant).
-* **Service Worker (`GET /sw.js`, `pwa/public/sw.js` -> `jonibox-pwa-v5`, root scope `/`):**
+  * `name`: `"JukePI Eltern-App"`, `short_name`: `"JukePI"`, `start_url`: `"/"`, `scope`: `"/"`, `display`: `"standalone"`, `background_color`: `"#10141a"`, `theme_color`: `"#1a2332"`, plus `192×192` and `512×512` PNG app icons (including `maskable` variant).
+* **Service Worker (`GET /sw.js`, `pwa/public/sw.js` -> `jukepi-pwa-v5`, root scope `/`):**
   * **Root Shell & Manifest (`Network-First`):** Handles `navigate` requests, `/`, and `/manifest.webmanifest` network-first (falling back to cache when offline) so updated Vite index/asset hashes take effect immediately after `.\deploy.ps1` without being masked by stale cached HTML.
   * **Hashed Assets & Icons (`Cache-First` + background revalidation):** Serves `/web/assets/*` and `/web/icons/*` from cache with background updates for instant cold-starts when pinned to iOS/Android Home Screens.
   * **API & Onboarding Endpoints (Bypassed):** `/api/*` and `/setup*` always bypass Service Worker caching so live playback telemetry, mutations, and certificate onboarding are never stale.
-  * **Offline Fallback:** Displays a clear German notice (*„JoniBox ist gerade nicht erreichbar – bist du im Heim-WLAN?“*) with a retry button when outside the home network.
+  * **Offline Fallback:** Displays a clear German notice (*„JukePI ist gerade nicht erreichbar – bist du im Heim-WLAN?“*) with a retry button when outside the home network.
 * **HTTPS Feature Unlocks:** Serving the PWA over trusted HTTPS unlocks native `navigator.mediaDevices.getUserMedia` + `MediaRecorder` directly in iOS Safari and Android Chrome (for voice announcements) **as well as** Android Chrome **Web NFC (`NDEFReader`)** for direct smartphone NFC tile tagging (Section 17.1).
 
 ### 16.3 Trusted Local HTTPS Strategy (Eliminating Browser "Unsicher" Warnings)
 Modern mobile browsers (iOS Safari, Android Chrome) **refuse** to install a PWA, register a Service Worker, or allow microphone access (`MediaRecorder`) over insecure `http://` (outside `localhost`) or untrusted self-signed certificates. Public CAs like Let's Encrypt HTTP-01 cannot issue certificates for `.local` hostnames or private LAN IPs (`192.168.x.x`).
 
-#### Primary Recommended Blueprint: Dedicated JoniBox Local Root CA + Caddy Reverse Proxy
+#### Primary Recommended Blueprint: Dedicated JukePI Local Root CA + Caddy Reverse Proxy
 This works **100% offline in any home LAN**, requires no external domain, and produces zero browser warnings once installed on each parent phone:
 
 1. **Dedicated Local Root CA & Automated Leaf Renewal (`scripts/setup_https.sh`):**
-   * Generates a **JoniBox Local Root CA** (`jonibox-rootCA.crt`, ECDSA P-256, 10-year validity, stored in `/etc/jonibox/certs/rootCA.key` with `0600` permissions — private key **never** downloadable).
-   * Issues a leaf certificate (`jonibox.crt` / `jonibox.key`) with strict modern browser compliance (**397-day validity** $\le 398$ days required by Apple iOS/macOS, `keyUsage = digitalSignature, keyEncipherment`, `extendedKeyUsage = serverAuth`) and full **Subject Alternative Names (SANs)**:
-     * `DNS:jonibox`
-     * `DNS:jonibox.local`
+   * Generates a **JukePI Local Root CA** (`jukepi-rootCA.crt`, ECDSA P-256, 10-year validity, stored in `/etc/jukepi/certs/rootCA.key` with `0600` permissions — private key **never** downloadable).
+   * Issues a leaf certificate (`jukepi.crt` / `jukepi.key`) with strict modern browser compliance (**397-day validity** $\le 398$ days required by Apple iOS/macOS, `keyUsage = digitalSignature, keyEncipherment`, `extendedKeyUsage = serverAuth`) and full **Subject Alternative Names (SANs)**:
+     * `DNS:jukepi`
+     * `DNS:jukepi.local`
      * `IP:<static-pi-lan-ip>` (detected or configured during setup)
-   * Note: Prefer `mkcert` or a clean idempotent `openssl` script + a monthly `systemd` timer (`jonibox-cert-renew.timer`) that automatically renews the leaf certificate before expiry (and re-runs if the Pi's LAN IP changes).
+   * Note: Prefer `mkcert` or a clean idempotent `openssl` script + a monthly `systemd` timer (`jukepi-cert-renew.timer`) that automatically renews the leaf certificate before expiry (and re-runs if the Pi's LAN IP changes).
 2. **Reverse Proxy Architecture (Port `443` → FastAPI `127.0.0.1:8080`):**
-   * **Caddy** (recommended; single lightweight static binary on ARM/Bookworm, or `nginx` as alternative) terminates TLS on port `443` (`https://jonibox/` and `https://jonibox.local/`) and proxies traffic cleanly to Uvicorn on `8080`.
-   * Port `80` serves a lightweight redirect to `https://jonibox/` (except `/setup` and `/setup/ca.crt`, which remain reachable over HTTP `80` / `8080` so a new phone can download the Root CA certificate before trusting HTTPS).
-   * FastAPI continues listening on `:8080` (or via Caddy) so existing `JoniBox Manager` LAN discovery continues working seamlessly, while `LocalNetworkTransport` gains optional `use_https` + custom CA trust bundle support.
+   * **Caddy** (recommended; single lightweight static binary on ARM/Bookworm, or `nginx` as alternative) terminates TLS on port `443` (`https://jukepi/` and `https://jukepi.local/`) and proxies traffic cleanly to Uvicorn on `8080`.
+   * Port `80` serves a lightweight redirect to `https://jukepi/` (except `/setup` and `/setup/ca.crt`, which remain reachable over HTTP `80` / `8080` so a new phone can download the Root CA certificate before trusting HTTPS).
+   * FastAPI continues listening on `:8080` (or via Caddy) so existing `JukePI Manager` LAN discovery continues working seamlessly, while `LocalNetworkTransport` gains optional `use_https` + custom CA trust bundle support.
 3. **One-Time Parent Onboarding (`GET /setup` & `GET /setup/ca.crt`):**
-   * Opening `http://jonibox:8080/setup` (or scanning the QR code from `JoniBox Manager`) serves a German step-by-step wizard with a one-tap **`📜 JoniBox Zertifikat laden (.crt)`** download button and platform instructions:
-     * **iOS / iPadOS:** Tip *„Zulassen“* → *Einstellungen → Allgemein → VPN & Geräteverwaltung → JoniBox Root CA installieren* → *Einstellungen → Allgemein → Info → Zertifikatsvertrauenseinstellungen → Vollständiges Vertrauen aktivieren*.
-     * **Android:** *Einstellungen → Sicherheit → Verschlüsselung & Anmeldedaten → Zertifikat installieren → CA-Zertifikat* → `jonibox-rootCA.crt` wählen.
-     * **Windows:** Doppelklick auf `jonibox-rootCA.crt` → *Zertifikat installieren → Lokaler Computer → Vertrauenswürdige Stammzertifizierungsstellen* (optional automatisiert via `JoniBox Manager`).
-   * Once trusted, `https://jonibox/` shows a clean lock icon with zero warnings and enables **"Zum Home-Bildschirm hinzufügen"** / PWA install.
+   * Opening `http://jukepi:8080/setup` (or scanning the QR code from `JukePI Manager`) serves a German step-by-step wizard with a one-tap **`📜 JukePI Zertifikat laden (.crt)`** download button and platform instructions:
+     * **iOS / iPadOS:** Tip *„Zulassen“* → *Einstellungen → Allgemein → VPN & Geräteverwaltung → JukePI Root CA installieren* → *Einstellungen → Allgemein → Info → Zertifikatsvertrauenseinstellungen → Vollständiges Vertrauen aktivieren*.
+     * **Android:** *Einstellungen → Sicherheit → Verschlüsselung & Anmeldedaten → Zertifikat installieren → CA-Zertifikat* → `jukepi-rootCA.crt` wählen.
+     * **Windows:** Doppelklick auf `jukepi-rootCA.crt` → *Zertifikat installieren → Lokaler Computer → Vertrauenswürdige Stammzertifizierungsstellen* (optional automatisiert via `JukePI Manager`).
+   * Once trusted, `https://jukepi/` shows a clean lock icon with zero warnings and enables **"Zum Home-Bildschirm hinzufügen"** / PWA install.
 
 #### Alternative Blueprint: Let's Encrypt DNS-01 (Zero Client CA Setup)
 For advanced home networks where parents already own a domain and run local DNS (e.g., Fritz!Box DNS rebind / Pi-hole / AdGuard Home):
-* Configure a subdomain such as `jonibox.meinedomain.de` pointing **exclusively** to the Pi's private LAN IP (`192.168.x.x`) — **no router port forwarding required**.
+* Configure a subdomain such as `jukepi.meinedomain.de` pointing **exclusively** to the Pi's private LAN IP (`192.168.x.x`) — **no router port forwarding required**.
 * Caddy obtains and auto-renews a publicly trusted Let's Encrypt certificate via the **DNS-01 challenge** (Cloudflare, Hetzner, Route53, etc.).
 * **Benefit:** Zero certificate installation on any smartphone or PC; **Trade-off:** Requires owning a domain and DNS API token, so the Local Root CA remains the default zero-cost blueprint.
 
-### 16.4 Alarm Clock Data Model, Local `Alarms/` Directory & Persistence (`jonibox/alarm_manager.py`, `/home/jonibox/alarms.json`)
-To keep the alarm clock simple, deterministic, and 100% independent of WiFi or library albums, alarm ringtones are restricted exclusively to local `.mp3` files stored in a dedicated `Alarms/` directory at the repository root (deployed automatically to `/home/jonibox/Alarms/` via `deploy.ps1`).
+### 16.4 Alarm Clock Data Model, Local `Alarms/` Directory & Persistence (`jukepi/alarm_manager.py`, `/home/jukepi/alarms.json`)
+To keep the alarm clock simple, deterministic, and 100% independent of WiFi or library albums, alarm ringtones are restricted exclusively to local `.mp3` files stored in a dedicated `Alarms/` directory at the repository root (deployed automatically to `/home/jukepi/Alarms/` via `deploy.ps1`).
 
 * **Curated `Alarms/` Directory & Sound Discovery:**
   * Parents drop a small collection of `.mp3` ringtones into `Alarms/` (e.g., `Alarms/vogelgezwitscher.mp3`, `Alarms/sanfter_gong.mp3`, `Alarms/guten_morgen.mp3`).
-  * `deploy.ps1` packages `"Alarms"` alongside `jonibox/` and `assets/` so every deployment keeps `/home/jonibox/Alarms/` in sync on the Raspberry Pi.
-  * `AlarmManager.list_available_sounds()` scans `/home/jonibox/Alarms/` (sorted alphabetically) for `.mp3` files and derives clean display labels from filenames while enforcing strict single-basename validation (no subdirectories or path traversal).
-* **Multi-Alarm Data Model (`/home/jonibox/alarms.json`):**
-  * Supports creating and managing an **arbitrary number (`X`) of independent alarms** stored atomically (`os.replace`) in `/home/jonibox/alarms.json`:
+  * `deploy.ps1` packages `"Alarms"` alongside `jukepi/` and `assets/` so every deployment keeps `/home/jukepi/Alarms/` in sync on the Raspberry Pi.
+  * `AlarmManager.list_available_sounds()` scans `/home/jukepi/Alarms/` (sorted alphabetically) for `.mp3` files and derives clean display labels from filenames while enforcing strict single-basename validation (no subdirectories or path traversal).
+* **Multi-Alarm Data Model (`/home/jukepi/alarms.json`):**
+  * Supports creating and managing an **arbitrary number (`X`) of independent alarms** stored atomically (`os.replace`) in `/home/jukepi/alarms.json`:
 
 ```json
 {
@@ -1057,11 +1057,11 @@ To keep the alarm clock simple, deterministic, and 100% independent of WiFi or l
    * Bypasses `BEDTIME` lock when `bypass_bedtime == true` (default `true` so a `06:45` alarm still rings if `morning_start` is `07:00`).
    * Interrupts any currently active playback cleanly; if an announcement is actively playing, defers alarm audio by a few seconds until the announcement finishes.
 3. **Looped MP3 Playback, Gentle Fade-In & Hardware Cap:**
-   * Loads `/home/jonibox/Alarms/<sound>` into `mpv` with `loop-file=inf` (reset back to `"no"` once the alarm stops) so short ringtone clips play continuously until dismissed or snoozed.
+   * Loads `/home/jukepi/Alarms/<sound>` into `mpv` with `loop-file=inf` (reset back to `"no"` once the alarm stops) so short ringtone clips play continuously until dismissed or snoozed.
    * Starts playback at `5%` virtual volume and interpolates linearly up to `target_volume` over `fade_in_seconds` (`0–120 s`), always respecting `volume.max_hardware_limit`.
 4. **Missing-File Chime Fallback:**
    * Because alarm sounds are strictly local `.mp3` files in `Alarms/`, there is zero network or library-album failure surface; only if `Alarms/` is empty or the configured `.mp3` file is missing on disk does `StateMachine` fall back automatically to the built-in pure-Python notification chime so an alarm never fails silently.
-5. **Fullscreen `AlarmOverlay` (`jonibox/ui/widgets/alarm_overlay.py`):**
+5. **Fullscreen `AlarmOverlay` (`jukepi/ui/widgets/alarm_overlay.py`):**
    * Top-level 800×480 overlay featuring a warm sunrise backdrop, large digital clock (`06:45`), alarm label + icon (`⏰ Schultag`), snooze badge when snoozed (`💤 Schlummern (1/3) – klingelt um 06:50`), and two oversized touch buttons ($\ge 80\text{ px}$ height):
      * **`☀️ Aufstehen / Aus`:** Stops alarm playback immediately and transitions cleanly back to `IDLE` (or `BEDTIME` if still outside usage hours).
      * **`💤 Noch X Min`:** Pauses alarm audio, schedules `snooze_until = now + snooze_minutes * 60`, increments `snooze_count`, and hides/minimizes when `snooze_count >= max_snooze_count`.
@@ -1077,7 +1077,7 @@ To keep the alarm clock simple, deterministic, and 100% independent of WiFi or l
 | `PUT` | `/api/alarms/{id}` | Update an existing alarm |
 | `DELETE` | `/api/alarms/{id}` | Delete an alarm |
 | `POST` | `/api/alarms/{id}/toggle` | Quick enable/disable switch (`enabled: true/false`) |
-| `POST` | `/api/alarms/{id}/test` | Trigger a short live test ring on the JoniBox |
+| `POST` | `/api/alarms/{id}/test` | Trigger a short live test ring on the JukePI |
 | `POST` | `/api/alarms/snooze` | Remotely snooze an actively ringing alarm |
 | `POST` | `/api/alarms/dismiss` | Remotely stop an actively ringing or snoozed alarm |
 
@@ -1085,44 +1085,44 @@ To keep the alarm clock simple, deterministic, and 100% independent of WiFi or l
   * Clean list of all `X` configured alarms showing large `HH:MM` time, optional label, human-readable repeat summary (*„Einmalig“*, *„Täglich“*, *„Mo–Fr“*, *„Sa, So“*, or *„Mi“*), selected `.mp3` sound name, and an instant On/Off toggle switch—mirroring native iOS/Android clock apps.
   * **`+ Neuer Wecker`** button opens a compact editor with native time picker (`<input type="time">`), quick repeat presets (*„Einmalig“*, *„Täglich“*, *„Mo–Fr“*, *„Wochenende“*) plus individual `Mo Di Mi Do Fr Sa So` pills, `Alarms/` sound selector + **`▶ Anhören`** test trigger, and sliders for volume, fade-in, and snooze minutes.
 * **`GET /api/status` Extension:** Adds `"alarm": {"state": "idle" | "ringing" | "snoozed", "active_alarm_id": null, "label": "", "snooze_count": 0, "snooze_until": null, "next_alarm": {"id": "...", "label": "...", "time": "06:45", "in_seconds": 31200} | null}`.
-* **`JoniBox Manager` Integration:** Displays the next scheduled alarm in `status_dashboard.py` and provides an alarm overview/editor alongside the primary smartphone `⏰ Wecker` tab.
+* **`JukePI Manager` Integration:** Displays the next scheduled alarm in `status_dashboard.py` and provides an alarm overview/editor alongside the primary smartphone `⏰ Wecker` tab.
 
 ---
 
 ## 17. Feature Extension Specification: Library Editor & Smartphone PWA NFC Tagging
 
 ### 17.1 Seamless "PC Upload → Smartphone NFC Tagging" Workflow
-Parents often prepare or download multiple albums in `JoniBox Manager` on their PC before physically crafting or labeling the resin NFC tiles. To eliminate walking back and forth with blank tiles between the PC and the child's room, albums can be uploaded **without an NFC tag (`tag_id: ""`)** and tagged afterward directly from the Smartphone PWA.
+Parents often prepare or download multiple albums in `JukePI Manager` on their PC before physically crafting or labeling the resin NFC tiles. To eliminate walking back and forth with blank tiles between the PC and the child's room, albums can be uploaded **without an NFC tag (`tag_id: ""`)** and tagged afterward directly from the Smartphone PWA.
 
 ```text
 ┌───────────────────────────┐     1. Upload without tag_id     ┌───────────────────────────┐
-│   JoniBox Manager (PC)    │ ───────────────────────────────► │  JoniBox (Raspberry Pi)   │
+│   JukePI Manager (PC)    │ ───────────────────────────────► │  JukePI (Raspberry Pi)   │
 │ Spotify / MP3 / Webradio  │   album.json ("tag_id": "")      │ Stored as unassigned      │
 └───────────────────────────┘                                  │ (assigned: false)         │
                                                                └─────────────▲─────────────┘
                                                                              │ 3. PATCH /api/library/{id}
 ┌───────────────────────────┐     2. Scan physical tile                      │    tag_id: "04:A2:3B:5C:..."
 │   Smartphone PWA (HTTPS)  │ ◄───────────────────────────────  [NFC Tile] ──┘
-│ • Android: Web NFC Reader │   (or tap tile on JoniBox for iOS fallback)
+│ • Android: Web NFC Reader │   (or tap tile on JukePI for iOS fallback)
 │ • iOS: Live Box-Tap Poll  │
 └───────────────────────────┘
 ```
 
-1. **Tag-Free Upload (`JoniBox Manager` & `POST /api/library/upload`):**
+1. **Tag-Free Upload (`JukePI Manager` & `POST /api/library/upload`):**
    * `tag_id` becomes optional during upload/deploy. If omitted or empty, `album.json` is written with `"tag_id": ""` and the folder is indexed on the Raspberry Pi as an unassigned album (`assigned: false`) without being reachable via RFID playback yet.
 2. **Smartphone PWA Discovery (`📚 Bibliothek`):**
    * Displays a dedicated **`⚠️ Noch ohne Kachel (X)`** filter chip and banner badge listing newly uploaded albums waiting for a physical tile.
 3. **Platform-Adaptive NFC Scanning (`📡 Kachel zuweisen`):**
-   * **Android Chrome (HTTPS PWA — Primary):** Checks `if ("NDEFReader" in window)` and offers a one-tap **`📱 Kachel ans Handy halten`** scan button. Holding the blank NTAG213/215 tile to the back of the smartphone reads `event.serialNumber` (e.g., `04:a2:3b:5c:12:34:56`) directly in the browser—no external app (like NFC Tools) and no touching the JoniBox hardware required.
-   * **iOS Safari & Universal Fallback:** Because Apple WebKit/iOS Safari does not expose the Web NFC API (`NDEFReader`), the PWA automatically displays **`⚡ Kachel auf JoniBox legen`** (live-polling `GET /api/status/last-unknown-tag` every 800 ms while the modal is open, capturing the UID the moment the child/parent places the tile onto the JoniBox) alongside a manual hex/decimal input field.
-4. **Shared Backend Normalization (`jonibox/nfc_utils.py`):**
-   * `normalize_tag_id()` is extracted from `jonibox_manager/spotify_importer.py` into a shared `jonibox/nfc_utils.py` module imported by both the Pi backend and `JoniBox Manager`.
+   * **Android Chrome (HTTPS PWA — Primary):** Checks `if ("NDEFReader" in window)` and offers a one-tap **`📱 Kachel ans Handy halten`** scan button. Holding the blank NTAG213/215 tile to the back of the smartphone reads `event.serialNumber` (e.g., `04:a2:3b:5c:12:34:56`) directly in the browser—no external app (like NFC Tools) and no touching the JukePI hardware required.
+   * **iOS Safari & Universal Fallback:** Because Apple WebKit/iOS Safari does not expose the Web NFC API (`NDEFReader`), the PWA automatically displays **`⚡ Kachel auf JukePI legen`** (live-polling `GET /api/status/last-unknown-tag` every 800 ms while the modal is open, capturing the UID the moment the child/parent places the tile onto the JukePI) alongside a manual hex/decimal input field.
+4. **Shared Backend Normalization (`jukepi/nfc_utils.py`):**
+   * `normalize_tag_id()` is extracted from `jukepi_manager/spotify_importer.py` into a shared `jukepi/nfc_utils.py` module imported by both the Pi backend and `JukePI Manager`.
    * Both Web NFC serials (`04:a2:3b:5c:12:34:56`) and direct `SimpleMFRC522` decimal IDs are normalized deterministically into the exact integer UID format produced by the Pi's RC522 reader (`SimpleMFRC522`).
 
-### 17.2 Responsibility Split: Mobile Web-App vs. Windows `JoniBox Manager`
-Rather than making the Mobile Web-App read-only, JoniBox uses a **two-tier editor model**: quick everyday fixes and NFC tile tagging happen directly on the parent's phone, while heavy media/audio operations stay on the Windows desktop app.
+### 17.2 Responsibility Split: Mobile Web-App vs. Windows `JukePI Manager`
+Rather than making the Mobile Web-App read-only, JukePI uses a **two-tier editor model**: quick everyday fixes and NFC tile tagging happen directly on the parent's phone, while heavy media/audio operations stay on the Windows desktop app.
 
-| Capability | Mobile Web-App (`📚 Bibliothek`) | Windows `JoniBox Manager` | Rationale |
+| Capability | Mobile Web-App (`📚 Bibliothek`) | Windows `JukePI Manager` | Rationale |
 |---|---|---|---|
 | Browse, search & filter (`Alle`, `⚠️ Ohne Kachel`, `🎵`/`📖`/`📻`) | ✅ Yes | ✅ Yes | Instant overview of unassigned uploads and existing tiles |
 | Smartphone NFC Scan (`NDEFReader` on Android) + Box-Tap Poll | ✅ Yes | Box-Tap Poll only | Phones already have an integrated NFC reader |
@@ -1136,17 +1136,17 @@ Rather than making the Mobile Web-App read-only, JoniBox uses a **two-tier edito
 | Spotify import, local MP3 folder import, offline staging | ❌ No | ✅ Yes | Requires `spotdl`, `ffmpeg`, `mutagen`, and local disk staging |
 | Per-album playback statistics & reset | ❌ Summary only | ✅ Full dashboard + reset | Detailed analytics suited for larger desktop view |
 
-### 17.3 Pi Core & REST API Extensions (`library_scanner.py`, `jonibox/api/routes/library.py`)
+### 17.3 Pi Core & REST API Extensions (`library_scanner.py`, `jukepi/api/routes/library.py`)
 * **Dual-Index `LibraryScanner`:**
   * `LibraryScanner` maintains `_library: dict[str, Album]` (keyed by non-empty `tag_id` for O(1) RFID lookup) **and** `_albums_by_folder: dict[str, Album]` (keyed by folder name, containing **all** valid albums including unassigned `tag_id == ""` uploads).
   * `LibraryScanner.get_all_albums()` (or `get_library_entries()`) exposes all folders so unassigned albums appear in `GET /api/library` with `"assigned": false`, while never matching an empty RFID read during playback.
 * **`POST /api/library/upload` Update:**
   * Accepts omitted or empty `tag_id` (`tag_id: ""`), writing a valid unassigned `album.json` and indexing it in `_albums_by_folder`.
 * **`GET /api/library/{id}/cover`:**
-  * Serves the album's `cover.jpg` directly over HTTP with `ETag` (based on file size + `mtime`) and `Cache-Control` headers so the Mobile Web-App and `JoniBox Manager` render cover thumbnails without SMB access. Returns `404` when no cover exists.
+  * Serves the album's `cover.jpg` directly over HTTP with `ETag` (based on file size + `mtime`) and `Cache-Control` headers so the Mobile Web-App and `JukePI Manager` render cover thumbnails without SMB access. Returns `404` when no cover exists.
 * **`PATCH /api/library/{id}`:**
-  * Performs a partial, atomic update of `album.json` (`titel`, `interpret`, `audiobook`, `tag_id`, and optionally `tracks` / `stations` / `stream_url` when supplied by `JoniBox Manager`).
-  * Runs `jonibox.nfc_utils.normalize_tag_id()` on `tag_id` so Android Web NFC serials and NFC Tools hex strings are converted consistently on the backend.
+  * Performs a partial, atomic update of `album.json` (`titel`, `interpret`, `audiobook`, `tag_id`, and optionally `tracks` / `stations` / `stream_url` when supplied by `JukePI Manager`).
+  * Runs `jukepi.nfc_utils.normalize_tag_id()` on `tag_id` so Android Web NFC serials and NFC Tools hex strings are converted consistently on the backend.
   * **Tag Collision Protection:** If a non-empty `tag_id` is already assigned to another album, returns `HTTP 409 Conflict` including the conflicting album's `id` and `titel`. Passing `"force_reassign": true` clears `tag_id` (`""`) on the previous owner before assigning the target album.
   * **State Preservation:** Preserves `saved_track_index`, `saved_time_pos`, and `statistics.json` intact across metadata edits, then triggers `library_scanner.scan()` immediately.
   * **Active Playback Guard:** If the edited album is currently playing and `tag_id` was changed or cleared, updates `current_album` metadata cleanly (or stops playback gracefully if its tag no longer matches).
@@ -1160,7 +1160,7 @@ Rather than making the Mobile Web-App read-only, JoniBox uses a **two-tier edito
   * Top search bar + filter chips (**`Alle`**, **`⚠️ Ohne Kachel`**, **`🎵 Alben`**, **`📖 Hörbücher`**, **`📻 Radio`**).
   * Album cards showing `56×56` cover thumbnail (`/api/library/{id}/cover`), title, artist, type badge, NFC tag badge (or amber `⚠️ Keine Kachel` badge with a quick **`📡 Zuweisen`** button), and audiobook progress indicator.
   * Tapping a card opens a clean **„Kachel bearbeiten“** bottom sheet/drawer with editable fields, **`📱 Kachel ans Handy halten`** (when Web NFC is supported), **`⚡ Letzte gescannte Kachel übernehmen`** (live-polling fallback), **`📷 Cover ändern`**, **`↺ Hörbuch-Fortschritt zurücksetzen`**, and **`🗑️ Kachel löschen`** (with explicit confirmation prompt).
-* **Windows `JoniBox Manager` (`spotify_importer_view.py` / Library List):**
+* **Windows `JukePI Manager` (`spotify_importer_view.py` / Library List):**
   * Allows leaving `tag_id` empty during Spotify/local/radio deployment (*„Ohne Kachel hochladen (später per Handy zuweisen)“*).
   * Adds an **`✏️ Bearbeiten`** action button next to each deployed library row opening a modal editor supporting full metadata, track display-title editing, multi-station radio editing, cover swap, progress reset, and NFC tag reassignment.
 
@@ -1169,7 +1169,7 @@ Rather than making the Mobile Web-App read-only, JoniBox uses a **two-tier edito
 ## 18. Feature Extension Specification: Lean Local Metadata & State Backup & Restore
 
 ### 18.1 Design Goal & Scope
-A mature JoniBox library easily grows to **5–25+ GB** of `.mp3`/`.m4a` audio files. Creating monolithic multi-GB ZIP backups on a Raspberry Pi 3B would stress RAM, wear out the SD card, and cause HTTP timeouts.
+A mature JukePI library easily grows to **5–25+ GB** of `.mp3`/`.m4a` audio files. Creating monolithic multi-GB ZIP backups on a Raspberry Pi 3B would stress RAM, wear out the SD card, and cause HTTP timeouts.
 
 Milestone 13 intentionally stays lean and practical: it focuses strictly on **local Lightweight Metadata & State Snapshots** (**~2–15 MB**, **< 5 seconds**), backing up 100% of irreproducible configuration and library curation while excluding raw audio blobs:
 
@@ -1182,9 +1182,9 @@ Milestone 13 intentionally stays lean and practical: it focuses strictly on **lo
   * `manifest.json` (inventory of all album folders and audio filenames with `size_bytes` and `mtime_epoch`)
 
 ### 18.2 Snapshot Archive Structure & Pi REST API (`/api/backup/*`)
-* **Snapshot ZIP Layout (`jonibox-snapshot-YYYY-MM-DD_HHMM.zip`):**
+* **Snapshot ZIP Layout (`jukepi-snapshot-YYYY-MM-DD_HHMM.zip`):**
   ```text
-  jonibox-snapshot-2026-11-25_2130.zip
+  jukepi-snapshot-2026-11-25_2130.zip
   ├── snapshot_meta.json         # Schema version, created_at, device_name, pi_hostname
   ├── config.json                # Sensitive secrets (api_token) redacted by default
   ├── alarms.json                # All configured alarms
@@ -1196,18 +1196,18 @@ Milestone 13 intentionally stays lean and practical: it focuses strictly on **lo
           ├── statistics.json    # Listening stats
           └── cover.jpg          # Album/station cover art
   ```
-* **Pi REST Endpoints (`jonibox/api/routes/backup.py`):**
+* **Pi REST Endpoints (`jukepi/api/routes/backup.py`):**
   * **`GET /api/backup/snapshot`:** Generates and streams the compact snapshot ZIP directly using Python `zipfile` (`ZIP_DEFLATED` on JSONs, `ZIP_STORED` on already-compressed JPEGs for minimal Pi CPU usage) without buffering the entire archive in RAM.
   * **`POST /api/backup/restore`:** Accepts a snapshot ZIP plus granular flags (`restore_config`, `restore_alarms`, `restore_library_metadata`, `restore_statistics`, `dry_run`).
     * When `dry_run=true`, returns a clean preview summary (matched albums on disk, radio tiles that can be restored immediately without audio files, albums whose audio folders are missing on disk, and config/alarm diffs).
     * Restores selected files atomically (`os.replace`) and triggers `library_scanner.scan()`.
 * **Credential Safety Rule:** Exported `config.json` snapshots redact `network.api_token` by default (`include_secrets=false`) so snapshots can be stored safely on smartphones or local PC folders.
 
-### 18.3 Parent Client UX (Mobile PWA & `JoniBox Manager`)
+### 18.3 Parent Client UX (Mobile PWA & `JukePI Manager`)
 * **Mobile PWA (`⚙️ Mehr` tab):**
   * One-tap **`💾 Snapshot herunterladen`** button saving the `.zip` snapshot directly onto the parent's phone (iOS Files / Android Downloads).
   * **`♻️ Snapshot wiederherstellen`** upload picker running `dry_run=true` first to display a German confirmation summary before applying changes.
-* **Windows `JoniBox Manager`:**
+* **Windows `JukePI Manager`:**
   * One-click **`💾 Backup-Snapshot speichern`** into a configurable local backup folder (with optional rolling retention, e.g., keep last `10` snapshots) and a simple **Restore Wizard** (`dry_run` preview + selective checkboxes).
 
 ### 18.4 Future Extensibility (Out of Scope for Milestone 13)
@@ -1218,7 +1218,7 @@ Full multi-GB audio backups and remote cloud/object-storage uploads (e.g., to a 
 ## 19. Feature Extension Specification: Automatic Volume Normalization (ReplayGain / Loudnorm)
 
 ### 19.1 Overview & Design Goals
-Audio sources on JoniBox vary drastically in mastered loudness: commercial Spotify pop tracks, quiet children's audiobooks, legacy local MP3s, and broadcast-compressed web radio stations can easily differ by **10–18 dB**. Automatic Volume Normalization prevents sudden volume jumps when the child switches NFC tiles.
+Audio sources on JukePI vary drastically in mastered loudness: commercial Spotify pop tracks, quiet children's audiobooks, legacy local MP3s, and broadcast-compressed web radio stations can easily differ by **10–18 dB**. Automatic Volume Normalization prevents sudden volume jumps when the child switches NFC tiles.
 
 * **Zero Audible Pumping on Audiobooks:** Spoken-word audiobooks contain natural pauses and quiet passages; aggressive dynamic range compression (`loudnorm` / `dynaudnorm`) must **never** be applied to local audiobooks or music albums.
 * **Negligible Pi 3B CPU Overhead:** Local playback uses **`mpv`'s built-in ReplayGain metadata engine** (pure scalar gain adjustment, ~0% extra CPU).
@@ -1227,17 +1227,17 @@ Audio sources on JoniBox vary drastically in mastered loudness: commercial Spoti
 ### 19.2 Hybrid Normalization Architecture
 
 #### A. Local Albums & Audiobooks: Lossless ReplayGain 2.0 + Native `mpv` Playback
-1. **Playback Engine (`jonibox/audio_engine.py`):**
+1. **Playback Engine (`jukepi/audio_engine.py`):**
    * Configures `mpv` both at startup and dynamically at runtime via IPC `set_property` (no `mpv` restart required when parents toggle settings):
      * `replaygain`: `"album"` (default — preserves intended quiet-vs-loud track dynamics inside an album/audiobook) or `"track"`, or `"no"` when disabled.
      * `replaygain-preamp`: Configurable offset in dB (default `0.0`).
      * `replaygain-fallback`: Safety gain applied to **untagged** local files (default `-3.0` dB so legacy loud MP3s without tags don't blast louder than ReplayGain-normalized `-18 LUFS` albums).
      * `replaygain-clip`: `"no"` (always prevents positive ReplayGain boost from digitally clipping peaks).
-2. **Lossless Tagging on Import (`jonibox_manager/spotify_importer.py`):**
-   * During both **Spotify imports** (`spotdl`) and **Local Directory imports**, `JoniBox Manager` runs an EBU R128 loudness pass (`ffmpeg -af ebur128` / `rsgain`) targeting **`-18.0 LUFS`** (ReplayGain 2.0 reference).
+2. **Lossless Tagging on Import (`jukepi_manager/spotify_importer.py`):**
+   * During both **Spotify imports** (`spotdl`) and **Local Directory imports**, `JukePI Manager` runs an EBU R128 loudness pass (`ffmpeg -af ebur128` / `rsgain`) targeting **`-18.0 LUFS`** (ReplayGain 2.0 reference).
    * Writes standard ReplayGain 2.0 tags (`REPLAYGAIN_ALBUM_GAIN`, `REPLAYGAIN_ALBUM_PEAK`, `REPLAYGAIN_TRACK_GAIN`, `REPLAYGAIN_TRACK_PEAK`) directly into `.mp3` (ID3v2 `TXXX`), `.ogg`/`.flac` (Vorbis comments), and `.m4a` (MP4 freeform atoms) via `mutagen` — **zero audio re-encoding, zero quality loss**.
-3. **Retroactive Batch Analysis (`JoniBox Manager`):**
-   * Optional maintenance button (*„🔊 Bestehende Bibliothek normalisieren (ReplayGain)“*) scans already-deployed albums over SMB (`\\jonibox\Musik\`) and adds missing ReplayGain tags in-place without re-uploading files.
+3. **Retroactive Batch Analysis (`JukePI Manager`):**
+   * Optional maintenance button (*„🔊 Bestehende Bibliothek normalisieren (ReplayGain)“*) scans already-deployed albums over SMB (`\\jukepi\Musik\`) and adds missing ReplayGain tags in-place without re-uploading files.
 
 #### B. Live Web Radio Streams: Conservative Real-Time Leveling (`dynaudnorm`)
 * Live internet radio streams carry no ReplayGain tags and are typically broadcast-mastered much louder than `-18 LUFS`.
@@ -1264,7 +1264,7 @@ Extend `config.json` and `ConfigManager` with an `audio_normalization` section:
 ```
 
 ### 19.4 UI Controls & Verification
-* **Settings Controls (`JoniBox Manager` `settings_view.py` & Mobile PWA `⚙️ Mehr`):**
+* **Settings Controls (`JukePI Manager` `settings_view.py` & Mobile PWA `⚙️ Mehr`):**
   * Toggle: **`"Automatische Lautstärke-Anpassung (ReplayGain)"`** (`audio_normalization.enabled`)
   * Mode selector: **`"Album-Lautstärke erhalten"`** (`album`) vs. **`"Jeder Titel gleich laut"`** (`track`)
   * Toggle: **`"Webradio-Lautstärke angleichen"`** (`audio_normalization.radio_leveling_enabled`)
@@ -1281,18 +1281,18 @@ Milestone 9 established the parent announcement pipeline using `espeak-ng` / `pi
 
 * **Natural 100%-Offline German Voice:** Integrate **Piper TTS** (fast, lightweight neural VITS ONNX inference running locally on the Raspberry Pi 3B ARM CPU) for clear, friendly German speech without cloud APIs or latency.
 
-### 20.2 Piper TTS Pipeline, Preset Caching & Fallback Chain (`jonibox/announcement_manager.py`)
+### 20.2 Piper TTS Pipeline, Preset Caching & Fallback Chain (`jukepi/announcement_manager.py`)
 * **TTS Engine Priority Chain (`tts_engine == "auto"`):**
   1. **`piper`** (preferred when binary + `.onnx` model exist)
   2. **`pico2wave`** (`-l de-DE`)
   3. **`espeak-ng`** (`-v de`)
   4. **Chime-only visual fallback** (plays notification gong while displaying the fullscreen text banner)
-* **Raspberry Pi 3B Voice Models (`/home/jonibox/assets/piper/`):**
+* **Raspberry Pi 3B Voice Models (`/home/jukepi/assets/piper/`):**
   * Recommended German models: `de_DE-thorsten-medium.onnx` (balanced naturalness & speed) or `de_DE-kerstin-low.onnx` (ultra-fast synthesis on RPi 3B).
-  * Large `.onnx` / `.onnx.json` model files live under `/home/jonibox/assets/piper/` and are installed via `scripts/setup_piper.sh` / documented in `INSTALL.md` (excluded from the git repository to keep it lean).
+  * Large `.onnx` / `.onnx.json` model files live under `/home/jukepi/assets/piper/` and are installed via `scripts/setup_piper.sh` / documented in `INSTALL.md` (excluded from the git repository to keep it lean).
 * **Subprocess Execution:**
   * Invokes `piper --model <onnx_path> --length_scale <scale> --output_file <wav_path>` passing UTF-8 text via `stdin` with a bounded `12 s` timeout, falling back transparently down the priority chain if `piper` fails or times out.
-* **Preset WAV Cache (`/tmp/jonibox_announce/cache/`):**
+* **Preset WAV Cache (`/tmp/jukepi_announce/cache/`):**
   * Curated quick-announcement presets (`DEFAULT_ANNOUNCEMENT_PRESETS`) are synthesized once and cached keyed by `(backend, voice_model, length_scale, preset_id, text)` so repeated household announcements (*„Essen ist fertig!“*, *„Zeit zum Zähneputzen!“*) start playing in `< 50 ms`.
 
 ### 20.3 Configuration Schema Extension (`config.json`)
@@ -1306,7 +1306,7 @@ Extend the `announcement` section in `config.json` and `AnnouncementConfig` (`co
     "chime_enabled": true,
     "display_hold_seconds": 6,
     "tts_engine": "auto",
-    "piper_model": "/home/jonibox/assets/piper/de_DE-thorsten-medium.onnx",
+    "piper_model": "/home/jukepi/assets/piper/de_DE-thorsten-medium.onnx",
     "piper_length_scale": 1.0
   }
 }
@@ -1315,7 +1315,7 @@ Extend the `announcement` section in `config.json` and `AnnouncementConfig` (`co
 ### 20.4 REST API & Settings UI Integration
 * **`POST /api/announce/tts`:** Reads `announcement.tts_engine`, `announcement.piper_model`, and `announcement.piper_length_scale` from `config_manager` and returns `"tts_backend"` (`"piper" | "pico2wave" | "espeak-ng" | "chime_only"`).
 * **`GET /api/announce/presets`:** Returns the preset catalog alongside `"tts"` diagnostics (`configured_engine`, `active_backend`, `available_backends`, `piper_binary_found`, `piper_model_path`, `piper_model_found`).
-* **Mobile PWA (`⚙️ Mehr`) & `JoniBox Manager` (`settings_view.py`):** Expose German controls for selecting `tts_engine` and adjusting `piper_length_scale`.
+* **Mobile PWA (`⚙️ Mehr`) & `JukePI Manager` (`settings_view.py`):** Expose German controls for selecting `tts_engine` and adjusting `piper_length_scale`.
 
 ---
 
@@ -1344,7 +1344,7 @@ Extend the `announcement` section in `config.json` and `AnnouncementConfig` (`co
 }
 ```
 
-### 21.4 REST API & Live Parent Feedback (Smartphone PWA & `JoniBox Manager`)
+### 21.4 REST API & Live Parent Feedback (Smartphone PWA & `JukePI Manager`)
 * **Announcement IDs:** `POST /api/announce/tts` and `POST /api/announce/audio` return a unique `announcement_id` (e.g., `"ann_20261125_234500_a1b2"`).
 * **`GET /api/status` Extension:**
   * Extends `"announcement"` with `"id"` and adds `"last_announcement"`:
@@ -1368,17 +1368,17 @@ Extend the `announcement` section in `config.json` and `AnnouncementConfig` (`co
   * `"dismissed_by"` values: `"child"` (quick-reply or dismiss tap), `"parent"` (`POST /api/announce/dismiss`), or `"timeout"` (`display_hold_seconds` elapsed).
 * **`GET /api/announce/history`:** Returns the last `5` announcements and any child replies from an in-memory ring buffer (zero extra SD card writes).
 * **Live Parent UI Feedback:**
-  * **Smartphone PWA (`📢 Durchsage` tab) & `JoniBox Manager` (`status_dashboard.py`):** Show live status after sending (*`⏳ Wartet auf Antwort …`* → *`👍 Antwort: „Komme gleich!“`* or *`✓ Gesehen / abgelaufen`*), with optional subtle haptic vibration (`navigator.vibrate(100)`) in the PWA when a reply arrives.
+  * **Smartphone PWA (`📢 Durchsage` tab) & `JukePI Manager` (`status_dashboard.py`):** Show live status after sending (*`⏳ Wartet auf Antwort …`* → *`👍 Antwort: „Komme gleich!“`* or *`✓ Gesehen / abgelaufen`*), with optional subtle haptic vibration (`navigator.vibrate(100)`) in the PWA when a reply arrives.
 
 ---
 
 ## 22. Feature Extension Specification: Album-Centric Media Discovery, Multi-Source Offline Importer & UI Redesign [DONE — Milestone 17]
 
-> **Historical Design Blueprint:** See [docs/MEDIA_DISCOVERY_UI_REDESIGN.md](docs/MEDIA_DISCOVERY_UI_REDESIGN.md) for the initial wireframes and provider matrix (originally prototyped in `jonibox_manager/` and now implemented natively in TypeScript inside `desktop/`).
+> **Historical Design Blueprint:** See [docs/MEDIA_DISCOVERY_UI_REDESIGN.md](docs/MEDIA_DISCOVERY_UI_REDESIGN.md) for the initial wireframes and provider matrix (originally prototyped in `jukepi_manager/` and now implemented natively in TypeScript inside `desktop/`).
 
 ### 22.1 Architectural Motivation (Removing `spotdl`)
 * **Eliminating Cross-Catalog Mismatches:** The original Python importer relied on `spotdl`, which queried Spotify metadata and attempted blind text matching against YouTube Music/YouTube via `yt-dlp`. Commercial German audiobooks/radio plays frequently failed to match or failed mid-download.
-* **Strict Offline-First Guarantee:** The Raspberry Pi playback runtime (`jonibox/`) remains **100% local and WiFi-independent** (except explicit live Webradio tiles). Every downloaded album/audiobook still produces standard local `.mp3`/`.m4a` tracks, `cover.jpg` (`>= 500x500`), `album.json`, and lossless ReplayGain 2.0 tags (`-18.0 LUFS`).
+* **Strict Offline-First Guarantee:** The Raspberry Pi playback runtime (`jukepi/`) remains **100% local and WiFi-independent** (except explicit live Webradio tiles). Every downloaded album/audiobook still produces standard local `.mp3`/`.m4a` tracks, `cover.jpg` (`>= 500x500`), `album.json`, and lossless ReplayGain 2.0 tags (`-18.0 LUFS`).
 * **Source = Download Origin:** Only catalogs that directly serve the underlying audio are searched, exposing pre-download track availability (`isAvailable`) before starting any download.
 
 ### 22.2 Unified Multi-Source Offline Provider Layer (`desktop/src/main/services/media/`)
@@ -1388,7 +1388,7 @@ Extend the `announcement` section in `config.json` and `AnnouncementConfig` (`co
 * **Public-Domain Audiobooks (`librivox.ts`):** **LibriVox / Internet Archive** JSON API for German classics & fairy tales.
 * **Universal Link Import & Local Folder Upgrades (`link.ts`, `local.ts`):** Direct link inspection (YouTube Music albums/playlists, YouTube playlists, long YouTube audiobook videos with automatic `ffmpeg` chapter splitting, RSS feeds via `yt-dlp`) plus `music-metadata` inspection, `.m4b` chapter splitting, and ReplayGain 2.0 tagging (`audioNormalizer.ts`) for local directories.
 
-### 22.3 `JoniBox Manager` UI Redesign (`desktop/src/renderer/`)
+### 22.3 `JukePI Manager` UI Redesign (`desktop/src/renderer/`)
 * **5-Tab Top Navigation (`App.tsx`):**
   * `📊 Dashboard` | `🔍 Entdecken` | `📚 Bibliothek` | `⏰ Wecker` | `⚙️ Einstellungen`
 * **2-Stage Discovery Workflow (`MediaDiscoveryView.tsx`):**
@@ -1401,7 +1401,7 @@ Extend the `announcement` section in `config.json` and `AnnouncementConfig` (`co
 ## 23. Modern Web-Stack Architecture (`desktop/` Electron App & `pwa/` React Mobile App) [DONE — Milestone 18]
 
 ### 23.1 Windows Desktop App (`desktop/` — Electron + React + TypeScript + Mantine UI)
-To eliminate UI lags, thread stalls, and CustomTkinter rendering glitches, the entire Windows companion app was ported cleanly from Python (`jonibox_manager/`) to a typed Electron architecture:
+To eliminate UI lags, thread stalls, and CustomTkinter rendering glitches, the entire Windows companion app was ported cleanly from Python (`jukepi_manager/`) to a typed Electron architecture:
 
 * **Process Separation:**
   * **Main Process (`desktop/src/main/`):** Entry point (`index.ts`), typed IPC handlers (`ipc/registerIpc.ts`), mDNS discovery (`discovery.ts`), HTTP/HTTPS & SMB transport (`transport.ts`), ReplayGain analyzer/tagger (`audioNormalizer.ts`), radio browser (`radioBrowser.ts`), binary locator (`binaries.ts`), and media providers (`media/*.ts`).
@@ -1411,17 +1411,17 @@ To eliminate UI lags, thread stalls, and CustomTkinter rendering glitches, the e
   * `npm run dev` — Starts Vite dev server + Electron app (`electron-vite dev`).
   * `npm run typecheck` — TypeScript check for both node and renderer configs.
   * `npm test` — Runs the Vitest unit suite (`desktop/tests/*.test.ts`: `formatters`, `nfcUtils`, `audioNormalizer`, `transport`, `packager`).
-  * `npm run dist:win` — Builds production bundles and packages a portable Windows single `.exe` (`desktop/dist/JoniBoxManager.exe` via `electron-builder --win portable`).
+  * `npm run dist:win` — Builds production bundles and packages a portable Windows single `.exe` (`desktop/dist/JukePIManager.exe` via `electron-builder --win portable`).
 
-### 23.2 Mobile Parent PWA (`pwa/` -> `jonibox/web/` — React + TypeScript + Mantine UI)
-* **Source & Build Output:** Authored in `pwa/src/` (`App.tsx`, `api.ts`, `types.ts`, `theme.ts`, `HomeView.tsx`, `AnnounceView.tsx`, `AlarmsView.tsx`, `LibraryView.tsx`, `SettingsView.tsx`) using React 19, Mantine UI v9, and TanStack Query, compiling via `npm run build` (`tsc --noEmit && vite build`) directly into `jonibox/web/`.
-* **Deployment Automation (`deploy.ps1`):** Step 1/5 runs `npm run build` in `pwa/` automatically before packaging and uploading `jonibox/` to the Raspberry Pi (`-SkipWebBuild` available when skipping frontend rebuilds).
-* **Service Worker Caching (`pwa/public/sw.js` -> `jonibox-pwa-v5`):** Uses **Network-First** for HTML navigations (`navigate`, `/`, `/manifest.webmanifest`) so browser clients pick up new builds immediately after `.\deploy.ps1`, **Cache-First** for hashed Vite `/web/assets/*` and `/web/icons/*`, and bypasses caching for `/api/*` and `/setup*`.
+### 23.2 Mobile Parent PWA (`pwa/` -> `jukepi/web/` — React + TypeScript + Mantine UI)
+* **Source & Build Output:** Authored in `pwa/src/` (`App.tsx`, `api.ts`, `types.ts`, `theme.ts`, `HomeView.tsx`, `AnnounceView.tsx`, `AlarmsView.tsx`, `LibraryView.tsx`, `SettingsView.tsx`) using React 19, Mantine UI v9, and TanStack Query, compiling via `npm run build` (`tsc --noEmit && vite build`) directly into `jukepi/web/`.
+* **Deployment Automation (`deploy.ps1`):** Step 1/5 runs `npm run build` in `pwa/` automatically before packaging and uploading `jukepi/` to the Raspberry Pi (`-SkipWebBuild` available when skipping frontend rebuilds).
+* **Service Worker Caching (`pwa/public/sw.js` -> `jukepi-pwa-v5`):** Uses **Network-First** for HTML navigations (`navigate`, `/`, `/manifest.webmanifest`) so browser clients pick up new builds immediately after `.\deploy.ps1`, **Cache-First** for hashed Vite `/web/assets/*` and `/web/icons/*`, and bypasses caching for `/api/*` and `/setup*`.
 
 ### 23.3 Legacy Codebase Cleanup
-* Removed `jonibox_manager/`, Windows PyInstaller specs (`build_windows.ps1`, `JoniBoxManager.spec`, legacy `build/`/`dist/`), and desktop-only Python tests (`test_media_discovery.py`, `test_milestone4.py`, `test_milestone5.py`).
-* Removed the legacy standalone vanilla JS files (`app.js`, `api.js`, `views/*.js`) in favor of `pwa/` compiling into `jonibox/web/`.
-* Cleaned `requirements.txt` down to Raspberry Pi core, FastAPI backend, and Python test dependencies (`Pillow`, `fastapi`, `uvicorn`, `python-multipart`, `httpx`), updating mixed Python tests in `tests/` so zero `jonibox_manager` or `customtkinter` references remain.
+* Removed `jukepi_manager/`, Windows PyInstaller specs (`build_windows.ps1`, `JukePIManager.spec`, legacy `build/`/`dist/`), and desktop-only Python tests (`test_media_discovery.py`, `test_milestone4.py`, `test_milestone5.py`).
+* Removed the legacy standalone vanilla JS files (`app.js`, `api.js`, `views/*.js`) in favor of `pwa/` compiling into `jukepi/web/`.
+* Cleaned `requirements.txt` down to Raspberry Pi core, FastAPI backend, and Python test dependencies (`Pillow`, `fastapi`, `uvicorn`, `python-multipart`, `httpx`), updating mixed Python tests in `tests/` so zero `jukepi_manager` or `customtkinter` references remain.
 
 
 

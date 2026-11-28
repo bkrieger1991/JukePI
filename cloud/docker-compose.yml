@@ -6,15 +6,15 @@ services:
     profiles: ["local-db"]
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-jonibox}
-      POSTGRES_USER: ${POSTGRES_USER:-jonibox}
+      POSTGRES_DB: ${POSTGRES_DB:-jukepi}
+      POSTGRES_USER: ${POSTGRES_USER:-jukepi}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
     volumes:
       - pg_data:/var/lib/postgresql/data
     ports:
       - "127.0.0.1:5432:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-jonibox} -d ${POSTGRES_DB:-jonibox}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-jukepi} -d ${POSTGRES_DB:-jukepi}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -28,7 +28,7 @@ services:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
       ConnectionStrings__Default: ${ConnectionStrings__Default}
       Database__AutoMigrate: ${Database__AutoMigrate:-true}
-      Cloud__PublicBaseUrl: ${Cloud__PublicBaseUrl:-https://jonibox.example.com}
+      Cloud__PublicBaseUrl: ${Cloud__PublicBaseUrl:-https://jukepi.example.com}
       Keycloak__Authority: ${Keycloak__Authority}
       Keycloak__ClientId: ${Keycloak__ClientId}
       Keycloak__ClientSecret: ${Keycloak__ClientSecret:-}
@@ -59,7 +59,7 @@ services:
       web:
         condition: service_healthy
     environment:
-      JONIBOX_DOMAIN: ${JONIBOX_DOMAIN:-jonibox.example.com}
+      JUKEPI_DOMAIN: ${JUKEPI_DOMAIN:-jukepi.example.com}
     ports:
       - "80:80"
       - "443:443"

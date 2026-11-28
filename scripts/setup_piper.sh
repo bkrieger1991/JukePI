@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Idempotent offline Piper TTS binary and German voice model installer for JoniBox.
+# Idempotent offline Piper TTS binary and German voice model installer for JukePI.
 set -euo pipefail
 
-JONIBOX_USER="${JONIBOX_USER:-${SUDO_USER:-jonibox}}"
-if [[ "$JONIBOX_USER" == "root" ]]; then
-  JONIBOX_USER="jonibox"
+JUKEPI_USER="${JUKEPI_USER:-${SUDO_USER:-jukepi}}"
+if [[ "$JUKEPI_USER" == "root" ]]; then
+  JUKEPI_USER="jukepi"
 fi
 
-INSTALL_DIR="${JONIBOX_PIPER_INSTALL_DIR:-/opt/piper}"
-PIPER_DIR="${JONIBOX_PIPER_DIR:-/home/${JONIBOX_USER}/assets/piper}"
-PIPER_RELEASE_TAG="${JONIBOX_PIPER_RELEASE_TAG:-2023.11.14-2}"
-PIPER_VOICES_REV="${JONIBOX_PIPER_VOICES_REV:-v1.0.0}"
+INSTALL_DIR="${JUKEPI_PIPER_INSTALL_DIR:-/opt/piper}"
+PIPER_DIR="${JUKEPI_PIPER_DIR:-/home/${JUKEPI_USER}/assets/piper}"
+PIPER_RELEASE_TAG="${JUKEPI_PIPER_RELEASE_TAG:-2023.11.14-2}"
+PIPER_VOICES_REV="${JUKEPI_PIPER_VOICES_REV:-v1.0.0}"
 VOICE_CHOICE="thorsten"
 FORCE_DOWNLOAD=0
 
@@ -35,12 +35,12 @@ while (($# > 0)); do
       cat <<'USAGE'
 Usage: sudo ./scripts/setup_piper.sh [OPTIONS]
 
-Installs the offline Piper TTS binary and German ONNX voice models for JoniBox
+Installs the offline Piper TTS binary and German ONNX voice models for JukePI
 on Raspberry Pi OS (Debian 12 Bookworm, 32-bit armv7l or 64-bit aarch64).
 
 Options:
   --voice <name>       Voice selection: thorsten (default), kerstin, or both
-  --piper-dir <path>   Destination folder for .onnx voice models (default: /home/jonibox/assets/piper)
+  --piper-dir <path>   Destination folder for .onnx voice models (default: /home/jukepi/assets/piper)
   --install-dir <path> Destination folder for Piper binary (default: /opt/piper)
   --force              Re-download Piper binary and voice models even if present
   -h, --help           Show this help message and exit
@@ -177,9 +177,9 @@ if [[ "$VOICE_CHOICE" == "kerstin" || "$VOICE_CHOICE" == "both" ]]; then
   download_voice "de_DE-kerstin-low" "de/de_DE/kerstin/low"
 fi
 
-if id "$JONIBOX_USER" >/dev/null 2>&1; then
-  JONIBOX_GROUP="$(id -gn "$JONIBOX_USER")"
-  run_root chown -R "${JONIBOX_USER}:${JONIBOX_GROUP}" "$PIPER_DIR"
+if id "$JUKEPI_USER" >/dev/null 2>&1; then
+  JUKEPI_GROUP="$(id -gn "$JUKEPI_USER")"
+  run_root chown -R "${JUKEPI_USER}:${JUKEPI_GROUP}" "$PIPER_DIR"
 fi
 
 TEST_MODEL="${PIPER_DIR}/de_DE-thorsten-medium.onnx"

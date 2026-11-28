@@ -1,0 +1,2007 @@
+@page "/settings"
+@attribute [Authorize]
+@implements IAsyncDisposable
+@using System.Text.Json.Serialization
+@using JukePI.Cloud.Web.Components.Shared
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject IHouseholdContext HouseholdContext
+@inject IHouseholdInviteService InviteService
+@inject ICompanionTokenService CompanionTokenService
+@inject IDeviceCommandService CommandService
+@inject IDeviceOtaService OtaService
+@inject IDeviceMascotService MascotService
+@inject IPairingService PairingService
+@inject ISyncQueueService SyncQueue
+@inject IDeviceEventBus EventBus
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<PageTitle>Einstellungen – JukePI</PageTitle>
+
+<div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-4">
+    <div>
+        <MudText Typo="Typo.h4" Style="font-weight: 700;">Einstellungen</MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary">
+            @(_device is not null ? $"Aktive Box: {_device.Name} · Haushalt: {HouseholdContext.HouseholdName}" : HouseholdContext.HouseholdName)
+        </MudText>
+    </div>
+</div>
+
+<MudTabs Elevation="1" Rounded="true" ApplyEffectsToContainer="true" TabPanelsClass="pt-4" Style="border: 1px solid #2E374A; background: #161A23;">
+    <MudTabPanel Text="JukePI-Konfiguration" Icon="@Icons.Material.Rounded.Tune">
+        @if (_device is null)
+        {
+            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="ma-3">
+                Noch keine JukePI gekoppelt. Kopple zuerst eine Box unter
+                <MudLink Href="/pair">Box koppeln</MudLink>, um Geräteeinstellungen zu bearbeiten.
+            </MudAlert>
+        }
+        else
+        {
+            <div class="px-3 pb-4">
+                @if (!_device.IsOnline)
+                {
+                    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mb-4">
+                        „@_device.Name“ ist aktuell offline. Gespeicherte Änderungen werden automatisch synchronisiert, sobald die Box wieder online ist.
+                    </MudAlert>
+                }
+
+                <MudGrid Spacing="3">
+                    @* Lautstärke & Wiedergabe *@
+                    <MudItem xs="12" md="6">
+                        <MudCard Elevation="0" Style="border: 1px solid #2E374A;">
+                            <MudCardHeader>
+                                <CardHeaderAvatar>
+                                    <MudIcon Icon="@Icons.Material.Rounded.VolumeUp" Color="Color.Primary" />
+                                </CardHeaderAvatar>
+                                <CardHeaderContent>
+                                    <MudText Typo="Typo.h6">Lautstärke &amp; Wiedergabe</MudText>
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">Gehörschutz &amp; Bedienverhalten</MudText>
+                                </CardHeaderContent>
+                            </MudCardHeader>
+                            <MudCardContent>
+                                <MudStack Spacing="3">
+                                    <div>
+                                        <div class="d-flex justify-space-between">
+                                            <MudText Typo="Typo.body2">Hardware-Maximallautstärke (Gehörschutz)</MudText>
+                                            <MudText Typo="Typo.body2" Color="Color.Primary"><strong>@_config.Volume.MaxHardwareLimit %</strong></MudText>
+                                        </div>
+                                        <MudSlider T="int" @bind-Value="_config.Volume.MaxHardwareLimit" Min="10" Max="100" Step="1" Color="Color.Primary" />
+                                    </div>
+                                    <div>
+                                        <div class="d-flex justify-space-between">
+                                            <MudText Typo="Typo.body2">Start-Lautstärke</MudText>
+                                            <MudText Typo="Typo.body2"><strong>@_config.Volume.StartupVolume %</strong></MudText>
+                                        </div>
+                                        <MudSlider T="int" @bind-Value="_config.Volume.StartupVolume" Min="0" Max="100" Step="1" Color="Color.Secondary" />
+                                    </div>
+                                    <MudGrid Spacing="2">
+                                        <MudItem xs="6">
+                                            <MudNumericField T="int"
+                                                             @bind-Value="_config.Playback.GracePeriodSeconds"
+                                                             Label="Kulanzzeit nach Entfernen (s)"
+                                                             Min="1"
+                                                             Max="300"
+                                                             Variant="Variant.Outlined" />
+                                        </MudItem>
+                                        <MudItem xs="6">
+                                            <MudNumericField T="int"
+                                                             @bind-Value="_config.Playback.SeekStepSeconds"
+                                                             Label="Spul-Schrittweite (s)"
+                                                             Min="1"
+                                                             Max="120"
+                                                             Variant="Variant.Outlined" />
+                                        </MudItem>
+                                    </MudGrid>
+                                </MudStack>
+                            </MudCardContent>
+                        </MudCard>
+                    </MudItem>
+
+                    @* Schlafenszeit *@
+                    <MudItem xs="12" md="6">
+                        <MudCard Elevation="0" Style="border: 1px solid #2E374A;">
+                            <MudCardHeader>
+                                <CardHeaderAvatar>
+                                    <MudIcon Icon="@Icons.Material.Rounded.Bedtime" Color="Color.Secondary" />
+                                </CardHeaderAvatar>
+                                <CardHeaderContent>
+                                    <MudText Typo="Typo.h6">Schlafenszeit (Nutzungszeiten)</MudText>
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">Erlaubte Hörzeiten unter der Woche &amp; am Wochenende</MudText>
+                                </CardHeaderContent>
+                            </MudCardHeader>
+                            <MudCardContent>
+                                <MudStack Spacing="2">
+                                    <MudSwitch @bind-Value="_config.UsageLimits.Enabled"
+                                               Color="Color.Secondary"
+                                               Label="Schlafenszeit-Sperre aktivieren" />
+                                    <MudGrid Spacing="2">
+                                        <MudItem xs="6">
+                                            <MudTextField @bind-Value="_config.UsageLimits.MorningStart"
+                                                          Label="Mo–Fr ab"
+                                                          InputType="InputType.Time"
+                                                          Disabled="@(!_config.UsageLimits.Enabled)"
+                                                          Variant="Variant.Outlined" />
+                                        </MudItem>
+                                        <MudItem xs="6">
+                                            <MudTextField @bind-Value="_config.UsageLimits.EveningEnd"
+                                                          Label="Mo–Fr bis"
+                                                          InputType="InputType.Time"
+                                                          Disabled="@(!_config.UsageLimits.Enabled)"
+                                                          Variant="Variant.Outlined" />
+                                        </MudItem>
+                                        <MudItem xs="6">
+                                            <MudTextField @bind-Value="_config.UsageLimits.WeekendMorningStart"
+                                                          Label="Sa–So ab"
+                                                          InputType="InputType.Time"
+                                                          Disabled="@(!_config.UsageLimits.Enabled)"
+                                                          Variant="Variant.Outlined" />
+                                        </MudItem>
+                                        <MudItem xs="6">
+                                            <MudTextField @bind-Value="_config.UsageLimits.WeekendEveningEnd"
+                                                          Label="Sa–So bis"
+                                                          InputType="InputType.Time"
+                                                          Disabled="@(!_config.UsageLimits.Enabled)"
+                                                          Variant="Variant.Outlined" />
+                                        </MudItem>
+                                    </MudGrid>
+                                </MudStack>
+                            </MudCardContent>
+                        </MudCard>
+                    </MudItem>
+
+                    @* Display & Ambient UI *@
+                    <MudItem xs="12" md="6">
+                        <MudCard Elevation="0" Style="border: 1px solid #2E374A;">
+                            <MudCardHeader>
+                                <CardHeaderAvatar>
+                                    <MudIcon Icon="@Icons.Material.Rounded.DisplaySettings" Color="Color.Info" />
+                                </CardHeaderAvatar>
+                                <CardHeaderContent>
+                                    <MudText Typo="Typo.h6">Display &amp; Ambient UI</MudText>
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">Ruhemodus, Farbthema &amp; Maskottchen-Zeiten</MudText>
+                                </CardHeaderContent>
+                            </MudCardHeader>
+                            <MudCardContent>
+                                <MudStack Spacing="2">
+                                    <MudSwitch @bind-Value="_config.Display.SleepModeEnabled"
+                                               Color="Color.Primary"
+                                               Label="Display-Ruhemodus (Bildschirm automatisch abdunkeln)" />
+                                    <MudSwitch @bind-Value="_config.Display.AmbientUiEnabled"
+                                               Color="Color.Primary"
+                                               Label="Ambient-UI (Cover-Farben im Hintergrund)" />
+                                    <MudNumericField T="int"
+                                                     @bind-Value="_config.Display.IdleTimeoutSeconds"
+                                                     Label="Ruhemodus nach Inaktivität (Sek.)"
+                                                     Min="10"
+                                                     Max="3600"
+                                                     Disabled="@(!_config.Display.SleepModeEnabled)"
+                                                     Variant="Variant.Outlined" />
+                                    <MudGrid Spacing="2">
+                                        <MudItem xs="6">
+                                            <MudTextField @bind-Value="_config.Display.DayMascotStart"
+                                                          Label="Tag-Maskottchen ab"
+                                                          InputType="InputType.Time"
+                                                          Variant="Variant.Outlined" />
+                                        </MudItem>
+                                        <MudItem xs="6">
+                                            <MudTextField @bind-Value="_config.Display.DayMascotEnd"
+                                                          Label="Tag-Maskottchen bis"
+                                                          InputType="InputType.Time"
+                                                          Variant="Variant.Outlined" />
+                                        </MudItem>
+                                    </MudGrid>
+                                </MudStack>
+                            </MudCardContent>
+                        </MudCard>
+                    </MudItem>
+
+                    @* Webradio *@
+                    <MudItem xs="12" md="6">
+                        <MudCard Elevation="0" Style="border: 1px solid #2E374A;">
+                            <MudCardHeader>
+                                <CardHeaderAvatar>
+                                    <MudIcon Icon="@Icons.Material.Rounded.Radio" Color="Color.Tertiary" />
+                                </CardHeaderAvatar>
+                                <CardHeaderContent>
+                                    <MudText Typo="Typo.h6">Webradio</MudText>
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">Stream-Verbindung &amp; Wiederverbinden</MudText>
+                                </CardHeaderContent>
+                            </MudCardHeader>
+                            <MudCardContent>
+                                <MudStack Spacing="2">
+                                    <MudSwitch @bind-Value="_config.Radio.Enabled"
+                                               Color="Color.Tertiary"
+                                               Label="Webradio-Wiedergabe erlauben" />
+                                    <MudGrid Spacing="2">
+                                        <MudItem xs="4">
+                                            <MudNumericField T="int"
+                                                             @bind-Value="_config.Radio.ReconnectAttempts"
+                                                             Label="Reconnects"
+                                                             Min="0"
+                                                             Max="10"
+                                                             Variant="Variant.Outlined" />
+                                        </MudItem>
+                                        <MudItem xs="4">
+                                            <MudNumericField T="int"
+                                                             @bind-Value="_config.Radio.ReconnectDelaySeconds"
+                                                             Label="Pause (s)"
+                                                             Min="1"
+                                                             Max="30"
+                                                             Variant="Variant.Outlined" />
+                                        </MudItem>
+                                        <MudItem xs="4">
+                                            <MudNumericField T="int"
+                                                             @bind-Value="_config.Radio.ConnectTimeoutSeconds"
+                                                             Label="Timeout (s)"
+                                                             Min="2"
+                                                             Max="60"
+                                                             Variant="Variant.Outlined" />
+                                        </MudItem>
+                                    </MudGrid>
+                                </MudStack>
+                            </MudCardContent>
+                        </MudCard>
+                    </MudItem>
+
+                    @* Durchsagen & Piper TTS *@
+                    <MudItem xs="12" md="6">
+                        <MudCard Elevation="0" Style="border: 1px solid #2E374A;">
+                            <MudCardHeader>
+                                <CardHeaderAvatar>
+                                    <MudIcon Icon="@Icons.Material.Rounded.RecordVoiceOver" Color="Color.Warning" />
+                                </CardHeaderAvatar>
+                                <CardHeaderContent>
+                                    <MudText Typo="Typo.h6">Durchsagen &amp; Piper TTS</MudText>
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">Sprachausgabe &amp; Gong-Verhalten</MudText>
+                                </CardHeaderContent>
+                            </MudCardHeader>
+                            <MudCardContent>
+                                <MudStack Spacing="2">
+                                    <MudSwitch @bind-Value="_config.Announcement.Enabled"
+                                               Color="Color.Warning"
+                                               Label="Eltern-Durchsagen erlauben" />
+                                    <MudSwitch @bind-Value="_config.Announcement.ChimeEnabled"
+                                               Color="Color.Primary"
+                                               Label="Gong vor Durchsagen abspielen" />
+                                    <MudGrid Spacing="2">
+                                        <MudItem xs="6">
+                                            <MudNumericField T="int"
+                                                             @bind-Value="_config.Announcement.MinVolume"
+                                                             Label="Mindest-Lautstärke (%)"
+                                                             Min="0"
+                                                             Max="100"
+                                                             Variant="Variant.Outlined" />
+                                        </MudItem>
+                                        <MudItem xs="6">
+                                            <MudNumericField T="int"
+                                                             @bind-Value="_config.Announcement.DisplayHoldSeconds"
+                                                             Label="Anzeigedauer (s)"
+                                                             Min="1"
+                                                             Max="60"
+                                                             Variant="Variant.Outlined" />
+                                        </MudItem>
+                                    </MudGrid>
+                                    <MudSelect T="string"
+                                               @bind-Value="_config.Announcement.TtsEngine"
+                                               Label="TTS-Sprach-Engine"
+                                               Variant="Variant.Outlined">
+                                        <MudSelectItem T="string" Value="@("auto")">Automatisch (Piper bevorzugt)</MudSelectItem>
+                                        <MudSelectItem T="string" Value="@("piper")">Piper Neural TTS (lokal)</MudSelectItem>
+                                        <MudSelectItem T="string" Value="@("pico2wave")">Pico2Wave</MudSelectItem>
+                                        <MudSelectItem T="string" Value="@("espeak-ng")">eSpeak-NG</MudSelectItem>
+                                        <MudSelectItem T="string" Value="@("chime_only")">Nur Gong (ohne Sprache)</MudSelectItem>
+                                    </MudSelect>
+                                    <MudTextField @bind-Value="_config.Announcement.PiperModel"
+                                                  Label="Piper-Modellpfad (.onnx)"
+                                                  Variant="Variant.Outlined" />
+                                    <div>
+                                        <div class="d-flex justify-space-between">
+                                            <MudText Typo="Typo.body2">Sprechgeschwindigkeit (Piper Length Scale)</MudText>
+                                            <MudText Typo="Typo.body2"><strong>@_config.Announcement.PiperLengthScale.ToString("0.00")</strong></MudText>
+                                        </div>
+                                        <MudSlider T="double" @bind-Value="_config.Announcement.PiperLengthScale" Min="0.5" Max="2.0" Step="0.05" Color="Color.Warning" />
+                                    </div>
+                                </MudStack>
+                            </MudCardContent>
+                        </MudCard>
+                    </MudItem>
+
+                    @* Lautstärke-Normalisierung (ReplayGain) & Cloud-Agent *@
+                    <MudItem xs="12" md="6">
+                        <MudCard Elevation="0" Style="border: 1px solid #2E374A;">
+                            <MudCardHeader>
+                                <CardHeaderAvatar>
+                                    <MudIcon Icon="@Icons.Material.Rounded.GraphicEq" Color="Color.Primary" />
+                                </CardHeaderAvatar>
+                                <CardHeaderContent>
+                                    <MudText Typo="Typo.h6">ReplayGain &amp; Cloud-Sync</MudText>
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">Automatischer Lautstärkeausgleich &amp; Download-Limits</MudText>
+                                </CardHeaderContent>
+                            </MudCardHeader>
+                            <MudCardContent>
+                                <MudStack Spacing="2">
+                                    <MudSwitch @bind-Value="_config.AudioNormalization.Enabled"
+                                               Color="Color.Primary"
+                                               Label="ReplayGain-Normalisierung aktivieren" />
+                                    <MudGrid Spacing="2">
+                                        <MudItem xs="6">
+                                            <MudSelect T="string"
+                                                       @bind-Value="_config.AudioNormalization.Mode"
+                                                       Label="Modus"
+                                                       Variant="Variant.Outlined">
+                                                <MudSelectItem T="string" Value="@("album")">Album (empfohlen)</MudSelectItem>
+                                                <MudSelectItem T="string" Value="@("track")">Einzelner Track</MudSelectItem>
+                                            </MudSelect>
+                                        </MudItem>
+                                        <MudItem xs="6">
+                                            <MudNumericField T="double"
+                                                             @bind-Value="_config.AudioNormalization.TargetLufs"
+                                                             Label="Ziel-Lautheit (LUFS)"
+                                                             Min="-30"
+                                                             Max="-8"
+                                                             Step="0.5"
+                                                             Variant="Variant.Outlined" />
+                                        </MudItem>
+                                        <MudItem xs="6">
+                                            <MudNumericField T="double"
+                                                             @bind-Value="_config.AudioNormalization.PreampDb"
+                                                             Label="Vorverstärkung (dB)"
+                                                             Min="-15"
+                                                             Max="15"
+                                                             Step="0.5"
+                                                             Variant="Variant.Outlined" />
+                                        </MudItem>
+                                        <MudItem xs="6">
+                                            <MudNumericField T="double"
+                                                             @bind-Value="_config.AudioNormalization.UntaggedFallbackDb"
+                                                             Label="Fallback ohne Tag (dB)"
+                                                             Min="-15"
+                                                             Max="15"
+                                                             Step="0.5"
+                                                             Variant="Variant.Outlined" />
+                                        </MudItem>
+                                    </MudGrid>
+                                    <MudSwitch @bind-Value="_config.AudioNormalization.RadioLevelingEnabled"
+                                               Color="Color.Primary"
+                                               Label="Webradio-Pegelanpassung" />
+                                    <MudGrid Spacing="2">
+                                        <MudItem xs="6">
+                                            <MudNumericField T="double"
+                                                             @bind-Value="_config.AudioNormalization.RadioGainDb"
+                                                             Label="Radio-Pegel (dB)"
+                                                             Min="-15"
+                                                             Max="6"
+                                                             Step="0.5"
+                                                             Variant="Variant.Outlined" />
+                                        </MudItem>
+                                        <MudItem xs="6" Class="d-flex align-center">
+                                            <MudSwitch @bind-Value="_config.AudioNormalization.PreventClipping"
+                                                       Color="Color.Primary"
+                                                       Label="Clipping vermeiden" />
+                                        </MudItem>
+                                    </MudGrid>
+
+                                    <MudDivider Class="my-2" />
+                                    <MudText Typo="Typo.subtitle2">Cloud-Synchronisation (Pi)</MudText>
+                                    <MudGrid Spacing="2">
+                                        <MudItem xs="4">
+                                            <MudNumericField T="int"
+                                                             @bind-Value="_config.Cloud.HeartbeatIntervalSeconds"
+                                                             Label="Heartbeat (s)"
+                                                             Min="5"
+                                                             Max="300"
+                                                             Variant="Variant.Outlined" />
+                                        </MudItem>
+                                        <MudItem xs="4">
+                                            <MudNumericField T="int"
+                                                             @bind-Value="_config.Cloud.MaxDownloadRateKbps"
+                                                             Label="Max. KB/s (0=frei)"
+                                                             Min="0"
+                                                             Max="100000"
+                                                             Variant="Variant.Outlined" />
+                                        </MudItem>
+                                        <MudItem xs="4">
+                                            <MudNumericField T="int"
+                                                             @bind-Value="_config.Cloud.MinFreeDiskMb"
+                                                             Label="Min. SD frei (MB)"
+                                                             Min="50"
+                                                             Max="50000"
+                                                             Variant="Variant.Outlined" />
+                                        </MudItem>
+                                    </MudGrid>
+                                </MudStack>
+                            </MudCardContent>
+                        </MudCard>
+                    </MudItem>
+                </MudGrid>
+
+                <div class="d-flex justify-end mt-4">
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               Size="Size.Large"
+                               StartIcon="@Icons.Material.Rounded.Save"
+                               Disabled="_savingConfig"
+                               OnClick="SaveConfigAsync">
+                        @(_savingConfig ? "Wird gespeichert …" : "Einstellungen speichern")
+                    </MudButton>
+                </div>
+            </div>
+        }
+    </MudTabPanel>
+
+    <MudTabPanel Text="Bilder &amp; Maskottchen" Icon="@Icons.Material.Rounded.Wallpaper">
+        <div class="px-3 pb-4">
+            @if (_device is null)
+            {
+                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+                    Noch keine JukePI gekoppelt. Kopple zuerst eine Box unter
+                    <MudLink Href="/pair">Box koppeln</MudLink>, um Kiosk-, Standby- und Schlafenszeit-Bilder anzupassen.
+                </MudAlert>
+            }
+            else
+            {
+                <div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-3">
+                    <div>
+                        <MudText Typo="Typo.subtitle1" Style="font-weight: 600;">
+                            Individuelle Display-Bilder für „@_device.Name“
+                        </MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                            Bilder werden automatisch auf 800 × 480 px (5:3) zugeschnitten und direkt auf diese JukePI synchronisiert. Neue Boxen nutzen standardmäßig die hinterlegten Standardbilder.
+                        </MudText>
+                    </div>
+                    <MudButton Variant="Variant.Outlined"
+                               Color="Color.Info"
+                               Size="Size.Small"
+                               StartIcon="@Icons.Material.Rounded.Sync"
+                               Disabled="_syncingMascots"
+                               OnClick="SyncMascotsNowAsync">
+                        @(_syncingMascots ? "Synchronisiert …" : "Alle Bilder synchronisieren")
+                    </MudButton>
+                </div>
+
+                @if (!_device.IsOnline)
+                {
+                    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mb-4">
+                        „@_device.Name“ ist aktuell offline. Hochgeladene oder zurückgesetzte Bilder werden automatisch übertragen, sobald die JukePI wieder online ist.
+                    </MudAlert>
+                }
+
+                <MudGrid Spacing="3">
+                    @foreach (var slot in _mascotSlots)
+                    {
+                        var slotKey = slot.Slot;
+                        var isBusy = _busyMascotSlot == slotKey;
+                        var inputId = $"jb-mascot-input-{slotKey}";
+                        <MudItem xs="12" md="6">
+                            <MudCard Elevation="0" Style="border: 1px solid #2E374A; height: 100%;">
+                                <MudCardHeader>
+                                    <CardHeaderContent>
+                                        <div class="d-flex align-center justify-space-between gap-2 flex-wrap">
+                                            <MudText Typo="Typo.h6">@slot.DisplayName</MudText>
+                                            <MudChip T="string"
+                                                     Size="Size.Small"
+                                                     Color="@(slot.IsCustom ? Color.Primary : Color.Default)"
+                                                     Variant="Variant.Outlined">
+                                                @(slot.IsCustom ? "Benutzerdefiniert" : "Standardbild")
+                                            </MudChip>
+                                        </div>
+                                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                            @slot.Description
+                                        </MudText>
+                                    </CardHeaderContent>
+                                </MudCardHeader>
+                                <MudCardContent>
+                                    <MudStack Spacing="2">
+                                        <div style="aspect-ratio: 5 / 3; width: 100%; border-radius: 10px; overflow: hidden; border: 1px solid #2E374A; background: #10141A;">
+                                            <img src="@slot.PreviewUrl"
+                                                 alt="@slot.DisplayName"
+                                                 style="width: 100%; height: 100%; object-fit: cover; display: block;" />
+                                        </div>
+
+                                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                            Pi-Datei: <code>@slot.PiTargetFileName</code> · @QuotaService.FormatBytes(slot.SizeBytes)
+                                            @if (slot.IsCustom && slot.UpdatedAt.HasValue)
+                                            {
+                                                <span> · Geändert: @slot.UpdatedAt.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</span>
+                                            }
+                                        </MudText>
+
+                                        <div class="d-flex flex-wrap gap-2 pt-1">
+                                            <InputFile id="@inputId"
+                                                       accept="image/jpeg,image/png,image/webp,image/bmp"
+                                                       OnChange="@(e => OnMascotFileSelectedAsync(slotKey, e))"
+                                                       disabled="@isBusy"
+                                                       style="display: none;" />
+                                            <MudButton HtmlTag="label"
+                                                       for="@inputId"
+                                                       Variant="Variant.Filled"
+                                                       Color="Color.Primary"
+                                                       Size="Size.Small"
+                                                       StartIcon="@Icons.Material.Rounded.Upload"
+                                                       Disabled="@isBusy">
+                                                @(isBusy ? "Wird verarbeitet …" : "Eigenes Bild wählen")
+                                            </MudButton>
+                                            <MudButton Variant="Variant.Outlined"
+                                                       Color="Color.Default"
+                                                       Size="Size.Small"
+                                                       StartIcon="@Icons.Material.Rounded.Restore"
+                                                       Disabled="@(isBusy || !slot.IsCustom)"
+                                                       OnClick="@(() => ResetMascotSlotAsync(slotKey, slot.DisplayName))">
+                                                Auf Standard zurücksetzen
+                                            </MudButton>
+                                        </div>
+                                    </MudStack>
+                                </MudCardContent>
+                            </MudCard>
+                        </MudItem>
+                    }
+                </MudGrid>
+            }
+        </div>
+    </MudTabPanel>
+
+    <MudTabPanel Text="Geräte-Verwaltung" Icon="@Icons.Material.Rounded.Speaker">
+        <div class="px-3 pb-4">
+            @if (_device is null)
+            {
+                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+                    Noch keine JukePI gekoppelt.
+                    <MudLink Href="/pair" Class="ml-1">Jetzt koppeln</MudLink>
+                </MudAlert>
+            }
+            else
+            {
+                <MudGrid Spacing="3">
+                    @* OTA Software-Update Card *@
+                    <MudItem xs="12">
+                        <MudCard Elevation="0" Style="border: 1px solid #2E374A;">
+                            <MudCardHeader>
+                                <CardHeaderAvatar>
+                                    <MudIcon Icon="@Icons.Material.Rounded.SystemUpdateAlt"
+                                             Color="@(_otaStatus?.UpdateAvailable == true ? Color.Primary : Color.Success)" />
+                                </CardHeaderAvatar>
+                                <CardHeaderContent>
+                                    <div class="d-flex flex-wrap align-center justify-space-between gap-2">
+                                        <div>
+                                            <MudText Typo="Typo.h6">Software &amp; OTA-Update</MudText>
+                                            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                                Aktualisiere die Raspberry-Pi-Software von „@_device.Name“ direkt über die Cloud – Alben, Einstellungen und Kacheln bleiben vollständig erhalten.
+                                            </MudText>
+                                        </div>
+                                        @if (_otaStatus is not null)
+                                        {
+                                            @if (_otaStatus.ActiveJobStatus == SyncJobStatus.InProgress)
+                                            {
+                                                <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Filled">
+                                                    Update läuft … @(GetEffectiveOtaPercent()) %
+                                                </MudChip>
+                                            }
+                                            else if (_otaStatus.ActiveJobStatus == SyncJobStatus.Pending)
+                                            {
+                                                <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Filled">
+                                                    Update in Warteschlange
+                                                </MudChip>
+                                            }
+                                            else if (!_otaStatus.BundleAvailable)
+                                            {
+                                                <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined">
+                                                    Kein Pi-Bundle auf Server
+                                                </MudChip>
+                                            }
+                                            else if (_otaStatus.UpdateAvailable)
+                                            {
+                                                <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Filled">
+                                                    @(_otaStatus.IsNewerBuildSameVersion ? "Neuer Build verfügbar" : $"Update auf v{_otaStatus.TargetVersion} verfügbar")
+                                                </MudChip>
+                                            }
+                                            else
+                                            {
+                                                <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined">
+                                                    Aktuell (v@_otaStatus.TargetVersion)
+                                                </MudChip>
+                                            }
+                                        }
+                                    </div>
+                                </CardHeaderContent>
+                            </MudCardHeader>
+                            <MudCardContent>
+                                @if (_otaStatus is not null)
+                                {
+                                    <MudStack Spacing="3">
+                                        <MudGrid Spacing="2">
+                                            <MudItem xs="12" sm="6">
+                                                <div class="pa-3 rounded" style="background: #12151C; border: 1px solid #232A38;">
+                                                    <MudText Typo="Typo.caption" Color="Color.Secondary">Installiert auf „@_device.Name“</MudText>
+                                                    <MudText Typo="Typo.subtitle1" Style="font-weight: 700;">
+                                                        @(string.IsNullOrWhiteSpace(_otaStatus.CurrentVersion) ? "Unbekannt" : $"v{_otaStatus.CurrentVersion}")
+                                                    </MudText>
+                                                    @if (!string.IsNullOrWhiteSpace(_otaStatus.InstalledBundleSha256))
+                                                    {
+                                                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                                            Build: <code>@_otaStatus.InstalledBundleSha256[..Math.Min(12, _otaStatus.InstalledBundleSha256.Length)]</code>
+                                                        </MudText>
+                                                    }
+                                                </div>
+                                            </MudItem>
+                                            <MudItem xs="12" sm="6">
+                                                <div class="pa-3 rounded" style="background: #12151C; border: 1px solid #232A38;">
+                                                    <MudText Typo="Typo.caption" Color="Color.Secondary">Verfügbares Paket auf dem Server</MudText>
+                                                    @if (_otaStatus.BundleAvailable)
+                                                    {
+                                                        <MudText Typo="Typo.subtitle1" Style="font-weight: 700;">
+                                                            v@_otaStatus.TargetVersion
+                                                            <span style="font-weight: 400; font-size: 0.85rem; color: #9CA3AF;">
+                                                                (@QuotaService.FormatBytes(_otaStatus.BundleSizeBytes))
+                                                            </span>
+                                                        </MudText>
+                                                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                                            SHA-256: <code>@_otaStatus.TargetSha256[..Math.Min(12, _otaStatus.TargetSha256.Length)]</code>
+                                                            @if (_otaStatus.BundleBuiltAtUtc.HasValue)
+                                                            {
+                                                                <span> · @_otaStatus.BundleBuiltAtUtc.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</span>
+                                                            }
+                                                        </MudText>
+                                                    }
+                                                    else
+                                                    {
+                                                        <MudText Typo="Typo.body2" Color="Color.Warning">
+                                                            Kein <code>jukepi-pi-bundle.tar.gz</code> im Bundle-Verzeichnis gefunden.
+                                                        </MudText>
+                                                    }
+                                                </div>
+                                            </MudItem>
+                                        </MudGrid>
+
+                                        @if (_otaStatus.ActiveJobStatus is SyncJobStatus.InProgress or SyncJobStatus.Pending)
+                                        {
+                                            var pct = GetEffectiveOtaPercent();
+                                            <div class="pa-3 rounded" style="background: rgba(59, 130, 246, 0.08); border: 1px solid #3B82F6;">
+                                                <div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-2">
+                                                    <MudText Typo="Typo.body2" Style="font-weight: 600;">
+                                                        @GetOtaStageLabel()
+                                                    </MudText>
+                                                    @if (_otaStatus.ActiveJobStatus == SyncJobStatus.Pending && _otaStatus.ActiveJobId.HasValue)
+                                                    {
+                                                        <MudButton Size="Size.Small"
+                                                                   Variant="Variant.Text"
+                                                                   Color="Color.Warning"
+                                                                   Disabled="_busyOta"
+                                                                   OnClick="@(() => CancelPendingOtaAsync(_otaStatus.ActiveJobId.Value))">
+                                                            Abbrechen
+                                                        </MudButton>
+                                                    }
+                                                </div>
+                                                <MudProgressLinear Value="@pct"
+                                                                   Indeterminate="@(_otaStatus.ActiveJobStatus == SyncJobStatus.Pending && pct == 0)"
+                                                                   Color="Color.Primary"
+                                                                   Rounded="true"
+                                                                   Size="Size.Medium" />
+                                            </div>
+                                        }
+
+                                        @if (!string.IsNullOrWhiteSpace(_otaStatus.LastError) && _otaStatus.ActiveJobStatus is null)
+                                        {
+                                            <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true">
+                                                <strong>Letztes OTA-Update fehlgeschlagen:</strong> @_otaStatus.LastError
+                                            </MudAlert>
+                                        }
+                                        else if (_otaStatus.LastCompletedAt.HasValue && _otaStatus.ActiveJobStatus is null)
+                                        {
+                                            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                                Zuletzt per OTA aktualisiert: @_otaStatus.LastCompletedAt.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm")
+                                            </MudText>
+                                        }
+
+                                        @if (_otaStatus.BundleAvailable)
+                                        {
+                                            <div class="d-flex flex-wrap align-center gap-2">
+                                                @if (_otaStatus.UpdateAvailable)
+                                                {
+                                                    <MudButton Variant="Variant.Filled"
+                                                               Color="Color.Primary"
+                                                               StartIcon="@Icons.Material.Rounded.SystemUpdateAlt"
+                                                               Disabled="@(_busyOta || _otaStatus.ActiveJobStatus == SyncJobStatus.InProgress)"
+                                                               OnClick="@(() => StartOtaUpdateAsync(force: false))">
+                                                        @(_device.IsOnline
+                                                            ? $"Jetzt auf v{_otaStatus.TargetVersion} aktualisieren"
+                                                            : $"Update auf v{_otaStatus.TargetVersion} vormerken")
+                                                    </MudButton>
+                                                }
+                                                else
+                                                {
+                                                    <MudButton Variant="Variant.Outlined"
+                                                               Color="Color.Default"
+                                                               StartIcon="@Icons.Material.Rounded.Refresh"
+                                                               Disabled="@(_busyOta || _otaStatus.ActiveJobStatus == SyncJobStatus.InProgress)"
+                                                               OnClick="@(() => StartOtaUpdateAsync(force: true))">
+                                                        Version v@_otaStatus.TargetVersion erneut installieren
+                                                    </MudButton>
+                                                }
+
+                                                @if (_otaStatus.OutdatedDeviceCountInHousehold > 1)
+                                                {
+                                                    <MudButton Variant="Variant.Outlined"
+                                                               Color="Color.Primary"
+                                                               StartIcon="@Icons.Material.Rounded.DoneAll"
+                                                               Disabled="_busyOta"
+                                                               OnClick="StartOtaForAllOutdatedAsync">
+                                                        Alle veralteten Boxen aktualisieren (@_otaStatus.OutdatedDeviceCountInHousehold)
+                                                    </MudButton>
+                                                }
+                                            </div>
+                                        }
+                                    </MudStack>
+                                }
+                            </MudCardContent>
+                        </MudCard>
+                    </MudItem>
+
+                    <MudItem xs="12" md="6">
+                        <MudCard Elevation="0" Style="border: 1px solid #2E374A;">
+                            <MudCardHeader>
+                                <CardHeaderAvatar>
+                                    <MudIcon Icon="@Icons.Material.Rounded.Edit" Color="Color.Primary" />
+                                </CardHeaderAvatar>
+                                <CardHeaderContent>
+                                    <MudText Typo="Typo.h6">JukePI umbenennen</MudText>
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                        Hardware-ID: @(_device.HardwareId) · Version: @(string.IsNullOrWhiteSpace(_device.SoftwareVersion) ? "–" : $"v{_device.SoftwareVersion}")
+                                    </MudText>
+                                </CardHeaderContent>
+                            </MudCardHeader>
+                            <MudCardContent>
+                                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                    <MudTextField @bind-Value="_renameInput"
+                                                  Label="Name der JukePI"
+                                                  Variant="Variant.Outlined"
+                                                  MaxLength="200"
+                                                  FullWidth="true" />
+                                    <MudButton Variant="Variant.Filled"
+                                               Color="Color.Primary"
+                                               Disabled="_busyDeviceAction"
+                                               OnClick="RenameDeviceAsync">
+                                        Umbenennen
+                                    </MudButton>
+                                </MudStack>
+
+                                @if (_pendingSyncCount > 0)
+                                {
+                                    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" Class="mt-3">
+                                        @_pendingSyncCount offene(r) Sync-Auftrag/Aufträge warten auf Übertragung.
+                                    </MudAlert>
+                                }
+                            </MudCardContent>
+                        </MudCard>
+                    </MudItem>
+
+                    <MudItem xs="12" md="6">
+                        <MudCard Elevation="0" Style="border: 1px solid #2E374A;">
+                            <MudCardHeader>
+                                <CardHeaderAvatar>
+                                    <MudIcon Icon="@Icons.Material.Rounded.PowerSettingsNew" Color="Color.Warning" />
+                                </CardHeaderAvatar>
+                                <CardHeaderContent>
+                                    <MudText Typo="Typo.h6">Systemsteuerung</MudText>
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                        Status: @(_device.IsOnline ? "Online" : "Offline")
+                                    </MudText>
+                                </CardHeaderContent>
+                            </MudCardHeader>
+                            <MudCardContent>
+                                <MudStack Spacing="2">
+                                    <MudButton Variant="Variant.Outlined"
+                                               Color="Color.Info"
+                                               FullWidth="true"
+                                               StartIcon="@Icons.Material.Rounded.Refresh"
+                                               Disabled="@(!_device.IsOnline || _busyDeviceAction)"
+                                               OnClick="RescanLibraryAsync">
+                                        Lokale Bibliothek neu einlesen
+                                    </MudButton>
+                                    <MudButton Variant="Variant.Outlined"
+                                               Color="Color.Warning"
+                                               FullWidth="true"
+                                               StartIcon="@Icons.Material.Rounded.RestartAlt"
+                                               Disabled="@(!_device.IsOnline || _busyDeviceAction)"
+                                               OnClick="RestartPlayerAsync">
+                                        JukePI-Player neu starten
+                                    </MudButton>
+                                    <MudButton Variant="Variant.Outlined"
+                                               Color="Color.Warning"
+                                               FullWidth="true"
+                                               StartIcon="@Icons.Material.Rounded.Power"
+                                               Disabled="@(!_device.IsOnline || _busyDeviceAction)"
+                                               OnClick="RebootDeviceAsync">
+                                        Raspberry Pi neu starten
+                                    </MudButton>
+                                    <MudButton Variant="Variant.Outlined"
+                                               Color="Color.Error"
+                                               FullWidth="true"
+                                               StartIcon="@Icons.Material.Rounded.PowerOff"
+                                               Disabled="@(!_device.IsOnline || _busyDeviceAction)"
+                                               OnClick="ShutdownDeviceAsync">
+                                        JukePI herunterfahren
+                                    </MudButton>
+                                    <MudDivider Class="my-2" />
+                                    <MudButton Variant="Variant.Filled"
+                                               Color="Color.Error"
+                                               FullWidth="true"
+                                               StartIcon="@Icons.Material.Rounded.LinkOff"
+                                               Disabled="_busyDeviceAction"
+                                               OnClick="UnpairDeviceAsync">
+                                        JukePI aus Haushalt entkoppeln
+                                    </MudButton>
+                                </MudStack>
+                            </MudCardContent>
+                        </MudCard>
+                    </MudItem>
+                </MudGrid>
+            }
+        </div>
+    </MudTabPanel>
+
+    <MudTabPanel Text="Haushalt & Speicher" Icon="@Icons.Material.Rounded.People">
+        <div class="px-3 pb-4">
+            <MudGrid Spacing="3">
+                <MudItem xs="12" md="6">
+                    <MudCard Elevation="0" Style="border: 1px solid #2E374A;">
+                        <MudCardHeader>
+                            <CardHeaderAvatar>
+                                <MudIcon Icon="@Icons.Material.Rounded.People" Color="Color.Primary" />
+                            </CardHeaderAvatar>
+                            <CardHeaderContent>
+                                <MudText Typo="Typo.h6">Haushalt &amp; Mitglieder</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">@HouseholdContext.HouseholdName</MudText>
+                            </CardHeaderContent>
+                        </MudCardHeader>
+                        <MudCardContent>
+                            <MudStack Spacing="2" Class="mb-4">
+                                @foreach (var member in _members)
+                                {
+                                    <div class="d-flex align-center justify-space-between pa-2 rounded" style="background: #12151C;">
+                                        <div>
+                                            <MudText Typo="Typo.body1">@member.DisplayName</MudText>
+                                            <MudText Typo="Typo.caption" Color="Color.Secondary">@member.Email</MudText>
+                                        </div>
+                                        <MudChip T="string" Size="Size.Small" Color="@(member.Role == HouseholdRole.Owner ? Color.Primary : Color.Default)" Variant="Variant.Outlined">
+                                            @(member.Role == HouseholdRole.Owner ? "Eigentümer" : "Mitglied")
+                                        </MudChip>
+                                    </div>
+                                }
+                            </MudStack>
+
+                            @if (HouseholdContext.Role == HouseholdRole.Owner)
+                            {
+                                <MudDivider Class="my-3" />
+                                <MudText Typo="Typo.subtitle2" Class="mb-2">Zweites Elternteil einladen</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mb-3 d-block">
+                                    Erstelle einen einmaligen Einladungslink (24 Stunden gültig), damit ein weiteres Elternteil diesem Haushalt beitreten kann.
+                                </MudText>
+
+                                <MudButton Variant="Variant.Filled"
+                                           Color="Color.Primary"
+                                           StartIcon="@Icons.Material.Rounded.PersonAdd"
+                                           Disabled="_creatingInvite"
+                                           OnClick="CreateInviteAsync">
+                                    Einladungslink erstellen
+                                </MudButton>
+
+                                @if (!string.IsNullOrEmpty(_createdInviteUrl))
+                                {
+                                    <MudAlert Severity="Severity.Success" Variant="Variant.Outlined" Class="mt-3">
+                                        <MudText Typo="Typo.body2" Class="mb-1">
+                                            <strong>Einmaliger Link erstellt:</strong>
+                                        </MudText>
+                                        <MudText Typo="Typo.caption" Style="word-break: break-all;">@_createdInviteUrl</MudText>
+                                        <div class="mt-2">
+                                            <MudButton Size="Size.Small"
+                                                       Variant="Variant.Outlined"
+                                                       Color="Color.Success"
+                                                       StartIcon="@Icons.Material.Rounded.ContentCopy"
+                                                       OnClick="CopyInviteUrlAsync">
+                                                Link kopieren
+                                            </MudButton>
+                                        </div>
+                                    </MudAlert>
+                                }
+
+                                @if (_activeInvites.Count > 0)
+                                {
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-4 mb-1 d-block">
+                                        Offene Einladungen (@_activeInvites.Count)
+                                    </MudText>
+                                    <MudStack Spacing="1">
+                                        @foreach (var invite in _activeInvites)
+                                        {
+                                            <div class="d-flex align-center justify-space-between pa-2 rounded" style="background: #12151C;">
+                                                <MudText Typo="Typo.caption">
+                                                    Gültig bis @invite.ExpiresAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")
+                                                </MudText>
+                                                <MudIconButton Icon="@Icons.Material.Rounded.DeleteOutline"
+                                                               Size="Size.Small"
+                                                               Color="Color.Error"
+                                                               aria-label="Einladung widerrufen"
+                                                               OnClick="@(() => RevokeInviteAsync(invite.Id))" />
+                                            </div>
+                                        }
+                                    </MudStack>
+                                }
+                            }
+                        </MudCardContent>
+                    </MudCard>
+                </MudItem>
+
+                <MudItem xs="12" md="6">
+                    <MudCard Elevation="0" Style="border: 1px solid #2E374A;">
+                        <MudCardHeader>
+                            <CardHeaderAvatar>
+                                <MudIcon Icon="@Icons.Material.Rounded.Storage" Color="Color.Info" />
+                            </CardHeaderAvatar>
+                            <CardHeaderContent>
+                                <MudText Typo="Typo.h6">Cloud-Speicherkontingent</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">5 GiB Standardlimit pro Haushalt</MudText>
+                            </CardHeaderContent>
+                        </MudCardHeader>
+                        <MudCardContent>
+                            <QuotaBar />
+                        </MudCardContent>
+                    </MudCard>
+                </MudItem>
+            </MudGrid>
+        </div>
+    </MudTabPanel>
+
+    <MudTabPanel Text="Importer-API" Icon="@Icons.Material.Rounded.Api">
+        <div class="px-3 pb-4">
+            <MudGrid Spacing="3">
+                <MudItem xs="12" md="6">
+                    <MudCard Elevation="0" Style="border: 1px solid #2E374A;">
+                        <MudCardHeader>
+                            <CardHeaderAvatar>
+                                <MudIcon Icon="@Icons.Material.Rounded.VpnKey" Color="Color.Primary" />
+                            </CardHeaderAvatar>
+                            <CardHeaderContent>
+                                <MudText Typo="Typo.h6">Eigenen Importer verbinden</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                    Erstelle ein persönliches API-Token, um eigene Skripte, CLI-Tools oder selbst entwickelte Musik-Importer mit deiner JukePI-Mediathek zu verbinden.
+                                </MudText>
+                            </CardHeaderContent>
+                        </MudCardHeader>
+                        <MudCardContent>
+                            <MudStack Spacing="3">
+                                <div class="pa-3 rounded" style="background: #12151C; border: 1px solid #232A38;">
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">Cloud-Server-URL für die API-Verbindung</MudText>
+                                    <div class="d-flex align-center justify-space-between gap-2 mt-1">
+                                        <MudText Typo="Typo.body2" Style="font-family: monospace; word-break: break-all;">@_serverBaseUrl</MudText>
+                                        <MudIconButton Icon="@Icons.Material.Rounded.ContentCopy"
+                                                       Size="Size.Small"
+                                                       Color="Color.Primary"
+                                                       aria-label="Server-URL kopieren"
+                                                       OnClick="CopyServerUrlAsync" />
+                                    </div>
+                                </div>
+
+                                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                    <MudTextField @bind-Value="_newImporterTokenName"
+                                                  Label="Bezeichnung (z. B. Mein Musik-Importer)"
+                                                  Variant="Variant.Outlined"
+                                                  MaxLength="200"
+                                                  FullWidth="true" />
+                                    <MudButton Variant="Variant.Filled"
+                                               Color="Color.Primary"
+                                               StartIcon="@Icons.Material.Rounded.Add"
+                                               Disabled="_creatingImporterToken"
+                                               OnClick="CreateImporterTokenAsync">
+                                        Erstellen
+                                    </MudButton>
+                                </MudStack>
+
+                                @if (!string.IsNullOrEmpty(_createdImporterRawToken))
+                                {
+                                    <MudAlert Severity="Severity.Success" Variant="Variant.Outlined">
+                                        <MudText Typo="Typo.body2" Class="mb-1">
+                                            <strong>Neues Importer-API-Token (wird nur einmal angezeigt!):</strong>
+                                        </MudText>
+                                        <MudText Typo="Typo.caption" Style="font-family: monospace; word-break: break-all; display: block;">
+                                            @_createdImporterRawToken
+                                        </MudText>
+                                        <div class="mt-2 d-flex gap-2">
+                                            <MudButton Size="Size.Small"
+                                                       Variant="Variant.Filled"
+                                                       Color="Color.Success"
+                                                       StartIcon="@Icons.Material.Rounded.ContentCopy"
+                                                       OnClick="CopyImporterTokenAsync">
+                                                Token kopieren
+                                            </MudButton>
+                                            <MudButton Size="Size.Small"
+                                                       Variant="Variant.Text"
+                                                       Color="Color.Default"
+                                                       OnClick="@(() => _createdImporterRawToken = null)">
+                                                Ausblenden
+                                            </MudButton>
+                                        </div>
+                                    </MudAlert>
+                                }
+                            </MudStack>
+                        </MudCardContent>
+                    </MudCard>
+                </MudItem>
+
+                <MudItem xs="12" md="6">
+                    <MudCard Elevation="0" Style="border: 1px solid #2E374A;">
+                        <MudCardHeader>
+                            <CardHeaderAvatar>
+                                <MudIcon Icon="@Icons.Material.Rounded.Key" Color="Color.Secondary" />
+                            </CardHeaderAvatar>
+                            <CardHeaderContent>
+                                <MudText Typo="Typo.h6">Aktive &amp; widerrufene API-Tokens</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                    Widerrufene Tokens verlieren sofort den Zugriff auf die Importer-API.
+                                </MudText>
+                            </CardHeaderContent>
+                        </MudCardHeader>
+                        <MudCardContent>
+                            @if (_companionTokens.Count == 0)
+                            {
+                                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                                    Noch keine Importer-API-Tokens erstellt.
+                                </MudAlert>
+                            }
+                            else
+                            {
+                                <MudStack Spacing="2">
+                                    @foreach (var token in _companionTokens)
+                                    {
+                                        <div class="d-flex align-center justify-space-between pa-3 rounded" style="background: #12151C; border: 1px solid #232A38;">
+                                            <div>
+                                                <div class="d-flex align-center gap-2">
+                                                    <MudText Typo="Typo.body1" Style="font-weight: 600;">@token.Name</MudText>
+                                                    <MudChip T="string"
+                                                             Size="Size.Small"
+                                                             Color="@(token.IsRevoked ? Color.Default : Color.Success)"
+                                                             Variant="Variant.Outlined">
+                                                        @(token.IsRevoked ? "Widerrufen" : "Aktiv")
+                                                    </MudChip>
+                                                </div>
+                                                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                                    Erstellt am @token.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm") (@token.CreatedByName)
+                                                    @if (token.LastUsedAt.HasValue)
+                                                    {
+                                                        <span> · Zuletzt genutzt: @token.LastUsedAt.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</span>
+                                                    }
+                                                </MudText>
+                                            </div>
+                                            @if (!token.IsRevoked)
+                                            {
+                                                <MudIconButton Icon="@Icons.Material.Rounded.Block"
+                                                               Size="Size.Small"
+                                                               Color="Color.Error"
+                                                               aria-label="Token widerrufen"
+                                                               OnClick="@(() => RevokeImporterTokenAsync(token))" />
+                                            }
+                                        </div>
+                                    }
+                                </MudStack>
+                            }
+                        </MudCardContent>
+                    </MudCard>
+                </MudItem>
+
+                <MudItem xs="12">
+                    <ImporterApiDocs ServerBaseUrl="@_serverBaseUrl" />
+                </MudItem>
+            </MudGrid>
+        </div>
+    </MudTabPanel>
+
+    <MudTabPanel Text="Backup & Export" Icon="@Icons.Material.Rounded.Backup">
+        <div class="px-3 pb-4">
+            <MudGrid Spacing="3">
+                <MudItem xs="12" md="6">
+                    <MudCard Elevation="0" Style="border: 1px solid #2E374A;">
+                        <MudCardHeader>
+                            <CardHeaderAvatar>
+                                <MudIcon Icon="@Icons.Material.Rounded.CloudDownload" Color="Color.Primary" />
+                            </CardHeaderAvatar>
+                            <CardHeaderContent>
+                                <MudText Typo="Typo.h6">Backup exportieren</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                    Kompaktes ZIP-Archiv für volle Datenhoheit &amp; schnelle Wiederherstellung
+                                </MudText>
+                            </CardHeaderContent>
+                        </MudCardHeader>
+                        <MudCardContent>
+                            <MudStack Spacing="3">
+                                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                                    Enthält alle Box-Konfigurationen, Wecker, Album- &amp; Webradio-Metadaten, Cover-Bilder, NFC-Kachel-Zuordnungen, Hörbuch-Fortschritte und Hörstatistiken – kompakt ohne große Audiodateien.
+                                </MudAlert>
+
+                                <MudButton Variant="Variant.Filled"
+                                           Color="Color.Primary"
+                                           FullWidth="true"
+                                           StartIcon="@Icons.Material.Rounded.Archive"
+                                           Disabled="_exportingBackup"
+                                           OnClick="@(() => ExportBackupAsync(null))">
+                                    Gesamten Haushalt als ZIP herunterladen
+                                </MudButton>
+
+                                @if (_device is not null)
+                                {
+                                    <MudButton Variant="Variant.Outlined"
+                                               Color="Color.Secondary"
+                                               FullWidth="true"
+                                               StartIcon="@Icons.Material.Rounded.Speaker"
+                                               Disabled="_exportingBackup"
+                                               OnClick="@(() => ExportBackupAsync(_device.Id))">
+                                        Nur „@_device.Name“ als ZIP herunterladen
+                                    </MudButton>
+                                }
+                            </MudStack>
+                        </MudCardContent>
+                    </MudCard>
+                </MudItem>
+
+                <MudItem xs="12" md="6">
+                    <MudCard Elevation="0" Style="border: 1px solid #2E374A;">
+                        <MudCardHeader>
+                            <CardHeaderAvatar>
+                                <MudIcon Icon="@Icons.Material.Rounded.Restore" Color="Color.Warning" />
+                            </CardHeaderAvatar>
+                            <CardHeaderContent>
+                                <MudText Typo="Typo.h6">Backup wiederherstellen</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                    Bestehendes JukePI-Backup-ZIP importieren &amp; auf Box(en) synchronisieren
+                                </MudText>
+                            </CardHeaderContent>
+                        </MudCardHeader>
+                        <MudCardContent>
+                            <MudStack Spacing="2">
+                                <div class="pa-3 rounded" style="background: #12151C; border: 1px dashed #3A4660;">
+                                    <label for="@BackupFileInputId" style="cursor: pointer; display: block;">
+                                        <MudText Typo="Typo.body2" Style="font-weight: 600;">
+                                            @(string.IsNullOrEmpty(_selectedBackupFileName) ? "Backup-ZIP auswählen (.zip)" : _selectedBackupFileName)
+                                        </MudText>
+                                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                            Maximal 50 MiB · Wird direkt über HTTP übertragen
+                                        </MudText>
+                                    </label>
+                                    <input id="@BackupFileInputId"
+                                           type="file"
+                                           accept=".zip,application/zip"
+                                           style="margin-top: 8px; width: 100%; color: #C9D1D9;"
+                                           @onchange="OnBackupFileSelectedAsync" />
+                                </div>
+
+                                <MudCheckBox @bind-Value="_restoreConfig"
+                                             Color="Color.Primary"
+                                             Dense="true"
+                                             Label="Geräte-Konfigurationen wiederherstellen" />
+                                <MudCheckBox @bind-Value="_restoreAlarms"
+                                             Color="Color.Primary"
+                                             Dense="true"
+                                             Label="Wecker wiederherstellen (ersetzt bestehende Wecker)" />
+                                <MudCheckBox @bind-Value="_restoreAlbums"
+                                             Color="Color.Primary"
+                                             Dense="true"
+                                             Label="Alben-Metadaten, Webradios &amp; Cover wiederherstellen" />
+                                <MudCheckBox @bind-Value="_restoreStats"
+                                             Color="Color.Primary"
+                                             Dense="true"
+                                             Label="NFC-Kacheln, Hörbuch-Fortschritt &amp; Statistiken wiederherstellen" />
+
+                                @if (_device is not null)
+                                {
+                                    <MudSwitch @bind-Value="_mapBackupToActiveDevice"
+                                               Color="Color.Secondary"
+                                               Label="@($"Einzel-Box-Backup auf „{_device.Name}“ anwenden (z. B. nach SD-Tausch)")" />
+                                }
+
+                                <MudButton Variant="Variant.Filled"
+                                           Color="Color.Warning"
+                                           FullWidth="true"
+                                           Class="mt-2"
+                                           StartIcon="@Icons.Material.Rounded.UploadFile"
+                                           Disabled="@(_importingBackup || string.IsNullOrEmpty(_selectedBackupFileName))"
+                                           OnClick="ImportBackupAsync">
+                                    @(_importingBackup ? "Wird wiederhergestellt …" : "Backup jetzt wiederherstellen")
+                                </MudButton>
+
+                                @if (_lastBackupImportResult is not null)
+                                {
+                                    <MudAlert Severity="@(_lastBackupImportResult.Ok ? Severity.Success : Severity.Error)"
+                                              Variant="Variant.Outlined"
+                                              Class="mt-2">
+                                        <MudText Typo="Typo.body2"><strong>@_lastBackupImportResult.Message</strong></MudText>
+                                        @if (_lastBackupImportResult.Summary?.Warnings is { Count: > 0 } warnings)
+                                        {
+                                            <ul class="mt-2 mb-0 pl-4" style="font-size: 0.8rem;">
+                                                @foreach (var warning in warnings)
+                                                {
+                                                    <li>@warning</li>
+                                                }
+                                            </ul>
+                                        }
+                                    </MudAlert>
+                                }
+                            </MudStack>
+                        </MudCardContent>
+                    </MudCard>
+                </MudItem>
+            </MudGrid>
+        </div>
+    </MudTabPanel>
+</MudTabs>
+
+@code {
+    private Device? _device;
+    private DeviceConfigDto _config = new();
+    private string _renameInput = string.Empty;
+    private int _pendingSyncCount;
+    private bool _savingConfig;
+    private bool _busyDeviceAction;
+    private DeviceOtaStatusDto? _otaStatus;
+    private DeviceSyncProgressEvent? _liveOtaProgress;
+    private bool _busyOta;
+
+    private List<MemberInfo> _members = new();
+    private IReadOnlyList<HouseholdInvite> _activeInvites = Array.Empty<HouseholdInvite>();
+    private bool _creatingInvite;
+    private string? _createdInviteUrl;
+
+    private IReadOnlyList<CompanionTokenSummaryDto> _companionTokens = Array.Empty<CompanionTokenSummaryDto>();
+    private string _newImporterTokenName = "Mein Musik-Importer";
+    private bool _creatingImporterToken;
+    private string? _createdImporterRawToken;
+    private string _serverBaseUrl = string.Empty;
+
+    private IReadOnlyList<DeviceMascotSlotStatusDto> _mascotSlots = Array.Empty<DeviceMascotSlotStatusDto>();
+    private string? _busyMascotSlot;
+    private bool _syncingMascots;
+
+    private const string BackupFileInputId = "jb-backup-zip-input";
+    private IJSObjectReference? _backupJsModule;
+    private bool _exportingBackup;
+    private bool _importingBackup;
+    private string _selectedBackupFileName = string.Empty;
+    private bool _restoreConfig = true;
+    private bool _restoreAlarms = true;
+    private bool _restoreAlbums = true;
+    private bool _restoreStats = true;
+    private bool _mapBackupToActiveDevice = true;
+    private BackupImportJsResponse? _lastBackupImportResult;
+
+    private IDisposable? _eventSubscription;
+    private Guid? _subscribedHouseholdId;
+    private Guid? _loadedDeviceId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _serverBaseUrl = Navigation.BaseUri.TrimEnd('/');
+        HouseholdContext.StateChanged += OnContextChanged;
+        await LoadDataAsync(reloadConfigForm: true);
+    }
+
+    private async Task LoadDataAsync(bool reloadConfigForm)
+    {
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null)
+        {
+            ResetEventSubscription(null);
+            return;
+        }
+
+        ResetEventSubscription(scope.HouseholdId);
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _members = await db.HouseholdMembers
+            .AsNoTracking()
+            .Include(m => m.User)
+            .Where(m => m.HouseholdId == scope.HouseholdId)
+            .Select(m => new MemberInfo(m.User.DisplayName, m.User.Email, m.Role))
+            .ToListAsync();
+
+        _activeInvites = await InviteService.GetActiveInvitesAsync(scope.HouseholdId);
+        _companionTokens = await CompanionTokenService.ListTokensAsync(scope.HouseholdId);
+
+        var devices = await db.Devices
+            .AsNoTracking()
+            .Where(d => d.HouseholdId == scope.HouseholdId)
+            .OrderBy(d => d.Name)
+            .ToListAsync();
+
+        _device = devices.FirstOrDefault(d => d.Id == HouseholdContext.SelectedDeviceId)
+            ?? devices.FirstOrDefault();
+
+        if (_device is null)
+        {
+            _loadedDeviceId = null;
+            _pendingSyncCount = 0;
+            _otaStatus = null;
+            _liveOtaProgress = null;
+            _mascotSlots = Array.Empty<DeviceMascotSlotStatusDto>();
+            return;
+        }
+
+        if (HouseholdContext.SelectedDeviceId != _device.Id)
+        {
+            HouseholdContext.SelectDevice(_device.Id);
+        }
+
+        if (reloadConfigForm || _loadedDeviceId != _device.Id)
+        {
+            _config = DeviceConfigDto.ParseOrDefault(_device.DesiredConfigJson, _device.Name);
+            _renameInput = _device.Name;
+            _loadedDeviceId = _device.Id;
+        }
+
+        _mascotSlots = await MascotService.GetDeviceMascotsAsync(scope.HouseholdId, _device.Id);
+        _pendingSyncCount = await SyncQueue.GetPendingJobCountAsync(scope.HouseholdId, _device.Id);
+        _otaStatus = await OtaService.GetDeviceOtaStatusAsync(scope.HouseholdId, _device.Id);
+        if (_otaStatus?.ActiveJobId is null || (_liveOtaProgress is not null && _liveOtaProgress.JobId != _otaStatus.ActiveJobId))
+        {
+            _liveOtaProgress = null;
+        }
+    }
+
+    private async Task OnMascotFileSelectedAsync(string slot, InputFileChangeEventArgs e)
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        var file = e.File;
+        if (file is null) return;
+
+        _busyMascotSlot = slot;
+        try
+        {
+            await using var stream = file.OpenReadStream(DeviceMascotService.MaxInputBytes);
+            var res = await MascotService.UploadMascotAsync(scope.HouseholdId, _device.Id, slot, stream);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Success : Severity.Error);
+            if (res.Succeeded)
+            {
+                _mascotSlots = await MascotService.GetDeviceMascotsAsync(scope.HouseholdId, _device.Id);
+                _pendingSyncCount = await SyncQueue.GetPendingJobCountAsync(scope.HouseholdId, _device.Id);
+            }
+        }
+        catch (IOException)
+        {
+            Snackbar.Add("Die Bilddatei ist zu groß (maximal 10 MB erlaubt).", Severity.Error);
+        }
+        finally
+        {
+            _busyMascotSlot = null;
+        }
+    }
+
+    private async Task ResetMascotSlotAsync(string slot, string displayName)
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Auf Standardbild zurücksetzen?",
+            $"Soll „{displayName}“ auf „{_device.Name}“ wieder auf das Standardbild zurückgesetzt werden?",
+            yesText: "Zurücksetzen",
+            cancelText: "Abbrechen");
+        if (confirmed != true) return;
+
+        _busyMascotSlot = slot;
+        try
+        {
+            var res = await MascotService.ResetMascotAsync(scope.HouseholdId, _device.Id, slot);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Info : Severity.Error);
+            if (res.Succeeded)
+            {
+                _mascotSlots = await MascotService.GetDeviceMascotsAsync(scope.HouseholdId, _device.Id);
+                _pendingSyncCount = await SyncQueue.GetPendingJobCountAsync(scope.HouseholdId, _device.Id);
+            }
+        }
+        finally
+        {
+            _busyMascotSlot = null;
+        }
+    }
+
+    private async Task SyncMascotsNowAsync()
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        _syncingMascots = true;
+        try
+        {
+            var res = await MascotService.SyncAllMascotsToDeviceAsync(scope.HouseholdId, _device.Id);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Info : Severity.Error);
+            _pendingSyncCount = await SyncQueue.GetPendingJobCountAsync(scope.HouseholdId, _device.Id);
+        }
+        finally
+        {
+            _syncingMascots = false;
+        }
+    }
+
+    private async Task SaveConfigAsync()
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        _savingConfig = true;
+        try
+        {
+            _config.DeviceName = _device.Name;
+            var res = await CommandService.UpdateConfigAsync(scope.HouseholdId, _device.Id, _config);
+            Snackbar.Add(res.Message, res.Succeeded ? (res.DeliveredLive ? Severity.Success : Severity.Info) : Severity.Error);
+            await LoadDataAsync(reloadConfigForm: true);
+        }
+        finally
+        {
+            _savingConfig = false;
+        }
+    }
+
+    private async Task RenameDeviceAsync()
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        _busyDeviceAction = true;
+        try
+        {
+            var res = await CommandService.RenameDeviceAsync(scope.HouseholdId, _device.Id, _renameInput);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Success : Severity.Error);
+            if (res.Succeeded)
+            {
+                HouseholdContext.NotifyStateChanged();
+                await LoadDataAsync(reloadConfigForm: true);
+            }
+        }
+        finally
+        {
+            _busyDeviceAction = false;
+        }
+    }
+
+    private async Task StartOtaUpdateAsync(bool force)
+    {
+        if (_device is null || _otaStatus is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        var title = force ? "Software erneut installieren?" : $"Auf v{_otaStatus.TargetVersion} aktualisieren?";
+        var body = _device.IsOnline
+            ? $"Soll das OTA-Update (v{_otaStatus.TargetVersion}, {QuotaService.FormatBytes(_otaStatus.BundleSizeBytes)}) jetzt auf „{_device.Name}“ installiert werden? Die Box prüft die SHA-256-Prüfsumme, aktualisiert die Software atomar und startet den Player danach kurz neu. Alle Alben, Einstellungen und Kacheln bleiben erhalten."
+            : $"„{_device.Name}“ ist aktuell offline. Soll das OTA-Update auf v{_otaStatus.TargetVersion} vorgemerkt werden? Es wird automatisch ausgeführt, sobald die Box wieder online ist.";
+
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            title,
+            body,
+            yesText: _device.IsOnline ? "Update starten" : "Update vormerken",
+            cancelText: "Abbrechen");
+        if (confirmed != true) return;
+
+        _busyOta = true;
+        try
+        {
+            var res = await OtaService.StartOtaUpdateAsync(scope.HouseholdId, _device.Id, force);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Success : Severity.Error);
+            await LoadDataAsync(reloadConfigForm: false);
+        }
+        finally
+        {
+            _busyOta = false;
+        }
+    }
+
+    private async Task StartOtaForAllOutdatedAsync()
+    {
+        if (_otaStatus is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Alle veralteten Boxen aktualisieren?",
+            $"Soll das OTA-Update auf v{_otaStatus.TargetVersion} für alle {_otaStatus.OutdatedDeviceCountInHousehold} veralteten Boxen in diesem Haushalt gestartet werden?",
+            yesText: "Alle aktualisieren",
+            cancelText: "Abbrechen");
+        if (confirmed != true) return;
+
+        _busyOta = true;
+        try
+        {
+            var res = await OtaService.StartOtaUpdateForAllOutdatedAsync(scope.HouseholdId);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Success : Severity.Info);
+            await LoadDataAsync(reloadConfigForm: false);
+        }
+        finally
+        {
+            _busyOta = false;
+        }
+    }
+
+    private async Task CancelPendingOtaAsync(Guid jobId)
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        _busyOta = true;
+        try
+        {
+            var cancelled = await OtaService.CancelPendingOtaUpdateAsync(scope.HouseholdId, _device.Id, jobId);
+            if (cancelled)
+            {
+                Snackbar.Add("Vorgemerktes OTA-Update wurde abgebrochen.", Severity.Info);
+                await LoadDataAsync(reloadConfigForm: false);
+            }
+        }
+        finally
+        {
+            _busyOta = false;
+        }
+    }
+
+    private int GetEffectiveOtaPercent() =>
+        _liveOtaProgress?.Percent ?? _otaStatus?.ActiveJobProgressPercent ?? 0;
+
+    private string GetOtaStageLabel()
+    {
+        if (_liveOtaProgress is not null)
+        {
+            return _liveOtaProgress.Stage switch
+            {
+                "downloading" => $"Lade Update-Paket herunter … {_liveOtaProgress.Percent} %",
+                "extracting" => "Entpacke Update-Paket …",
+                "verifying" => "Prüfe Python-Integrität …",
+                "installing" => "Installiere neue Software atomar …",
+                "restarting" => "Installation abgeschlossen – JukePI startet neu …",
+                _ => $"Update läuft … {_liveOtaProgress.Percent} %"
+            };
+        }
+
+        return _otaStatus?.ActiveJobStatus == SyncJobStatus.Pending
+            ? (_device?.IsOnline == true ? "Update wird an die JukePI übergeben …" : "Wartet darauf, dass die JukePI online kommt …")
+            : $"Update läuft … {_otaStatus?.ActiveJobProgressPercent ?? 0} %";
+    }
+
+    private async Task RescanLibraryAsync()
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        _busyDeviceAction = true;
+        try
+        {
+            var res = await CommandService.RescanLibraryAsync(scope.HouseholdId, _device.Id);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Success : Severity.Error);
+        }
+        finally
+        {
+            _busyDeviceAction = false;
+        }
+    }
+
+    private async Task RestartPlayerAsync()
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Player neu starten?",
+            $"Soll der JukePI-Player auf „{_device.Name}“ neu gestartet werden? Eine laufende Wiedergabe wird kurz unterbrochen.",
+            yesText: "Neu starten",
+            cancelText: "Abbrechen");
+        if (confirmed != true) return;
+
+        _busyDeviceAction = true;
+        try
+        {
+            var res = await CommandService.RestartPlayerAsync(scope.HouseholdId, _device.Id);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Info : Severity.Error);
+        }
+        finally
+        {
+            _busyDeviceAction = false;
+        }
+    }
+
+    private async Task RebootDeviceAsync()
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "JukePI neu starten?",
+            $"Möchtest du „{_device.Name}“ (Raspberry Pi) jetzt komplett neu starten?",
+            yesText: "Neu starten",
+            cancelText: "Abbrechen");
+        if (confirmed != true) return;
+
+        _busyDeviceAction = true;
+        try
+        {
+            var res = await CommandService.RebootDeviceAsync(scope.HouseholdId, _device.Id);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Info : Severity.Error);
+        }
+        finally
+        {
+            _busyDeviceAction = false;
+        }
+    }
+
+    private async Task ShutdownDeviceAsync()
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "JukePI herunterfahren?",
+            $"Möchtest du „{_device.Name}“ sicher herunterfahren? Danach muss die Box zum Einschalten kurz vom Strom getrennt werden.",
+            yesText: "Herunterfahren",
+            cancelText: "Abbrechen");
+        if (confirmed != true) return;
+
+        _busyDeviceAction = true;
+        try
+        {
+            var res = await CommandService.ShutdownDeviceAsync(scope.HouseholdId, _device.Id);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Info : Severity.Error);
+        }
+        finally
+        {
+            _busyDeviceAction = false;
+        }
+    }
+
+    private async Task UnpairDeviceAsync()
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "JukePI entkoppeln?",
+            $"Möchtest du „{_device.Name}“ wirklich entkoppeln? Die Box trennt sofort die Verbindung und zeigt wieder den Kopplungsbildschirm an.",
+            yesText: "Entkoppeln",
+            cancelText: "Abbrechen");
+        if (confirmed != true) return;
+
+        _busyDeviceAction = true;
+        try
+        {
+            var name = _device.Name;
+            var removed = await PairingService.UnpairDeviceAsync(scope.HouseholdId, _device.Id);
+            if (removed)
+            {
+                HouseholdContext.NotifyStateChanged();
+                await LoadDataAsync(reloadConfigForm: true);
+                Snackbar.Add($"JukePI „{name}“ wurde entkoppelt.", Severity.Info);
+            }
+        }
+        finally
+        {
+            _busyDeviceAction = false;
+        }
+    }
+
+    private async Task CreateInviteAsync()
+    {
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        _creatingInvite = true;
+        try
+        {
+            var result = await InviteService.CreateInviteAsync(scope.HouseholdId, scope.UserId);
+            _createdInviteUrl = result.InviteUrl;
+            _activeInvites = await InviteService.GetActiveInvitesAsync(scope.HouseholdId);
+            Snackbar.Add("Einladungslink wurde erstellt.", Severity.Success);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            Snackbar.Add("Nur Eigentümer eines Haushalts dürfen Einladungen erstellen.", Severity.Error);
+        }
+        finally
+        {
+            _creatingInvite = false;
+        }
+    }
+
+    private async Task CopyInviteUrlAsync()
+    {
+        if (string.IsNullOrEmpty(_createdInviteUrl)) return;
+
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", _createdInviteUrl);
+            Snackbar.Add("Einladungslink in die Zwischenablage kopiert.", Severity.Success);
+        }
+        catch
+        {
+            Snackbar.Add("Bitte kopiere den Link manuell.", Severity.Warning);
+        }
+    }
+
+    private async Task RevokeInviteAsync(Guid inviteId)
+    {
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        var revoked = await InviteService.RevokeInviteAsync(scope.HouseholdId, inviteId, scope.UserId);
+        if (revoked)
+        {
+            _activeInvites = await InviteService.GetActiveInvitesAsync(scope.HouseholdId);
+            Snackbar.Add("Einladung widerrufen.", Severity.Info);
+        }
+    }
+
+    private async Task CreateImporterTokenAsync()
+    {
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        _creatingImporterToken = true;
+        try
+        {
+            var result = await CompanionTokenService.CreateTokenAsync(scope.HouseholdId, scope.UserId, _newImporterTokenName);
+            if (result.Succeeded && !string.IsNullOrEmpty(result.RawToken))
+            {
+                _createdImporterRawToken = result.RawToken;
+                _newImporterTokenName = string.Empty;
+                _companionTokens = await CompanionTokenService.ListTokensAsync(scope.HouseholdId);
+                Snackbar.Add(result.Message, Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add(result.Message, Severity.Warning);
+            }
+        }
+        finally
+        {
+            _creatingImporterToken = false;
+        }
+    }
+
+    private async Task RevokeImporterTokenAsync(CompanionTokenSummaryDto token)
+    {
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Importer-Token widerrufen?",
+            $"Soll das Token „{token.Name}“ wirklich widerrufen werden? Der verbundene Importer verliert sofort den Zugriff.",
+            yesText: "Widerrufen",
+            cancelText: "Abbrechen");
+        if (confirmed != true) return;
+
+        var revoked = await CompanionTokenService.RevokeTokenAsync(scope.HouseholdId, token.Id);
+        if (revoked)
+        {
+            _companionTokens = await CompanionTokenService.ListTokensAsync(scope.HouseholdId);
+            Snackbar.Add($"Importer-Token „{token.Name}“ wurde widerrufen.", Severity.Info);
+        }
+    }
+
+    private async Task CopyServerUrlAsync()
+    {
+        if (string.IsNullOrEmpty(_serverBaseUrl)) return;
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", _serverBaseUrl);
+            Snackbar.Add("Server-URL in die Zwischenablage kopiert.", Severity.Success);
+        }
+        catch
+        {
+            Snackbar.Add("Bitte kopiere die Server-URL manuell.", Severity.Warning);
+        }
+    }
+
+    private async Task CopyImporterTokenAsync()
+    {
+        if (string.IsNullOrEmpty(_createdImporterRawToken)) return;
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", _createdImporterRawToken);
+            Snackbar.Add("Importer-Token in die Zwischenablage kopiert.", Severity.Success);
+        }
+        catch
+        {
+            Snackbar.Add("Bitte kopiere das Token manuell.", Severity.Warning);
+        }
+    }
+
+    private void ResetEventSubscription(Guid? householdId)
+    {
+        if (_subscribedHouseholdId == householdId) return;
+        _eventSubscription?.Dispose();
+        _eventSubscription = null;
+        _subscribedHouseholdId = householdId;
+
+        if (householdId.HasValue)
+        {
+            _eventSubscription = EventBus.Subscribe(householdId.Value, OnDeviceEvent);
+        }
+    }
+
+    private void OnDeviceEvent(DeviceRealtimeEvent realtimeEvent)
+    {
+        if (realtimeEvent is DeviceSyncProgressEvent progressEv &&
+            _otaStatus?.ActiveJobId == progressEv.JobId)
+        {
+            _liveOtaProgress = progressEv;
+            _ = InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        if (realtimeEvent is DevicePresenceChangedEvent or SyncJobUpdatedEvent or DevicePairedEvent or DeviceUnpairedEvent or DeviceRenamedEvent or DeviceMascotsUpdatedEvent)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                await LoadDataAsync(reloadConfigForm: realtimeEvent is DevicePairedEvent or DeviceUnpairedEvent or DeviceRenamedEvent);
+                StateHasChanged();
+            });
+        }
+    }
+
+    private async void OnContextChanged()
+    {
+        await InvokeAsync(async () =>
+        {
+            _createdInviteUrl = null;
+            _createdImporterRawToken = null;
+            await LoadDataAsync(reloadConfigForm: true);
+            StateHasChanged();
+        });
+    }
+
+    private async Task<IJSObjectReference> GetBackupJsModuleAsync()
+    {
+        _backupJsModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/backupManager.js");
+        return _backupJsModule;
+    }
+
+    private async Task ExportBackupAsync(Guid? deviceId)
+    {
+        _exportingBackup = true;
+        try
+        {
+            var module = await GetBackupJsModuleAsync();
+            var url = deviceId.HasValue
+                ? $"/api/backup/export?deviceId={deviceId.Value:D}"
+                : "/api/backup/export";
+            await module.InvokeVoidAsync("triggerDownload", url);
+            Snackbar.Add("Backup-Download wurde gestartet.", Severity.Success);
+        }
+        catch
+        {
+            Snackbar.Add("Backup-Download konnte nicht gestartet werden.", Severity.Error);
+        }
+        finally
+        {
+            _exportingBackup = false;
+        }
+    }
+
+    private async Task OnBackupFileSelectedAsync()
+    {
+        try
+        {
+            var module = await GetBackupJsModuleAsync();
+            _selectedBackupFileName = await module.InvokeAsync<string>("getSelectedFileName", BackupFileInputId) ?? string.Empty;
+            _lastBackupImportResult = null;
+        }
+        catch
+        {
+            _selectedBackupFileName = string.Empty;
+        }
+    }
+
+    private async Task ImportBackupAsync()
+    {
+        if (string.IsNullOrEmpty(_selectedBackupFileName))
+        {
+            Snackbar.Add("Bitte wähle zuerst eine Backup-ZIP-Datei aus.", Severity.Warning);
+            return;
+        }
+
+        if (!_restoreConfig && !_restoreAlarms && !_restoreAlbums && !_restoreStats)
+        {
+            Snackbar.Add("Bitte wähle mindestens eine Kategorie zum Wiederherstellen aus.", Severity.Warning);
+            return;
+        }
+
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Backup wiederherstellen?",
+            $"Möchtest du die ausgewählten Daten aus „{_selectedBackupFileName}“ wiederherstellen? Bestehende Einstellungen und Wecker der betroffenen Box(en) werden überschrieben und anschließend synchronisiert.",
+            yesText: "Wiederherstellen",
+            cancelText: "Abbrechen");
+        if (confirmed != true) return;
+
+        _importingBackup = true;
+        _lastBackupImportResult = null;
+        try
+        {
+            var module = await GetBackupJsModuleAsync();
+            var targetDeviceId = _mapBackupToActiveDevice && _device is not null
+                ? _device.Id.ToString("D")
+                : null;
+
+            _lastBackupImportResult = await module.InvokeAsync<BackupImportJsResponse>(
+                "uploadBackupZip",
+                BackupFileInputId,
+                new
+                {
+                    targetDeviceId,
+                    restoreConfig = _restoreConfig,
+                    restoreAlarms = _restoreAlarms,
+                    restoreAlbums = _restoreAlbums,
+                    restoreStats = _restoreStats
+                });
+
+            if (_lastBackupImportResult is not null)
+            {
+                Snackbar.Add(
+                    _lastBackupImportResult.Message,
+                    _lastBackupImportResult.Ok ? Severity.Success : Severity.Error);
+
+                if (_lastBackupImportResult.Ok)
+                {
+                    await module.InvokeVoidAsync("clearSelectedFile", BackupFileInputId);
+                    _selectedBackupFileName = string.Empty;
+                    HouseholdContext.NotifyStateChanged();
+                    await LoadDataAsync(reloadConfigForm: true);
+                }
+            }
+        }
+        catch
+        {
+            Snackbar.Add("Backup konnte nicht hochgeladen werden.", Severity.Error);
+        }
+        finally
+        {
+            _importingBackup = false;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        HouseholdContext.StateChanged -= OnContextChanged;
+        _eventSubscription?.Dispose();
+        if (_backupJsModule is not null)
+        {
+            try
+            {
+                await _backupJsModule.DisposeAsync();
+            }
+            catch
+            {
+                // Ignore JS disconnect errors during circuit disposal.
+            }
+        }
+    }
+
+    private sealed record MemberInfo(string DisplayName, string Email, HouseholdRole Role);
+
+    private sealed class BackupImportJsResponse
+    {
+        [JsonPropertyName("ok")]
+        public bool Ok { get; set; }
+
+        [JsonPropertyName("message")]
+        public string Message { get; set; } = string.Empty;
+
+        [JsonPropertyName("summary")]
+        public BackupImportSummaryDto? Summary { get; set; }
+    }
+}

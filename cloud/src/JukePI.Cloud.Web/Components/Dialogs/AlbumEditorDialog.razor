@@ -1,0 +1,248 @@
+@using JukePI.Cloud.Web.Data.Entities
+@using JukePI.Cloud.Web.Media
+@using JukePI.Cloud.Web.Services
+@inject ILibraryService LibraryService
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <TitleContent>
+        <div class="d-flex align-center gap-2">
+            <MudIcon Icon="@(Album.MediaType == AlbumMediaType.Radio ? Icons.Material.Rounded.Radio : Icons.Material.Rounded.Album)" Color="Color.Primary" />
+            <MudText Typo="Typo.h6">Album bearbeiten</MudText>
+        </div>
+    </TitleContent>
+    <DialogContent>
+        <MudStack Spacing="3" Class="pt-1">
+            @if (!string.IsNullOrWhiteSpace(_error))
+            {
+                <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true">@_error</MudAlert>
+            }
+
+            @* Cover Preview + Upload *@
+            <div class="d-flex flex-wrap align-center gap-4">
+                <div style="width: 112px; height: 112px; border-radius: 12px; overflow: hidden; border: 1px solid #2E374A; background: #1B202B; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+                    @if (_hasCover)
+                    {
+                        <img src="@($"/api/media/covers/{Album.AlbumId:D}?v={_coverVersion}")"
+                             alt="@_title"
+                             style="width: 100%; height: 100%; object-fit: cover;" />
+                    }
+                    else
+                    {
+                        <MudIcon Icon="@(Album.MediaType == AlbumMediaType.Radio ? Icons.Material.Rounded.Radio : Icons.Material.Rounded.MusicNote)"
+                                 Size="Size.Large"
+                                 Color="Color.Secondary" />
+                    }
+                </div>
+                <MudStack Spacing="1">
+                    <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">Album-Cover</MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                        Wird automatisch quadratisch auf 600×600 px (JPEG) zugeschnitten und ohne Audio-Neudownload synchronisiert.
+                    </MudText>
+                    <div class="mt-1">
+                        <InputFile id="@_coverInputId"
+                                   accept="image/jpeg,image/png,image/webp"
+                                   OnChange="OnCoverInputChangedAsync"
+                                   disabled="@_uploadingCover"
+                                   style="display: none;" />
+                        <MudButton HtmlTag="label"
+                                   for="@_coverInputId"
+                                   Variant="Variant.Outlined"
+                                   Color="Color.Primary"
+                                   Size="Size.Small"
+                                   StartIcon="@Icons.Material.Rounded.Image"
+                                   Disabled="_uploadingCover">
+                            @(_uploadingCover ? "Wird verarbeitet …" : "Cover hochladen / ändern")
+                        </MudButton>
+                    </div>
+                </MudStack>
+            </div>
+
+            <MudDivider />
+
+            <MudTextField T="string"
+                          @bind-Value="_title"
+                          Label="Titel"
+                          Variant="Variant.Outlined"
+                          Required="true"
+                          MaxLength="300" />
+
+            <MudTextField T="string"
+                          @bind-Value="_artist"
+                          Label="@(Album.MediaType == AlbumMediaType.Radio ? "Untertitel / Senderinfo" : "Interpret / Autor")"
+                          Variant="Variant.Outlined"
+                          MaxLength="300" />
+
+            @if (Album.MediaType == AlbumMediaType.Radio)
+            {
+                <MudDivider />
+                <div class="d-flex align-center justify-space-between">
+                    <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">Radiosender (@_stations.Count)</MudText>
+                    <MudButton Size="Size.Small"
+                               Variant="Variant.Outlined"
+                               Color="Color.Primary"
+                               StartIcon="@Icons.Material.Rounded.Add"
+                               OnClick="AddStation">
+                        Sender hinzufügen
+                    </MudButton>
+                </div>
+
+                @for (var i = 0; i < _stations.Count; i++)
+                {
+                    var idx = i;
+                    var station = _stations[idx];
+                    <MudPaper Class="pa-3" Elevation="0" Style="border: 1px solid #2E374A; background: #1B202B;">
+                        <MudStack Spacing="2">
+                            <div class="d-flex align-center justify-space-between">
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">Sender @(idx + 1)</MudText>
+                                @if (_stations.Count > 1)
+                                {
+                                    <MudIconButton Icon="@Icons.Material.Rounded.DeleteOutline"
+                                                   Size="Size.Small"
+                                                   Color="Color.Error"
+                                                   OnClick="@(() => _stations.RemoveAt(idx))" />
+                                }
+                            </div>
+                            <MudTextField T="string" @bind-Value="station.Name" Label="Sendername" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            <MudTextField T="string" @bind-Value="station.StreamUrl" Label="Stream-URL (http/https)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            <MudTextField T="string" @bind-Value="station.Subtitle" Label="Untertitel (optional)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </MudStack>
+                    </MudPaper>
+                }
+            }
+            else
+            {
+                <MudSwitch T="bool"
+                           @bind-Value="_audiobook"
+                           Color="Color.Secondary"
+                           Label="Hörbuch-Modus (merkt sich automatisch die letzte Abspielposition)" />
+
+                @if (_tracks.Count > 0)
+                {
+                    <MudDivider />
+                    <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">
+                        Titel / Kapitel (@_tracks.Count)
+                    </MudText>
+                    <div style="max-height: 280px; overflow-y: auto; padding-right: 4px;">
+                        <TrackListEditor Tracks="_tracks" />
+                    </div>
+                }
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="Cancel" Disabled="_saving">Abbrechen</MudButton>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   Disabled="@(_saving || _uploadingCover || string.IsNullOrWhiteSpace(_title))"
+                   OnClick="SaveAsync">
+            @(_saving ? "Speichert …" : "Speichern")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = null!;
+    [Parameter] public Guid HouseholdId { get; set; }
+    [Parameter] public LibraryAlbumItemDto Album { get; set; } = null!;
+
+    private readonly string _coverInputId = $"jb-cover-upload-{Guid.NewGuid():N}";
+    private string _title = string.Empty;
+    private string _artist = string.Empty;
+    private bool _audiobook;
+    private bool _hasCover;
+    private int _coverVersion = 1;
+    private List<AlbumTrackDto> _tracks = new();
+    private List<RadioStationDto> _stations = new();
+    private string? _error;
+    private bool _saving;
+    private bool _uploadingCover;
+
+    protected override void OnInitialized()
+    {
+        _title = Album.Title;
+        _artist = Album.Artist;
+        _audiobook = Album.Audiobook;
+        _hasCover = Album.HasCover;
+        _coverVersion = Album.MetaVersion;
+        _tracks = Album.Tracks
+            .Select(t => new AlbumTrackDto { File = t.File, Title = t.Title, Duration = t.Duration })
+            .ToList();
+        _stations = Album.Stations
+            .Select(s => new RadioStationDto { Name = s.Name, StreamUrl = s.StreamUrl, Subtitle = s.Subtitle })
+            .ToList();
+        if (Album.MediaType == AlbumMediaType.Radio && _stations.Count == 0 && !string.IsNullOrWhiteSpace(Album.StreamUrl))
+        {
+            _stations.Add(new RadioStationDto { Name = Album.Title, StreamUrl = Album.StreamUrl, Subtitle = Album.Artist });
+        }
+    }
+
+    private void AddStation()
+    {
+        _stations.Add(new RadioStationDto { Name = $"Sender {_stations.Count + 1}" });
+    }
+
+    private async Task OnCoverInputChangedAsync(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file is null)
+        {
+            return;
+        }
+
+        _uploadingCover = true;
+        _error = null;
+        try
+        {
+            await using var stream = file.OpenReadStream(CoverImageProcessor.MaxInputBytes);
+            var res = await LibraryService.UpdateAlbumCoverAsync(HouseholdId, Album.AlbumId, stream);
+            if (!res.Succeeded)
+            {
+                _error = res.Message;
+                return;
+            }
+
+            _hasCover = true;
+            _coverVersion++;
+            Snackbar.Add(res.Message, Severity.Success);
+        }
+        catch (IOException)
+        {
+            _error = "Die Cover-Datei ist zu groß (maximal 10 MB erlaubt).";
+        }
+        finally
+        {
+            _uploadingCover = false;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+        _error = null;
+        try
+        {
+            var input = new AlbumMetadataUpdateInput(
+                Title: _title,
+                Artist: _artist,
+                Audiobook: _audiobook,
+                Tracks: Album.MediaType == AlbumMediaType.Album ? _tracks : null,
+                Stations: Album.MediaType == AlbumMediaType.Radio ? _stations : null);
+
+            var res = await LibraryService.UpdateAlbumMetadataAsync(HouseholdId, Album.AlbumId, input);
+            if (!res.Succeeded)
+            {
+                _error = res.Message;
+                return;
+            }
+
+            MudDialog.Close(DialogResult.Ok(res.Message));
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+}

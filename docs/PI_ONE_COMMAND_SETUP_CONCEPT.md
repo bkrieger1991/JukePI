@@ -1,7 +1,7 @@
-# JoniBox – Vereinfachte Raspberry-Pi-Installation (1-Befehl-Setup)
+# JukePI – Vereinfachte Raspberry-Pi-Installation (1-Befehl-Setup)
 
 > **Status:** Umgesetzt (Phasen S1–S4 abgeschlossen)  
-> **Ziel-Komponenten:** `cloud/` (.NET 10 Blazor + Minimal APIs + Docker), `scripts/` (Bootstrap- & Bundle-Skripte), `jonibox-install.sh`, `jonibox/config_manager.py`, `INSTALL.md`  
+> **Ziel-Komponenten:** `cloud/` (.NET 10 Blazor + Minimal APIs + Docker), `scripts/` (Bootstrap- & Bundle-Skripte), `jukepi-install.sh`, `jukepi/config_manager.py`, `INSTALL.md`  
 > **Bezug:** Ergänzung zu [`docs/CLOUD_WEBAPP_CONCEPT.md`](CLOUD_WEBAPP_CONCEPT.md) (Phasen `C1`–`C8`)  
 > **Zielsetzung:** Ein frisch geflashter Raspberry Pi (Raspberry Pi OS with desktop, Bookworm) wird mit **einem einzigen, aus der Cloud-WebApp kopierten Terminal-Befehl** vollständig installiert, konfiguriert (Kiosk-Mode, Silent Boot, Plymouth, Piper TTS) und automatisch mit dem Haushalt gekoppelt.
 
@@ -12,7 +12,7 @@
 Jeder KI-Agent, der diese Erweiterung umsetzt, **muss** folgende verbindliche Entscheidungen einhalten:
 
 1. **App-Distribution direkt über den Cloud-Server (Self-Contained):**
-   - Der Raspberry Pi lädt das JoniBox-App-Paket (`jonibox-pi-bundle.tar.gz`) **direkt von der eigenen JoniBox-Cloud-Instanz** herunter – kein GitHub-Zugriff, kein `git` auf dem Pi, keine öffentlichen Repos erforderlich, 100 % Versionssynchronität zwischen Cloud und Pi.
+   - Der Raspberry Pi lädt das JukePI-App-Paket (`jukepi-pi-bundle.tar.gz`) **direkt von der eigenen JukePI-Cloud-Instanz** herunter – kein GitHub-Zugriff, kein `git` auf dem Pi, keine öffentlichen Repos erforderlich, 100 % Versionssynchronität zwischen Cloud und Pi.
    - Das Bundle wird beim Docker-Build in `cloud/Dockerfile` automatisch aus dem Repository erzeugt und im Runtime-Image unter `/app/pi-bundle/` abgelegt.
 2. **Bestehendes „Box koppeln“ (Code / QR) bleibt vollständig erhalten:**
    - Die bestehende Seite `/pair` wird um Tabs erweitert:
@@ -30,7 +30,7 @@ Jeder KI-Agent, der diese Erweiterung umsetzt, **muss** folgende verbindliche En
 5. **Sprachrichtlinie & Code-Qualität:**
    - **Code, Kommentare, Identifiers, Logs, JSON-API-Keys (`snake_case`), CLI-Flags:** Strikt **Englisch**.
    - **WebApp-UI-Texte & nutzerrelevante Fehlermeldungen in der WebApp:** Strikt **Deutsch**.
-   - **Shell-Skripte (`jonibox-install.sh`, `scripts/*.sh`):** Strikt Unix-Zeilenenden (`LF`, niemals `CRLF`), `set -euo pipefail`, `bash -n`-geprüft.
+   - **Shell-Skripte (`jukepi-install.sh`, `scripts/*.sh`):** Strikt Unix-Zeilenenden (`LF`, niemals `CRLF`), `set -euo pipefail`, `bash -n`-geprüft.
 6. **Sicherheit & Geheimnis-Hygiene:**
    - Das Provisioning-Token (`jb_prov_...`) ist **zeitlich begrenzt (Standard: 60 Min.)**, **einmalig einlösbar** und wird in der Datenbank ausschließlich als **SHA-256-Hash** gespeichert.
    - Tokens werden **niemals in URL-Query-Parametern** übertragen (kein Leak in Caddy-/Reverse-Proxy-Logs), sondern ausschließlich im HTTP-Header `Authorization: Bearer jb_prov_...`.
@@ -43,7 +43,7 @@ Jeder KI-Agent, der diese Erweiterung umsetzt, **muss** folgende verbindliche En
 
 Dieses Kapitel fasst alle bestehenden Dateien zusammen, auf denen die Erweiterung aufbaut, sodass kein erneutes Durchsuchen des gesamten Repositories nötig ist.
 
-### 1.1 Cloud-Server (`cloud/src/JoniBox.Cloud.Web/`)
+### 1.1 Cloud-Server (`cloud/src/JukePI.Cloud.Web/`)
 
 | Datei | Relevante bestehende Logik |
 |---|---|
@@ -64,13 +64,13 @@ Dieses Kapitel fasst alle bestehenden Dateien zusammen, auf denen die Erweiterun
 
 | Datei | Relevante bestehende Logik |
 |---|---|
-| `jonibox-install.sh` | Idempotentes 8-Schritte-Provisioning für Raspberry Pi OS (Debian 12 Bookworm): `[1/8]` `apt` (`mpv`, `python3-pygame`, `python3-pil`, `fonts-noto-color-emoji`, `python3-spidev`, `python3-rpi.gpio`, `python3-lgpio`, `pipewire*`, `wlopm`, `wlr-randr`, `plymouth*`, optional `espeak-ng`), `[2/8]` SPI/Audio + User-Gruppen, `[3/8]` `pip3` (`mfrc522`, `httpx`, `websockets`, `segno`), `[4/8]` Verzeichnisse, Kopie aus `$SCRIPT_DIR`, `config.json`, `/etc/sudoers.d/jonibox`, `[5/8]` Silent Boot (`config.txt`, `cmdline.txt`, `getty@tty1`), `[6/8]` Plymouth Theme `jonibox`, `[7/8]` Desktop-Strip-Down (Wayfire/Labwc/LXDE-pi + Splash-Wallpaper), `[8/8]` `jonibox.service`. |
-| `scripts/setup_piper.sh` | Idempotenter Installer für Piper-Binary (`2023.11.14-2`, `aarch64`/`armv7l`) nach `/opt/piper` + Symlink `/usr/local/bin/piper` + deutsche ONNX-Stimme (`de_DE-thorsten-medium` / `kerstin`, Rev `v1.0.0`) + Smoke-Test. Respektiert `JONIBOX_USER` und `JONIBOX_PIPER_DIR`. |
-| `deploy.ps1` | Definiert bereits die kanonische Dateiliste für den Pi: `jonibox/`, `assets/`, `Alarms/`, `scripts/`, `requirements.txt`, `jonibox-install.sh`, `music/idle_mascot_day.jpg`, `music/idle_mascot_evening.jpg`, `music/bedtime_mascot.jpg` (ohne `__pycache__`, `*.pyc`, `*.pyo`, `*.onnx`, `*.onnx.json`). |
-| `jonibox/cloud/credentials.py` | `get_hardware_id()` (liest `/sys/firmware/devicetree/base/serial-number` → `rpi-<serial>`, Fallback `/proc/cpuinfo` → `dev-<mac>`), `DeviceCredentials(device_id, device_token, server_url, paired_at)`, `CredentialsStore.save()` (atomar, `chmod 0600`). |
-| `jonibox/cloud/cloud_client.py` | Enthält `SOFTWARE_VERSION = "3.1.0"`. Prüft beim Start `credentials_store.load()`: **Liegt eine gültige `device_credentials.json` vor, wird der `PairingScreen` komplett übersprungen** und sofort die WSS-Verbindung zu `/ws/device` aufgebaut! |
-| `jonibox/config_manager.py` | Lädt `config.json` inkl. `cloud.server_url` und `announcement.piper_model`. **Achtung (wichtiger Befund):** `resolve_config_path()` & Co. prüfen `if os.path.isdir("/home/jonibox")`, fallen aber bei anderem Benutzernamen (z. B. `/home/pi`) automatisch auf `_REPO_ROOT` zurück. `DEFAULT_PIPER_MODEL_PATH` ist noch statisch `/home/jonibox/assets/piper/...` – muss sauber mit `resolve_piper_dir()` / `JONIBOX_DIR` harmonieren. |
-| `tests/test_milestone6.py` | Testet `jonibox-install.sh` (LF-Endings, `bash -n`, Pflicht- & Verbots-Tokens, Idempotenz der Bash-Helper). Darf nicht gebrochen werden! |
+| `jukepi-install.sh` | Idempotentes 8-Schritte-Provisioning für Raspberry Pi OS (Debian 12 Bookworm): `[1/8]` `apt` (`mpv`, `python3-pygame`, `python3-pil`, `fonts-noto-color-emoji`, `python3-spidev`, `python3-rpi.gpio`, `python3-lgpio`, `pipewire*`, `wlopm`, `wlr-randr`, `plymouth*`, optional `espeak-ng`), `[2/8]` SPI/Audio + User-Gruppen, `[3/8]` `pip3` (`mfrc522`, `httpx`, `websockets`, `segno`), `[4/8]` Verzeichnisse, Kopie aus `$SCRIPT_DIR`, `config.json`, `/etc/sudoers.d/jukepi`, `[5/8]` Silent Boot (`config.txt`, `cmdline.txt`, `getty@tty1`), `[6/8]` Plymouth Theme `jukepi`, `[7/8]` Desktop-Strip-Down (Wayfire/Labwc/LXDE-pi + Splash-Wallpaper), `[8/8]` `jukepi.service`. |
+| `scripts/setup_piper.sh` | Idempotenter Installer für Piper-Binary (`2023.11.14-2`, `aarch64`/`armv7l`) nach `/opt/piper` + Symlink `/usr/local/bin/piper` + deutsche ONNX-Stimme (`de_DE-thorsten-medium` / `kerstin`, Rev `v1.0.0`) + Smoke-Test. Respektiert `JUKEPI_USER` und `JUKEPI_PIPER_DIR`. |
+| `deploy.ps1` | Definiert bereits die kanonische Dateiliste für den Pi: `jukepi/`, `assets/`, `Alarms/`, `scripts/`, `requirements.txt`, `jukepi-install.sh`, `music/idle_mascot_day.jpg`, `music/idle_mascot_evening.jpg`, `music/bedtime_mascot.jpg` (ohne `__pycache__`, `*.pyc`, `*.pyo`, `*.onnx`, `*.onnx.json`). |
+| `jukepi/cloud/credentials.py` | `get_hardware_id()` (liest `/sys/firmware/devicetree/base/serial-number` → `rpi-<serial>`, Fallback `/proc/cpuinfo` → `dev-<mac>`), `DeviceCredentials(device_id, device_token, server_url, paired_at)`, `CredentialsStore.save()` (atomar, `chmod 0600`). |
+| `jukepi/cloud/cloud_client.py` | Enthält `SOFTWARE_VERSION = "3.1.0"`. Prüft beim Start `credentials_store.load()`: **Liegt eine gültige `device_credentials.json` vor, wird der `PairingScreen` komplett übersprungen** und sofort die WSS-Verbindung zu `/ws/device` aufgebaut! |
+| `jukepi/config_manager.py` | Lädt `config.json` inkl. `cloud.server_url` und `announcement.piper_model`. **Achtung (wichtiger Befund):** `resolve_config_path()` & Co. prüfen `if os.path.isdir("/home/jukepi")`, fallen aber bei anderem Benutzernamen (z. B. `/home/pi`) automatisch auf `_REPO_ROOT` zurück. `DEFAULT_PIPER_MODEL_PATH` ist noch statisch `/home/jukepi/assets/piper/...` – muss sauber mit `resolve_piper_dir()` / `JUKEPI_DIR` harmonieren. |
+| `tests/test_milestone6.py` | Testet `jukepi-install.sh` (LF-Endings, `bash -n`, Pflicht- & Verbots-Tokens, Idempotenz der Bash-Helper). Darf nicht gebrochen werden! |
 
 ---
 
@@ -100,7 +100,7 @@ sequenceDiagram
     Pi->>Web: GET /api/setup/bundle.tar.gz (Bearer jb_prov_...)
     Web-->>Pi: App-Bundle (tar.gz)
     Note over Pi: Schritt 3: SHA-256 Verifikation + Entpacken
-    Note over Pi: Schritt 4: jonibox-install.sh --no-restart<br/>(apt, SPI, pip3, App-Dateien, config.json, Silent Boot, Plymouth, Kiosk, systemd)
+    Note over Pi: Schritt 4: jukepi-install.sh --no-restart<br/>(apt, SPI, pip3, App-Dateien, config.json, Silent Boot, Plymouth, Kiosk, systemd)
     Note over Pi: Schritt 5: setup_piper.sh (Standard; Warnung bei Netzwerkfehler)
 
     Pi->>Web: POST /api/setup/claim (Bearer jb_prov_..., hardware_id, software_version)
@@ -125,7 +125,7 @@ public sealed class SetupOptions
 {
     public const string SectionName = "Setup";
 
-    /// <summary>Directory containing jonibox-pi-bundle.tar.gz, .sha256, and bundle-manifest.json.</summary>
+    /// <summary>Directory containing jukepi-pi-bundle.tar.gz, .sha256, and bundle-manifest.json.</summary>
     public string BundleDirectory { get; set; } = string.Empty;
 
     /// <summary>Lifetime of a generated one-time Pi provisioning token in minutes (default: 60).</summary>
@@ -181,7 +181,7 @@ public sealed class DeviceProvisioningToken
   - `HasOne(e => e.Device).WithMany().HasForeignKey(e => e.DeviceId).OnDelete(DeleteBehavior.SetNull)`
 - Neue EF-Core-Migration erzeugen:
   ```powershell
-  dotnet ef migrations add AddDeviceProvisioningTokens --project cloud/src/JoniBox.Cloud.Web
+  dotnet ef migrations add AddDeviceProvisioningTokens --project cloud/src/JukePI.Cloud.Web
   ```
 
 ### 3.4 Erweiterung `StorageCleanupWorker.cs`
@@ -202,7 +202,7 @@ Alle JSON-Payloads verwenden strikt **`snake_case`**.
 |---|---|---|---|
 | `GET /api/setup/bootstrap.sh` | `AllowAnonymous` | `setup-bootstrap` (30 req/min/IP) | Liefert das generische Bash-Bootstrap-Skript (`text/x-shellscript; charset=utf-8`, `Cache-Control: no-store`, strikt `LF`). |
 | `POST /api/setup/validate` | `Authorization: Bearer jb_prov_...` | `device-setup` (20 req/min/IP) | Prüft Token-Gültigkeit **ohne Verbrauch** (Fail-Fast am Anfang des Setups) + liefert Bundle-Metadaten. |
-| `GET /api/setup/bundle.tar.gz` | `Authorization: Bearer jb_prov_...` oder `jb_dev_...` | `device-setup` | Streamt `jonibox-pi-bundle.tar.gz` (`application/gzip`, `EnableRangeProcessing = true`, Header `X-Bundle-Sha256`, `X-Bundle-Version`). |
+| `GET /api/setup/bundle.tar.gz` | `Authorization: Bearer jb_prov_...` oder `jb_dev_...` | `device-setup` | Streamt `jukepi-pi-bundle.tar.gz` (`application/gzip`, `EnableRangeProcessing = true`, Header `X-Bundle-Sha256`, `X-Bundle-Version`). |
 | `GET /api/setup/bundle.sha256` | `Authorization: Bearer jb_prov_...` oder `jb_dev_...` | `device-setup` | Liefert die Hex-SHA-256-Prüfsumme des Bundles (`text/plain; charset=utf-8`). |
 | `POST /api/setup/claim` | `Authorization: Bearer jb_prov_...` | `device-setup` | Löst Provisioning-Token **einmalig & atomar** ein, legt `Device` an, sendet `DevicePairedEvent` und liefert `device_token`. |
 
@@ -219,7 +219,7 @@ Ein kleiner Helper extrahiert das Bearer-Token. Beginnt es mit `jb_prov_`, wird 
     "valid": true,
     "device_name": "Kinderzimmer",
     "household_name": "Familie Muster",
-    "server_url": "https://jonibox.example.com",
+    "server_url": "https://jukepi.example.com",
     "expires_at": "2026-11-27T14:30:00Z",
     "bundle_available": true,
     "bundle_version": "3.1.0",
@@ -251,7 +251,7 @@ Ein kleiner Helper extrahiert das Bearer-Token. Beginnt es mit `jb_prov_`, wird 
     "device_id": "0195a901-...",
     "device_name": "Kinderzimmer",
     "device_token": "jb_dev_9xK2...",
-    "server_url": "https://jonibox.example.com"
+    "server_url": "https://jukepi.example.com"
   }
   ```
 - **Fehler-Responses:**
@@ -331,20 +331,20 @@ Ein einziges, portables Bash-Skript (genutzt im `Dockerfile` **und** optional lo
 
 - **Eingaben:** `<repo_root>` (Default: `.`) und `<output_dir>` (Default: `cloud/pi-bundle`).
 - **Enthaltene Dateien (identisch zur Runtime-Liste in `deploy.ps1` + `config.json`):**
-  - `jonibox/` (ohne `__pycache__`, `*.pyc`, `*.pyo`)
+  - `jukepi/` (ohne `__pycache__`, `*.pyc`, `*.pyo`)
   - `assets/` (ohne `*.onnx`, `*.onnx.json`)
   - `Alarms/`
   - `scripts/setup_piper.sh`
   - `requirements.txt`
-  - `jonibox-install.sh`
+  - `jukepi-install.sh`
   - `config.json`
   - `music/idle_mascot_day.jpg`, `music/idle_mascot_evening.jpg`, `music/bedtime_mascot.jpg`
 - **Normalisierung beim Packen:**
-  - Stellt sicher, dass `jonibox-install.sh` und `scripts/setup_piper.sh` strikt `LF`-Zeilenenden (`sed -i 's/\r$//'`) und `+x`-Rechte im Archiv haben.
-  - Liest `SOFTWARE_VERSION` aus `jonibox/cloud/cloud_client.py` (z. B. `3.1.0`).
+  - Stellt sicher, dass `jukepi-install.sh` und `scripts/setup_piper.sh` strikt `LF`-Zeilenenden (`sed -i 's/\r$//'`) und `+x`-Rechte im Archiv haben.
+  - Liest `SOFTWARE_VERSION` aus `jukepi/cloud/cloud_client.py` (z. B. `3.1.0`).
 - **Ausgabedateien im `<output_dir>`:**
-  1. `jonibox-pi-bundle.tar.gz` (ca. 1–3 MB groß)
-  2. `jonibox-pi-bundle.sha256` (reiner 64-stelliger Lowercase-SHA-256-Hex-String)
+  1. `jukepi-pi-bundle.tar.gz` (ca. 1–3 MB groß)
+  2. `jukepi-pi-bundle.sha256` (reiner 64-stelliger Lowercase-SHA-256-Hex-String)
   3. `bundle-manifest.json`:
      ```json
      {
@@ -358,7 +358,7 @@ Ein einziges, portables Bash-Skript (genutzt im `Dockerfile` **und** optional lo
 
 ### 5.2 Anpassungen für Docker (`cloud/Dockerfile`, `cloud/docker-compose.yml`, `.dockerignore`)
 
-1. **Root-`.dockerignore` anlegen** (im Repository-Root `JoniBox/.dockerignore`):
+1. **Root-`.dockerignore` anlegen** (im Repository-Root `JukePI/.dockerignore`):
    - Schließt alles aus, was der Cloud-Build nicht benötigt:
      ```gitignore
      .git/
@@ -383,8 +383,8 @@ Ein einziges, portables Bash-Skript (genutzt im `Dockerfile` **und** optional lo
      cloud/.env
      cloud/.env.*
      !cloud/.env.example
-     cloud/src/JoniBox.Cloud.Web/appsettings.Development.json
-     cloud/src/JoniBox.Cloud.Web/appsettings.Local.json
+     cloud/src/JukePI.Cloud.Web/appsettings.Development.json
+     cloud/src/JukePI.Cloud.Web/appsettings.Local.json
      # Exclude local sample album directories, keep mascot images in music/
      music/*/
      ```
@@ -398,12 +398,12 @@ Ein einziges, portables Bash-Skript (genutzt im `Dockerfile` **und** optional lo
    *(Alle relativen Volume-/Env-Pfade in `cloud/docker-compose.yml` wie `./Caddyfile` bleiben unverändert, da Compose sie weiterhin relativ zur `docker-compose.yml` auflöst!)*
 3. **`cloud/Dockerfile` anpassen (Repo-Root als Build-Context):**
    - **Stage 1 (`build` – `mcr.microsoft.com/dotnet/sdk:10.0`):**
-     - `COPY cloud/src/JoniBox.Cloud.Web/JoniBox.Cloud.Web.csproj src/JoniBox.Cloud.Web/`
-     - `RUN dotnet restore src/JoniBox.Cloud.Web/JoniBox.Cloud.Web.csproj`
-     - `COPY cloud/src/JoniBox.Cloud.Web/ src/JoniBox.Cloud.Web/`
+     - `COPY cloud/src/JukePI.Cloud.Web/JukePI.Cloud.Web.csproj src/JukePI.Cloud.Web/`
+     - `RUN dotnet restore src/JukePI.Cloud.Web/JukePI.Cloud.Web.csproj`
+     - `COPY cloud/src/JukePI.Cloud.Web/ src/JukePI.Cloud.Web/`
      - `RUN dotnet publish ... -o /app/publish`
    - **Stage 2 (`pi-bundle` – `debian:bookworm-slim` oder direkt im `sdk`-Stage mit `bash`/`tar`/`sha256sum`):**
-     - Kopiert `jonibox/`, `assets/`, `Alarms/`, `scripts/`, `requirements.txt`, `jonibox-install.sh`, `config.json`, `music/*.jpg` nach `/pi-src/`.
+     - Kopiert `jukepi/`, `assets/`, `Alarms/`, `scripts/`, `requirements.txt`, `jukepi-install.sh`, `config.json`, `music/*.jpg` nach `/pi-src/`.
      - Führt `bash /pi-src/scripts/build_pi_bundle.sh /pi-src /app/pi-bundle` aus.
    - **Stage 3 (`runtime` – `mcr.microsoft.com/dotnet/aspnet:10.0`):**
      - Kopiert `/app/publish` nach `./` und `/app/pi-bundle` nach `/app/pi-bundle`.
@@ -426,7 +426,7 @@ Ein einziges, portables Bash-Skript (genutzt im `Dockerfile` **und** optional lo
 
 Standard-Command (mit Piper TTS + Auto-Reboot):
 ```bash
-curl -fsSL https://jonibox.example.com/api/setup/bootstrap.sh | bash -s -- --token jb_prov_XXXX --server https://jonibox.example.com
+curl -fsSL https://jukepi.example.com/api/setup/bootstrap.sh | bash -s -- --token jb_prov_XXXX --server https://jukepi.example.com
 ```
 
 Optionale Flags, falls in der WebApp abgewählt:
@@ -441,14 +441,14 @@ Unterstützte CLI-Flags von `scripts/bootstrap-pi.sh`:
 | `--skip-piper` | aus | Überspringt die Piper-TTS-Installation (`espeak-ng` bleibt als Fallback). |
 | `--piper-voice <name>` | `thorsten` | Stimme für `setup_piper.sh`: `thorsten`, `kerstin` oder `both`. |
 | `--no-reboot` | aus | Deaktiviert den automatischen Neustart-Countdown am Ende. |
-| `--user <name>` | Auto (`$SUDO_USER` / `$USER` / `jonibox`) | Ziel-Linux-Benutzer auf dem Pi. |
+| `--user <name>` | Auto (`$SUDO_USER` / `$USER` / `jukepi`) | Ziel-Linux-Benutzer auf dem Pi. |
 | `--dir <path>` | `/home/<user>` | Ziel-Installationsverzeichnis. |
 
 ### 6.2 Detaillierter Ablauf von `scripts/bootstrap-pi.sh`
 
 1. **Umgebungs- & Pre-Flight-Prüfung (Fail-Fast):**
    - Prüft Pflichtargumente (`--token`, `--server`), lehnt ungültige URLs (nicht `http://`/`https://`) ab.
-   - Ermittelt Zielbenutzer (`TARGET_USER`): `JONIBOX_USER` → `--user` → `$SUDO_USER` → `$(id -un)`. Falls `root`, prüft ob Benutzer `jonibox` existiert, sonst ersten Benutzer mit UID `1000` (`getent passwd 1000`).
+   - Ermittelt Zielbenutzer (`TARGET_USER`): `JUKEPI_USER` → `--user` → `$SUDO_USER` → `$(id -un)`. Falls `root`, prüft ob Benutzer `jukepi` existiert, sonst ersten Benutzer mit UID `1000` (`getent passwd 1000`).
    - Prüft `sudo`-Berechtigung (`sudo -n true`); falls Passwort erforderlich und `/dev/tty` verfügbar: `sudo -v </dev/tty` (weil `stdin` durch `curl | bash` belegt ist!).
    - Prüft Tools (`curl`, `tar`, `sha256sum`, `python3` – falls `python3` auf einem extrem minimalen System fehlen sollte, erfolgt die JSON-Auswertung erst nach Schritt 4 oder per minimalem Fallback; auf Raspberry Pi OS Bookworm ist `python3` standardmäßig vorinstalliert).
    - Prüft freien Speicherplatz auf `/` (Warnung unter 1024 MB, Abbruch unter 300 MB).
@@ -462,45 +462,45 @@ Unterstützte CLI-Flags von `scripts/bootstrap-pi.sh`:
    - Lädt `GET $SERVER_URL/api/setup/bundle.tar.gz` mit `Authorization: Bearer $TOKEN`.
    - Berechnet `sha256sum "$TMP_DIR/bundle.tar.gz"` und vergleicht exakt mit `bundle_sha256`. Bei Abweichung → Abbruch!
    - Entpackt nach `$TMP_DIR/stage`.
-4. **System-, Paket-, App- & Kiosk-Einrichtung (`jonibox-install.sh`):**
+4. **System-, Paket-, App- & Kiosk-Einrichtung (`jukepi-install.sh`):**
    - Ruft auf:
      ```bash
      sudo env \
-       JONIBOX_USER="$TARGET_USER" \
-       JONIBOX_DIR="$TARGET_DIR" \
-       JONIBOX_CLOUD_URL="$SERVER_URL" \
-       JONIBOX_DEVICE_NAME="$DEVICE_NAME" \
-       bash "$TMP_DIR/stage/jonibox-install.sh" --no-restart
+       JUKEPI_USER="$TARGET_USER" \
+       JUKEPI_DIR="$TARGET_DIR" \
+       JUKEPI_CLOUD_URL="$SERVER_URL" \
+       JUKEPI_DEVICE_NAME="$DEVICE_NAME" \
+       bash "$TMP_DIR/stage/jukepi-install.sh" --no-restart
      ```
-   - Merkt sich, ob ein Neustart erforderlich ist (z. B. durch Marker-Datei `JONIBOX_REBOOT_MARKER="$TMP_DIR/needs_reboot"` oder Exit-Info von `jonibox-install.sh`!).
+   - Merkt sich, ob ein Neustart erforderlich ist (z. B. durch Marker-Datei `JUKEPI_REBOOT_MARKER="$TMP_DIR/needs_reboot"` oder Exit-Info von `jukepi-install.sh`!).
 5. **Piper TTS installieren (wenn `--skip-piper` nicht gesetzt):**
-   - Führt `sudo env JONIBOX_USER="$TARGET_USER" JONIBOX_PIPER_DIR="$TARGET_DIR/assets/piper" bash "$TARGET_DIR/scripts/setup_piper.sh" --voice "$PIPER_VOICE"` aus.
+   - Führt `sudo env JUKEPI_USER="$TARGET_USER" JUKEPI_PIPER_DIR="$TARGET_DIR/assets/piper" bash "$TARGET_DIR/scripts/setup_piper.sh" --voice "$PIPER_VOICE"` aus.
    - Bei Fehler (`||`): Warnung loggen („Piper TTS konnte nicht installiert werden – espeak-ng/Gong werden als Fallback verwendet. Nachinstallierbar via: sudo $TARGET_DIR/scripts/setup_piper.sh“), aber **Setup erfolgreich fortsetzen**.
 6. **Hardware-ID bestimmen & Box automatisch koppeln (`POST $SERVER_URL/api/setup/claim`):**
-   - Liest `hardware_id` & `software_version` direkt über das installierte Python-Paket (`jonibox.cloud.credentials.get_hardware_id()` und `jonibox.cloud.cloud_client.SOFTWARE_VERSION`).
+   - Liest `hardware_id` & `software_version` direkt über das installierte Python-Paket (`jukepi.cloud.credentials.get_hardware_id()` und `jukepi.cloud.cloud_client.SOFTWARE_VERSION`).
    - Sendet `POST $SERVER_URL/api/setup/claim` mit `Authorization: Bearer $TOKEN` und JSON `{ "hardware_id": "...", "software_version": "..." }`.
    - Schreibt die erhaltenen Zugangsdaten über `CredentialsStore(path="$TARGET_DIR/device_credentials.json").save(DeviceCredentials(...))` als `$TARGET_USER` (garantiert exakt das erwartete Schema, atomares Schreiben und `chmod 0600`!).
    - Stellt Besitzer `chown "$TARGET_USER:$TARGET_GROUP" "$TARGET_DIR/device_credentials.json"` und Rechte `chmod 0600` sicher.
 7. **Abschluss & Neustart-Logik:**
-   - Zeigt kompakte Zusammenfassung (Box-Name, Server-URL, Device-ID, Service-Log-Befehl `journalctl -u jonibox.service -f`).
-   - Wenn `NEEDS_REBOOT == 0`: startet `sudo systemctl restart jonibox.service` direkt (sofort online ohne Reboot!).
+   - Zeigt kompakte Zusammenfassung (Box-Name, Server-URL, Device-ID, Service-Log-Befehl `journalctl -u jukepi.service -f`).
+   - Wenn `NEEDS_REBOOT == 0`: startet `sudo systemctl restart jukepi.service` direkt (sofort online ohne Reboot!).
    - Wenn `NEEDS_REBOOT == 1`:
      - Bei `--no-reboot`: deutlicher Hinweis `Bitte jetzt neu starten: sudo reboot`.
      - Sonst: **10-Sekunden-Countdown** (`10... 9... ... 1...`, mit `Ctrl+C` abbrechbar) und danach `sudo systemctl reboot`.
 
-### 6.3 Gezielte Erweiterungen an `jonibox-install.sh` & `jonibox/config_manager.py`
+### 6.3 Gezielte Erweiterungen an `jukepi-install.sh` & `jukepi/config_manager.py`
 
-1. **`jonibox-install.sh` (voll abwärtskompatibel zu `deploy.ps1` & `tests/test_milestone6.py`!):**
+1. **`jukepi-install.sh` (voll abwärtskompatibel zu `deploy.ps1` & `tests/test_milestone6.py`!):**
    - **Neue optionale Env-Vars:**
-     - `JONIBOX_CLOUD_URL` (falls gesetzt: trägt `cloud.server_url` in `$JONIBOX_DIR/config.json` ein – sowohl bei neuer als auch bei bereits vorhandener `config.json`, ohne andere Einstellungen zu überschreiben).
-     - `JONIBOX_DEVICE_NAME` (falls gesetzt: trägt `device_name` in `$JONIBOX_DIR/config.json` ein).
-     - `JONIBOX_REBOOT_MARKER` (optionaler Dateipfad: wird geschrieben, wenn `NEEDS_REBOOT=1`, damit `bootstrap-pi.sh` zuverlässig erfährt, ob ein Reboot nötig ist).
-   - **Dynamischer Piper-Modellpfad:** Bei Erstellung einer neuen `config.json` wird `"piper_model"` auf `"${JONIBOX_DIR}/assets/piper/de_DE-thorsten-medium.onnx"` statt hartcodiertem `/home/jonibox/...` gesetzt.
+     - `JUKEPI_CLOUD_URL` (falls gesetzt: trägt `cloud.server_url` in `$JUKEPI_DIR/config.json` ein – sowohl bei neuer als auch bei bereits vorhandener `config.json`, ohne andere Einstellungen zu überschreiben).
+     - `JUKEPI_DEVICE_NAME` (falls gesetzt: trägt `device_name` in `$JUKEPI_DIR/config.json` ein).
+     - `JUKEPI_REBOOT_MARKER` (optionaler Dateipfad: wird geschrieben, wenn `NEEDS_REBOOT=1`, damit `bootstrap-pi.sh` zuverlässig erfährt, ob ein Reboot nötig ist).
+   - **Dynamischer Piper-Modellpfad:** Bei Erstellung einer neuen `config.json` wird `"piper_model"` auf `"${JUKEPI_DIR}/assets/piper/de_DE-thorsten-medium.onnx"` statt hartcodiertem `/home/jukepi/...` gesetzt.
    - **Desktop-Autologin absichern (optional idempotent):** Wenn `raspi-config` vorhanden ist und `lightdm.service` existiert, sicherstellen, dass Desktop-Autologin aktiv ist (falls nicht, `raspi-config nonint do_boot_behaviour B4` + `NEEDS_REBOOT=1`).
-   - **Systemd-Service `jonibox.service`:** Zusätzlich `Environment=JONIBOX_HOME=${JONIBOX_DIR}` (oder `WorkingDirectory` nutzen – siehe nächster Punkt).
-2. **`jonibox/config_manager.py` (Unterstützung beliebiger Pi-Benutzernamen wie `pi` oder `jonibox`):**
-   - Aktuell prüfen `resolve_config_path()`, `resolve_music_dir()`, `resolve_alarms_dir()`, `resolve_alarms_file()`, `resolve_credentials_path()`, `resolve_piper_dir()` zuerst `if os.path.isdir("/home/jonibox")`.
-   - **Verbesserung:** Wenn `_REPO_ROOT` selbst ein reguläres Installationsverzeichnis mit `config.json` oder `device_credentials.json` ist (oder `os.environ.get("JONIBOX_HOME")` gesetzt ist), hat dieses Vorrang vor `/home/jonibox`. Dadurch funktionieren auch Installationen unter `/home/pi` oder `/home/max` selbst dann, wenn auf dem System zusätzlich ein Verzeichnis `/home/jonibox` existieren sollte.
+   - **Systemd-Service `jukepi.service`:** Zusätzlich `Environment=JUKEPI_HOME=${JUKEPI_DIR}` (oder `WorkingDirectory` nutzen – siehe nächster Punkt).
+2. **`jukepi/config_manager.py` (Unterstützung beliebiger Pi-Benutzernamen wie `pi` oder `jukepi`):**
+   - Aktuell prüfen `resolve_config_path()`, `resolve_music_dir()`, `resolve_alarms_dir()`, `resolve_alarms_file()`, `resolve_credentials_path()`, `resolve_piper_dir()` zuerst `if os.path.isdir("/home/jukepi")`.
+   - **Verbesserung:** Wenn `_REPO_ROOT` selbst ein reguläres Installationsverzeichnis mit `config.json` oder `device_credentials.json` ist (oder `os.environ.get("JUKEPI_HOME")` gesetzt ist), hat dieses Vorrang vor `/home/jukepi`. Dadurch funktionieren auch Installationen unter `/home/pi` oder `/home/max` selbst dann, wenn auf dem System zusätzlich ein Verzeichnis `/home/jukepi` existieren sollte.
    - `DEFAULT_PIPER_MODEL_PATH` bleibt als Konstante erhalten (Kompatibilität mit bestehenden Tests), `AnnouncementManager` löst fehlende Pfade ohnehin über `self.piper_dir` auf (`resolve_piper_dir()`).
 
 ---
@@ -517,7 +517,7 @@ Unterstützte CLI-Flags von `scripts/bootstrap-pi.sh`:
     2. Unten Namen vergeben & Installations-Befehl generieren.
     3. Befehl einmalig per SSH (oder Terminal) auf dem Pi ausführen – Pakete, App, Kiosk-Modus & Kopplung laufen vollautomatisch.
   - **Konfigurationsformular:**
-    - `MudTextField` **„Name der JoniBox“** (Default `"JoniBox"`, MaxLength `100`, Placeholder `"z. B. Kinderzimmer"`).
+    - `MudTextField` **„Name der JukePI“** (Default `"JukePI"`, MaxLength `100`, Placeholder `"z. B. Kinderzimmer"`).
     - `MudSwitch` **„Piper TTS mitinstallieren“** (Default `true`, Beschreibung: *„Natürliche deutsche Offline-Stimme für Eltern-Durchsagen (~65 MB)“*).
     - `MudSwitch` **„Nach Einrichtung automatisch neu starten“** (Default `true`, Beschreibung: *„Startet nach 10s Countdown automatisch in den Kiosk-Modus“*).
     - Hinweis auf Ziel-Haushalt (`HouseholdContext.HouseholdName`).
@@ -528,8 +528,8 @@ Unterstützte CLI-Flags von `scripts/bootstrap-pi.sh`:
     - Großer **„Befehl kopieren“**-Button (`navigator.clipboard.writeText` + Snackbar).
     - **Live-Fortschrittskarte** (via `IDeviceEventBus`):
       - Zustand 1 (*Wartend*): Indeterminate `MudProgressLinear` + *„Warte auf Einrichtung auf dem Raspberry Pi … (gültig bis HH:MM Uhr)“*.
-      - Zustand 2 (*Gekoppelt, wartet auf Neustart* – nach `DevicePairedEvent` mit passender `DeviceId` oder `DeviceName`): Grüne `MudPaper` (`border: 1px solid #22C55E`) + *„JoniBox ‚Kinderzimmer‘ erfolgreich eingerichtet & gekoppelt! Warte auf Verbindung nach Neustart …“* + Button **„Zur Übersicht“**.
-      - Zustand 3 (*Online* – nach `DevicePresenceChangedEvent(IsOnline = true)`): Status-Chip **„● Online“** + *„Deine JoniBox ist jetzt betriebsbereit!“* + Buttons **„Zur Übersicht“** & **„Weitere Box einrichten“**.
+      - Zustand 2 (*Gekoppelt, wartet auf Neustart* – nach `DevicePairedEvent` mit passender `DeviceId` oder `DeviceName`): Grüne `MudPaper` (`border: 1px solid #22C55E`) + *„JukePI ‚Kinderzimmer‘ erfolgreich eingerichtet & gekoppelt! Warte auf Verbindung nach Neustart …“* + Button **„Zur Übersicht“**.
+      - Zustand 3 (*Online* – nach `DevicePresenceChangedEvent(IsOnline = true)`): Status-Chip **„● Online“** + *„Deine JukePI ist jetzt betriebsbereit!“* + Buttons **„Zur Übersicht“** & **„Weitere Box einrichten“**.
     - Button **„Neuen Befehl erstellen“** (um das Formular zurückzusetzen).
   - **Offene Installations-Befehle (falls vorhanden):**
     - Kompakte Liste aktiver `DeviceProvisioningTokens` des Haushalts (Box-Name, gültig bis `dd.MM. HH:mm`, `DeleteOutline`-Icon zum sofortigen Widerrufen).
@@ -540,9 +540,9 @@ Unterstützte CLI-Flags von `scripts/bootstrap-pi.sh`:
 ### 7.2 Server-URL für das kopierbare Command
 
 - Priorität:
-  1. `CloudOptions.PublicBaseUrl` (wenn gesetzt und kein Platzhalter-Default `https://jonibox.example.com`, oder wenn in Produktion konfiguriert).
+  1. `CloudOptions.PublicBaseUrl` (wenn gesetzt und kein Platzhalter-Default `https://jukepi.example.com`, oder wenn in Produktion konfiguriert).
   2. Fallback: `Navigation.BaseUri.TrimEnd('/')` (praktisch für lokale Entwicklung / Tests).
-- **Konkrete Regel:** Wenn `CloudOptions.PublicBaseUrl` ungleich leer ist und `Navigation.BaseUri` genutzt wird, ist `Navigation.BaseUri.TrimEnd('/')` in Blazor sogar automatisch die exakt vom Nutzer im Browser aufgerufene URL (hinter `UseForwardedHeaders()` bereits `https://<echte-domain>`!) – daher bevorzugt `CloudOptions.PublicBaseUrl` nur dann verwenden, wenn es nicht der unkonfigurierte Beispielwert `https://jonibox.example.com` ist, sonst `Navigation.BaseUri.TrimEnd('/')`.
+- **Konkrete Regel:** Wenn `CloudOptions.PublicBaseUrl` ungleich leer ist und `Navigation.BaseUri` genutzt wird, ist `Navigation.BaseUri.TrimEnd('/')` in Blazor sogar automatisch die exakt vom Nutzer im Browser aufgerufene URL (hinter `UseForwardedHeaders()` bereits `https://<echte-domain>`!) – daher bevorzugt `CloudOptions.PublicBaseUrl` nur dann verwenden, wenn es nicht der unkonfigurierte Beispielwert `https://jukepi.example.com` ist, sonst `Navigation.BaseUri.TrimEnd('/')`.
 
 ---
 
@@ -552,7 +552,7 @@ Die Umsetzung erfolgt in **4 klar abgegrenzten Phasen**. Nach jeder Phase werden
 
 ### Phase S1: Cloud-Datenmodell, `ProvisioningService` & Cleanup `[DONE]`
 - **Aufgaben:**
-  1. `SetupOptions` in `cloud/src/JoniBox.Cloud.Web/Options/CloudOptions.cs` anlegen und in `Program.cs` registrieren.
+  1. `SetupOptions` in `cloud/src/JukePI.Cloud.Web/Options/CloudOptions.cs` anlegen und in `Program.cs` registrieren.
   2. `DeviceProvisioningToken` in `Data/Entities/DeviceEntities.cs` ergänzen, in `AppDbContext.cs` konfigurieren und EF-Core-Migration `AddDeviceProvisioningTokens` erstellen.
   3. `Services/ProvisioningService.cs` (`IProvisioningService` / `ProvisioningService`) implementieren:
      - `CreateTokenAsync` (Membership-Check, Max-Active-Limit, `jb_prov_...`, SHA-256-Hash)
@@ -560,13 +560,13 @@ Die Umsetzung erfolgt in **4 klar abgegrenzten Phasen**. Nach jeder Phase werden
      - `ValidateTokenAsync`, `IsAuthorizedForBundleAsync`
      - `ClaimTokenAsync` (atomare Einmal-Einlösung via `ExecuteUpdateAsync` in Transaktion, `Device`-Anlage mit `jb_dev_...`, `DevicePairedEvent` auf `IDeviceEventBus`)
   4. `Workers/StorageCleanupWorker.cs` um automatisches Bereinigen alter `DeviceProvisioningTokens` erweitern.
-  5. xUnit-Tests (`cloud/tests/JoniBox.Cloud.Tests/PhaseS1ProvisioningServiceTests.cs`):
+  5. xUnit-Tests (`cloud/tests/JukePI.Cloud.Tests/PhaseS1ProvisioningServiceTests.cs`):
      - Erstellen, Auflisten, Widerrufen, Mandanten-Isolation (fremder Haushalt kann nicht widerrufen)
      - Validate vor Claim, Claim erstellt Device + publiziert `DevicePairedEvent`
      - Zweiter Claim / abgelaufenes Token / widerrufenes Token schlägt mit `Unauthorized` fehl
      - Parallele Concurrent-Claims → genau einer gewinnt
      - Max-Active-Token-Limit & CleanupWorker-Purge
-- **Exit Criteria:** `dotnet build cloud/JoniBox.Cloud.sln` und `dotnet test cloud/JoniBox.Cloud.sln` vollständig grün.
+- **Exit Criteria:** `dotnet build cloud/JukePI.Cloud.sln` und `dotnet test cloud/JukePI.Cloud.sln` vollständig grün.
 
 ### Phase S2: Pi-Bundle-Pipeline, Docker-Build & Setup-Endpoints `[DONE]`
 - **Aufgaben:**
@@ -579,31 +579,31 @@ Die Umsetzung erfolgt in **4 klar abgegrenzten Phasen**. Nach jeder Phase werden
      - `POST /api/setup/claim` (Bearer `jb_prov_...`)
   4. Rate-Limiting-Policies (`setup-bootstrap`, `device-setup`) und `app.MapSetupEndpoints()` in `Program.cs` registrieren.
   5. Root-`.dockerignore`, `cloud/Dockerfile` (inkl. Bundle-Build-Stage + `/app/pi-bundle`), `cloud/docker-compose.yml` (`context: ..`, `dockerfile: cloud/Dockerfile`) und `cloud/.env.example` aktualisieren.
-  6. xUnit-Integrationstests (`cloud/tests/JoniBox.Cloud.Tests/PhaseS2SetupEndpointsTests.cs`):
+  6. xUnit-Integrationstests (`cloud/tests/JukePI.Cloud.Tests/PhaseS2SetupEndpointsTests.cs`):
      - `GET /api/setup/bootstrap.sh` liefert 200, `#!/usr/bin/env bash`, keine `\r\n`
      - `POST /api/setup/validate` (200 mit gültigem Token, 401 ohne/ungültigem Token)
      - `GET /api/setup/bundle.tar.gz` & `.sha256` (401 anonym, 200 mit `jb_prov_...` und mit `jb_dev_...`, SHA-256 passt zum Payload)
      - `POST /api/setup/claim` Ende-zu-Ende: liefert `device_token`, sofortige WSS-Verbindung zu `/ws/device` mit diesem Token funktioniert, zweiter Claim gibt 401.
-- **Exit Criteria:** `dotnet test cloud/JoniBox.Cloud.sln` grün; `scripts/build_pi_bundle.sh` baut ein valides Archiv; `docker build -f cloud/Dockerfile .` (falls Docker lokal verfügbar) baut fehlerfrei.
+- **Exit Criteria:** `dotnet test cloud/JukePI.Cloud.sln` grün; `scripts/build_pi_bundle.sh` baut ein valides Archiv; `docker build -f cloud/Dockerfile .` (falls Docker lokal verfügbar) baut fehlerfrei.
 
-### Phase S3: Bootstrap-Skript & Härtung von `jonibox-install.sh` / `config_manager.py` `[DONE]`
+### Phase S3: Bootstrap-Skript & Härtung von `jukepi-install.sh` / `config_manager.py` `[DONE]`
 - **Aufgaben:**
   1. `scripts/bootstrap-pi.sh` vollständig implementieren (alle 7 Schritte aus Abschnitt 6.2, strikt LF, `set -euo pipefail`, saubere deutsche/englische Statusausgaben, `sudo`-Handling bei `curl | bash`, Fail-Fast-Validate, SHA-256-Check, Piper-Resilienz, Claim + `device_credentials.json` `0600`, 10s-Reboot-Countdown).
-  2. `jonibox-install.sh` erweitern:
-     - `JONIBOX_CLOUD_URL` und `JONIBOX_DEVICE_NAME` sauber in `config.json` übernehmen (neu & bestehend).
-     - `piper_model` dynamisch auf `${JONIBOX_DIR}/assets/piper/de_DE-thorsten-medium.onnx` setzen.
-     - Optionales `JONIBOX_REBOOT_MARKER`-File schreiben, wenn `NEEDS_REBOOT=1`.
+  2. `jukepi-install.sh` erweitern:
+     - `JUKEPI_CLOUD_URL` und `JUKEPI_DEVICE_NAME` sauber in `config.json` übernehmen (neu & bestehend).
+     - `piper_model` dynamisch auf `${JUKEPI_DIR}/assets/piper/de_DE-thorsten-medium.onnx` setzen.
+     - Optionales `JUKEPI_REBOOT_MARKER`-File schreiben, wenn `NEEDS_REBOOT=1`.
      - Optional `raspi-config nonint do_boot_behaviour B4` idempotent absichern (nur wenn `raspi-config` & `lightdm` vorhanden).
-     - `Environment=JONIBOX_HOME=${JONIBOX_DIR}` in `jonibox.service` ergänzen.
-  3. `jonibox/config_manager.py` um `JONIBOX_HOME`-Priorisierung in den `resolve_*`-Funktionen erweitern, damit beliebige Pi-Benutzernamen (`pi`, `jonibox`, eigener Name) zuverlässig funktionieren.
+     - `Environment=JUKEPI_HOME=${JUKEPI_DIR}` in `jukepi.service` ergänzen.
+  3. `jukepi/config_manager.py` um `JUKEPI_HOME`-Priorisierung in den `resolve_*`-Funktionen erweitern, damit beliebige Pi-Benutzernamen (`pi`, `jukepi`, eigener Name) zuverlässig funktionieren.
   4. Automatisierte Tests erweitern/anlegen:
-     - `tests/test_milestone6.py` prüfen & um Tests für `JONIBOX_CLOUD_URL`/`JONIBOX_DEVICE_NAME`/`JONIBOX_REBOOT_MARKER` ergänzen.
-     - Neue Testdatei `tests/test_pi_setup_bootstrap.py`: LF-Check & `bash -n` für `scripts/bootstrap-pi.sh` und `scripts/build_pi_bundle.sh`, CLI-Argument-Parsing-Tests, lokaler Mock-HTTP-Server-Test für Validate → Bundle-SHA-256-Check → Claim-Payload, sowie `JONIBOX_HOME`-Pfadauflösungs-Tests in Python.
+     - `tests/test_milestone6.py` prüfen & um Tests für `JUKEPI_CLOUD_URL`/`JUKEPI_DEVICE_NAME`/`JUKEPI_REBOOT_MARKER` ergänzen.
+     - Neue Testdatei `tests/test_pi_setup_bootstrap.py`: LF-Check & `bash -n` für `scripts/bootstrap-pi.sh` und `scripts/build_pi_bundle.sh`, CLI-Argument-Parsing-Tests, lokaler Mock-HTTP-Server-Test für Validate → Bundle-SHA-256-Check → Claim-Payload, sowie `JUKEPI_HOME`-Pfadauflösungs-Tests in Python.
 - **Exit Criteria:** `python -m unittest discover -s tests -v` vollständig grün; `bash -n` für alle Skripte erfolgreich.
 
 ### Phase S4: Blazor-UI (`/pair`) mit Live-Feedback & Dokumentation `[DONE]`
 - **Aufgaben:**
-  1. `cloud/src/JoniBox.Cloud.Web/Components/Pages/Pair.razor` um `MudTabs` erweitern:
+  1. `cloud/src/JukePI.Cloud.Web/Components/Pages/Pair.razor` um `MudTabs` erweitern:
      - Tab 0: *„Neue Box einrichten“* (Formular, Generator, Copy-Box, Live-Status via `IDeviceEventBus` inkl. `IDisposable`, Liste offener Setup-Tokens + Widerrufen).
      - Tab 1: *„Vorhandene Box koppeln (Code / QR)“* (bestehendes Formular, automatisch aktiv bei `?code=...`).
   2. `INSTALL.md` aktualisieren:
@@ -611,7 +611,7 @@ Die Umsetzung erfolgt in **4 klar abgegrenzten Phasen**. Nach jeder Phase werden
      - Bestehende manuelle/SSH-Developer-Deployment-Wege (`deploy.ps1`) als Entwickler-Abschnitt klar abgrenzen.
      - VPS-Docker-Build-Hinweis (`docker compose up -d --build` aus `cloud/` nutzt jetzt automatisch Repo-Root als Context für das Pi-Bundle).
   3. Abschluss-Verifikation:
-     - `dotnet test cloud/JoniBox.Cloud.sln`
+     - `dotnet test cloud/JukePI.Cloud.sln`
      - `python -m unittest discover -s tests -v`
      - Manuelle End-to-End-Checkliste (auf echtem Raspberry Pi / frischer SD-Karte).
 - **Exit Criteria:** Alle .NET- und Python-Tests grün; `/pair` rendert beide Tabs sauber (Desktop & Mobile); `?code=...` öffnet direkt Tab 2; Live-Update beim Claim & Online-Gehen verifiziert.
@@ -624,8 +624,8 @@ Vor Abschluss der Erweiterung sollten folgende Randfälle explizit getestet sein
 
 | Szenario | Erwartetes Verhalten |
 |---|---|
-| Frischer Pi mit User `jonibox` (Standard) | Läuft komplett durch, installiert alle Pakete + Piper + Kiosk + koppelt + Reboot nach 10 s → startet direkt im Kiosk & ist online (kein PairingScreen!). |
-| Frischer Pi mit anderem User (z. B. `pi`) | Erkennt `$USER`/`$SUDO_USER` automatisch, installiert nach `/home/pi`, setzt `JONIBOX_HOME=/home/pi`, `piper_model=/home/pi/assets/piper/...`, funktioniert identisch. |
+| Frischer Pi mit User `jukepi` (Standard) | Läuft komplett durch, installiert alle Pakete + Piper + Kiosk + koppelt + Reboot nach 10 s → startet direkt im Kiosk & ist online (kein PairingScreen!). |
+| Frischer Pi mit anderem User (z. B. `pi`) | Erkennt `$USER`/`$SUDO_USER` automatisch, installiert nach `/home/pi`, setzt `JUKEPI_HOME=/home/pi`, `piper_model=/home/pi/assets/piper/...`, funktioniert identisch. |
 | Abgelaufenes / falsches / bereits benutztes Token | Bricht in Schritt 2 (`POST /api/setup/validate`) nach < 1 s mit klarer Meldung ab (kein vergeblicher 15-Minuten-`apt`-Lauf). |
 | Netzwerkabbruch während `apt-get` oder `pip3` | Da das Token erst in Schritt 6 (`claim`) verbraucht wird, kann derselbe Befehl innerhalb der 60-Minuten-Frist einfach erneut ausgeführt werden (alles idempotent). |
 | HuggingFace/GitHub bei Piper-Download nicht erreichbar | Warnung wird ausgegeben, Setup läuft trotzdem sauber bis zum Claim + Kiosk-Start durch (`espeak-ng`/Gong als Fallback). |

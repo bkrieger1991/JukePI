@@ -60,7 +60,7 @@ jobs:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
       - name: Run Cloud WebApp unit tests
-        run: dotnet test cloud/JoniBox.Cloud.sln -c Release
+        run: dotnet test cloud/JukePI.Cloud.sln -c Release
 
       - name: Prepare GHCR image name and dispatch tags
         id: prep
@@ -100,8 +100,8 @@ jobs:
         with:
           images: ${{ steps.prep.outputs.image_name }}
           labels: |
-            org.opencontainers.image.title=JoniBox Cloud WebApp
-            org.opencontainers.image.description=JoniBox Cloud Server (.NET 10 Blazor + Raspberry Pi Setup Bundle)
+            org.opencontainers.image.title=JukePI Cloud WebApp
+            org.opencontainers.image.description=JukePI Cloud Server (.NET 10 Blazor + Raspberry Pi Setup Bundle)
           tags: |
             type=ref,event=branch
             type=ref,event=pr
@@ -190,17 +190,17 @@ jobs:
 
       - name: Run Desktop Importer unit tests
         shell: pwsh
-        run: dotnet test desktop-v2/JoniBox.Importer.sln -c Release
+        run: dotnet test desktop-v2/JukePI.Importer.sln -c Release
 
       - name: Publish WPF app (win-x64, self-contained)
         shell: pwsh
         env:
           MSBUILD_VERSION: ${{ steps.version.outputs.msbuild_version }}
         run: |
-          $publishDir = "dist/JoniBoxMediaImporter"
+          $publishDir = "dist/JukePIMediaImporter"
           if (Test-Path $publishDir) { Remove-Item -Recurse -Force $publishDir }
 
-          dotnet publish desktop-v2/src/JoniBox.Importer.Wpf/JoniBox.Importer.Wpf.csproj `
+          dotnet publish desktop-v2/src/JukePI.Importer.Wpf/JukePI.Importer.Wpf.csproj `
             -c Release `
             -r win-x64 `
             --self-contained true `
@@ -220,8 +220,8 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $binDir = "dist/JoniBoxMediaImporter/resources/bin"
-          $tmpDir = Join-Path $env:RUNNER_TEMP "jonibox-media-tools"
+          $binDir = "dist/JukePIMediaImporter/resources/bin"
+          $tmpDir = Join-Path $env:RUNNER_TEMP "jukepi-media-tools"
           New-Item -ItemType Directory -Force -Path $binDir, $tmpDir | Out-Null
 
           # 1. yt-dlp.exe
@@ -279,12 +279,12 @@ jobs:
           New-Item -ItemType Directory -Force -Path $artifactsDir | Out-Null
 
           $safeVersion = ($env:VERSION_LABEL -replace '[^A-Za-z0-9._-]', '-')
-          $zipName = "JoniBoxMediaImporter-$safeVersion-win-x64.zip"
+          $zipName = "JukePIMediaImporter-$safeVersion-win-x64.zip"
           $zipPath = Join-Path $artifactsDir $zipName
           $shaPath = "$zipPath.sha256"
 
           if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
-          Compress-Archive -Path "dist/JoniBoxMediaImporter" -DestinationPath $zipPath -CompressionLevel Optimal
+          Compress-Archive -Path "dist/JukePIMediaImporter" -DestinationPath $zipPath -CompressionLevel Optimal
 
           $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
           [System.IO.File]::WriteAllText($shaPath, "$hash  $zipName`n", [System.Text.Encoding]::ASCII)
@@ -295,8 +295,8 @@ jobs:
       - name: Upload Windows Desktop ZIP artifact
         uses: actions/upload-artifact@v4
         with:
-          name: jonibox-media-importer-win-x64
-          path: artifacts/JoniBoxMediaImporter-*.zip*
+          name: jukepi-media-importer-win-x64
+          path: artifacts/JukePIMediaImporter-*.zip*
           retention-days: 14
 
   # ---------------------------------------------------------------------------
@@ -318,7 +318,7 @@ jobs:
       - name: Download Windows Desktop ZIP artifact
         uses: actions/download-artifact@v4
         with:
-          name: jonibox-media-importer-win-x64
+          name: jukepi-media-importer-win-x64
           path: release-assets
 
       - name: Prepare release metadata
@@ -356,18 +356,18 @@ jobs:
         with:
           tag_name: ${{ steps.rel.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: JoniBox ${{ steps.rel.outputs.tag }}
+          name: JukePI ${{ steps.rel.outputs.tag }}
           prerelease: ${{ steps.rel.outputs.prerelease == 'true' }}
           generate_release_notes: true
           body: |
-            ## Docker Image (JoniBox Cloud WebApp)
+            ## Docker Image (JukePI Cloud WebApp)
             ```bash
             docker pull ${{ steps.rel.outputs.docker_ref }}
             ```
 
-            ## Windows Desktop App (JoniBox Media Importer)
+            ## Windows Desktop App (JukePI Media Importer)
             - **Download:** `${{ steps.rel.outputs.zip_name }}` (self-contained `.NET 10` x64, inkl. `yt-dlp`, `ffmpeg`, `ffprobe` & `deno` in `resources/bin/`)
-            - Entpacken und `JoniBoxMediaImporter\JoniBoxMediaImporter.exe` starten — keine zusätzliche Installation erforderlich.
+            - Entpacken und `JukePIMediaImporter\JukePIMediaImporter.exe` starten — keine zusätzliche Installation erforderlich.
             - SHA-256 Prüfsumme liegt als `${{ steps.rel.outputs.zip_name }}.sha256` bei.
           files: |
             release-assets/*

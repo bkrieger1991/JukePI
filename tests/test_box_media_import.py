@@ -8,11 +8,11 @@ from unittest.mock import MagicMock
 
 import httpx
 
-from jonibox.alarm_manager import AlarmManager
-from jonibox.audio_engine import AudioEngine, PlaybackStatus
-from jonibox.cloud.command_handler import CommandHandler
-from jonibox.cloud.credentials import CredentialsStore, DeviceCredentials
-from jonibox.cloud.protocol import (
+from jukepi.alarm_manager import AlarmManager
+from jukepi.audio_engine import AudioEngine, PlaybackStatus
+from jukepi.cloud.command_handler import CommandHandler
+from jukepi.cloud.credentials import CredentialsStore, DeviceCredentials
+from jukepi.cloud.protocol import (
     ACTION_LOCAL_LIBRARY_INVENTORY,
     ACTION_RESCAN_LIBRARY,
     ACTION_SYNC_JOB_RESULT,
@@ -20,10 +20,10 @@ from jonibox.cloud.protocol import (
     CloudEnvelope,
     build_installed_albums_inventory,
 )
-from jonibox.cloud.sync_manager import SyncManager
-from jonibox.config_manager import ConfigManager
-from jonibox.library_scanner import LibraryScanner
-from jonibox.state_machine import StateMachine
+from jukepi.cloud.sync_manager import SyncManager
+from jukepi.config_manager import ConfigManager
+from jukepi.library_scanner import LibraryScanner
+from jukepi.state_machine import StateMachine
 
 
 class TestBoxMediaImportPi(unittest.TestCase):
@@ -39,7 +39,7 @@ class TestBoxMediaImportPi(unittest.TestCase):
         os.makedirs(music_dir, exist_ok=True)
 
         cm = ConfigManager(config_path=os.path.join(tmpdir, "config.json"))
-        cm.update({"cloud": {"server_url": "https://jonibox.test"}})
+        cm.update({"cloud": {"server_url": "https://jukepi.test"}})
         scanner = LibraryScanner(music_dir)
         engine = MagicMock(spec=AudioEngine)
         engine.max_hardware_limit = 60
@@ -69,7 +69,7 @@ class TestBoxMediaImportPi(unittest.TestCase):
             DeviceCredentials(
                 device_id="dev-box-import",
                 device_token="jb_dev_import_secret",
-                server_url="https://jonibox.test",
+                server_url="https://jukepi.test",
             )
         )
 

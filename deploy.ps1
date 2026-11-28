@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Semi-manual SSH deployment script for updating JoniBox on the Raspberry Pi.
+    Semi-manual SSH deployment script for updating JukePI on the Raspberry Pi.
 
 .DESCRIPTION
     Compiles local Python modules as a pre-flight check, packages runtime code
@@ -9,24 +9,24 @@
     preserving existing albums, config.json, and device_credentials.json,
     optionally sets cloud.server_url / unpairs the device, ensures required
     Python cloud dependencies (websockets, segno, httpx) are installed, and
-    restarts the JoniBox service or standalone process.
+    restarts the JukePI service or standalone process.
 
 .EXAMPLE
     .\deploy.ps1 -TargetHost 192.168.178.50
     .\deploy.ps1 192.168.178.50 -CloudServerUrl http://192.168.178.20:5000 -Unpair
-    .\deploy.ps1 -TargetHost jonibox.local -CloudHost https://jonibox.example.com
+    .\deploy.ps1 -TargetHost jukepi.local -CloudHost https://jukepi.example.com
 #>
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
     [Alias("PiHost", "SshHost")]
-    [string]$TargetHost = $(if ($env:JONIBOX_SSH_HOST) { $env:JONIBOX_SSH_HOST } else { "jonibox" }),
-    [string]$User = $(if ($env:JONIBOX_SSH_USER) { $env:JONIBOX_SSH_USER } else { "jonibox" }),
+    [string]$TargetHost = $(if ($env:JUKEPI_SSH_HOST) { $env:JUKEPI_SSH_HOST } else { "jukepi" }),
+    [string]$User = $(if ($env:JUKEPI_SSH_USER) { $env:JUKEPI_SSH_USER } else { "jukepi" }),
     [int]$Port = 22,
-    [string]$RemoteDir = "/home/jonibox",
-    [string]$ServiceName = "jonibox.service",
+    [string]$RemoteDir = "/home/jukepi",
+    [string]$ServiceName = "jukepi.service",
     [Alias("CloudHost", "ServerUrl")]
-    [string]$CloudServerUrl = $(if ($env:JONIBOX_CLOUD_URL) { $env:JONIBOX_CLOUD_URL } else { "" }),
+    [string]$CloudServerUrl = $(if ($env:JUKEPI_CLOUD_URL) { $env:JUKEPI_CLOUD_URL } else { "" }),
     [switch]$OverwriteConfig,
     [switch]$Unpair,
     [switch]$SkipDeps,
@@ -90,27 +90,27 @@ $sshExe = Assert-ToolAvailable -Name "ssh.exe"
 Write-Host "==> Step 1/4: Running local Python syntax pre-flight check..." -ForegroundColor Cyan
 Push-Location $RepoRoot
 try {
-    Invoke-CheckedCommand -Executable $pythonExe -Arguments @("-m", "compileall", "-q", "jonibox") `
+    Invoke-CheckedCommand -Executable $pythonExe -Arguments @("-m", "compileall", "-q", "jukepi") `
         -FailureMessage "Local Python syntax check failed"
 }
 finally {
     Pop-Location
 }
 
-$archivePath = Join-Path ([System.IO.Path]::GetTempPath()) ("jonibox_deploy_{0}.tar.gz" -f ([Guid]::NewGuid().ToString("N")))
+$archivePath = Join-Path ([System.IO.Path]::GetTempPath()) ("jukepi_deploy_{0}.tar.gz" -f ([Guid]::NewGuid().ToString("N")))
 $configLocalPath = Join-Path $RepoRoot "config.json"
 
 try {
     Write-Host "==> Step 2/4: Packaging runtime files into $archivePath..." -ForegroundColor Cyan
     $includeItems = New-Object System.Collections.Generic.List[string]
-    foreach ($candidate in @("jonibox", "assets", "Alarms", "scripts", "requirements.txt", "jonibox-install.sh", "music/idle_mascot_day.jpg", "music/idle_mascot_evening.jpg", "music/bedtime_mascot.jpg")) {
+    foreach ($candidate in @("jukepi", "assets", "Alarms", "scripts", "requirements.txt", "jukepi-install.sh", "music/idle_mascot_day.jpg", "music/idle_mascot_evening.jpg", "music/bedtime_mascot.jpg")) {
         $fullCandidate = Join-Path $RepoRoot $candidate
         if (Test-Path $fullCandidate) {
             $includeItems.Add($candidate)
         }
     }
-    if (-not $includeItems.Contains("jonibox")) {
-        throw "Could not find 'jonibox/' directory in $RepoRoot."
+    if (-not $includeItems.Contains("jukepi")) {
+        throw "Could not find 'jukepi/' directory in $RepoRoot."
     }
 
     $tarArgs = @(
@@ -132,8 +132,8 @@ try {
     }
 
     Write-Host "==> Step 3/4: Uploading package to ${SshTarget}:${Port}..." -ForegroundColor Cyan
-    $remoteArchive = "/tmp/jonibox_deploy.tar.gz"
-    $remoteConfig = "/tmp/jonibox_deploy_config.json"
+    $remoteArchive = "/tmp/jukepi_deploy.tar.gz"
+    $remoteConfig = "/tmp/jukepi_deploy_config.json"
 
     Invoke-CheckedCommand -Executable $scpExe -Arguments @(
         "-P", "$Port",
@@ -170,8 +170,8 @@ KIOSK_ONLY="$6"
 CLOUD_URL="$7"
 UNPAIR="$8"
 SKIP_DEPS="$9"
-ARCHIVE="/tmp/jonibox_deploy.tar.gz"
-TMP_CFG="/tmp/jonibox_deploy_config.json"
+ARCHIVE="/tmp/jukepi_deploy.tar.gz"
+TMP_CFG="/tmp/jukepi_deploy_config.json"
 
 cleanup() {
   rm -f "$ARCHIVE" "$TMP_CFG"
@@ -179,10 +179,10 @@ cleanup() {
 trap cleanup EXIT
 
 mkdir -p "$REMOTE_DIR" "$REMOTE_DIR/music" "$REMOTE_DIR/assets" "$REMOTE_DIR/assets/piper" "$REMOTE_DIR/Alarms" "$REMOTE_DIR/scripts"
-rm -rf "$REMOTE_DIR/jonibox"
+rm -rf "$REMOTE_DIR/jukepi"
 tar -xzf "$ARCHIVE" -C "$REMOTE_DIR"
-chmod +x "$REMOTE_DIR/jonibox/main.py"
-chmod +x "$REMOTE_DIR/jonibox-install.sh" 2>/dev/null || true
+chmod +x "$REMOTE_DIR/jukepi/main.py"
+chmod +x "$REMOTE_DIR/jukepi-install.sh" 2>/dev/null || true
 chmod +x "$REMOTE_DIR/scripts/setup_piper.sh" 2>/dev/null || true
 
 if [ -f "$TMP_CFG" ]; then
@@ -231,7 +231,7 @@ if [ "$SKIP_DEPS" != "1" ]; then
 fi
 
 if [ "$PROVISION" = "1" ]; then
-  echo "[Pi] Running idempotent provisioning script jonibox-install.sh..."
+  echo "[Pi] Running idempotent provisioning script jukepi-install.sh..."
   INSTALL_ARGS=()
   if [ "$KIOSK_ONLY" = "1" ]; then
     INSTALL_ARGS+=(--kiosk-only)
@@ -239,7 +239,7 @@ if [ "$PROVISION" = "1" ]; then
   if [ "$SKIP_RESTART" = "1" ]; then
     INSTALL_ARGS+=(--no-restart)
   fi
-  sudo JONIBOX_USER="$(id -un)" JONIBOX_DIR="$REMOTE_DIR" bash "$REMOTE_DIR/jonibox-install.sh" ${INSTALL_ARGS[@]+"${INSTALL_ARGS[@]}"}
+  sudo JUKEPI_USER="$(id -un)" JUKEPI_DIR="$REMOTE_DIR" bash "$REMOTE_DIR/jukepi-install.sh" ${INSTALL_ARGS[@]+"${INSTALL_ARGS[@]}"}
   exit 0
 fi
 
@@ -254,23 +254,23 @@ if command -v systemctl >/dev/null 2>&1 && systemctl cat "$SERVICE_NAME" >/dev/n
   sudo systemctl --no-pager -n 10 status "$SERVICE_NAME" || true
 else
   echo "[Pi] No $SERVICE_NAME unit found; restarting standalone Python process..."
-  pkill -TERM -f 'jonibox(/main\.py|-prototype\.py)' || true
+  pkill -TERM -f 'jukepi(/main\.py|-prototype\.py)' || true
   sleep 1
-  if pgrep -f 'jonibox(/main\.py|-prototype\.py)' >/dev/null 2>&1; then
-    pkill -KILL -f 'jonibox(/main\.py|-prototype\.py)' || true
+  if pgrep -f 'jukepi(/main\.py|-prototype\.py)' >/dev/null 2>&1; then
+    pkill -KILL -f 'jukepi(/main\.py|-prototype\.py)' || true
     sleep 0.5
   fi
   UID_NUM="$(id -u)"
   nohup env DISPLAY=:0 XDG_RUNTIME_DIR="/run/user/$UID_NUM" WAYLAND_DISPLAY=wayland-0 SDL_AUDIODRIVER=dummy \
-    python3 "$REMOTE_DIR/jonibox/main.py" \
-    > "$REMOTE_DIR/jonibox.log" 2>&1 < /dev/null &
+    python3 "$REMOTE_DIR/jukepi/main.py" \
+    > "$REMOTE_DIR/jukepi.log" 2>&1 < /dev/null &
   NEW_PID=$!
   sleep 1
   if kill -0 "$NEW_PID" >/dev/null 2>&1; then
-    echo "[Pi] JoniBox started in background (PID $NEW_PID). Log: $REMOTE_DIR/jonibox.log"
+    echo "[Pi] JukePI started in background (PID $NEW_PID). Log: $REMOTE_DIR/jukepi.log"
   else
-    echo "[Pi] ERROR: JoniBox process exited unexpectedly. Last log lines:"
-    tail -n 20 "$REMOTE_DIR/jonibox.log" || true
+    echo "[Pi] ERROR: JukePI process exited unexpectedly. Last log lines:"
+    tail -n 20 "$REMOTE_DIR/jukepi.log" || true
     exit 1
   fi
 fi

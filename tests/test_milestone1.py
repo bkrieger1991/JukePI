@@ -1,4 +1,4 @@
-"""Unit tests for JoniBox Milestone 1 core modules."""
+"""Unit tests for JukePI Milestone 1 core modules."""
 
 import json
 import os
@@ -7,11 +7,11 @@ import time
 import unittest
 from unittest.mock import MagicMock, patch
 
-from jonibox.audio_engine import AudioEngine, PlaybackStatus
-from jonibox.config_manager import ConfigManager, JoniBoxConfig
-from jonibox.library_scanner import Album, LibraryScanner
-from jonibox.rfid_service import RFIDService
-from jonibox.state_machine import ScreenMode, StateMachine
+from jukepi.audio_engine import AudioEngine, PlaybackStatus
+from jukepi.config_manager import ConfigManager, JukePIConfig
+from jukepi.library_scanner import Album, LibraryScanner
+from jukepi.rfid_service import RFIDService
+from jukepi.state_machine import ScreenMode, StateMachine
 
 
 def _create_album_dir(
@@ -45,7 +45,7 @@ class TestConfigManager(unittest.TestCase):
         cfg = manager.get_config()
 
         self.assertEqual(cfg.version, 1)
-        self.assertEqual(cfg.device_name, "JoniBox")
+        self.assertEqual(cfg.device_name, "JukePI")
         self.assertEqual(cfg.volume.max_hardware_limit, 60)
         self.assertEqual(cfg.volume.current_virtual_volume, 40)
         self.assertEqual(cfg.volume.startup_volume, 35)
@@ -54,7 +54,7 @@ class TestConfigManager(unittest.TestCase):
         self.assertEqual(cfg.display.idle_timeout_seconds, 300)
         self.assertTrue(cfg.display.sleep_mode_enabled)
         self.assertFalse(cfg.usage_limits.enabled)
-        self.assertEqual(cfg.cloud.server_url, "https://jonibox.example.com")
+        self.assertEqual(cfg.cloud.server_url, "https://jukepi.example.com")
         self.assertEqual(cfg.cloud.heartbeat_interval_seconds, 30)
         self.assertEqual(cfg.cloud.max_download_rate_kbps, 0)
         self.assertEqual(cfg.cloud.min_free_disk_mb, 500)
@@ -63,16 +63,16 @@ class TestConfigManager(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             missing_path = os.path.join(tmpdir, "does_not_exist.json")
             manager = ConfigManager(config_path=missing_path)
-            self.assertEqual(manager.get_config(), JoniBoxConfig())
+            self.assertEqual(manager.get_config(), JukePIConfig())
 
             corrupt_path = os.path.join(tmpdir, "corrupt.json")
             with open(corrupt_path, "w", encoding="utf-8") as handle:
                 handle.write("{not valid json")
             corrupt_manager = ConfigManager(config_path=corrupt_path)
-            self.assertEqual(corrupt_manager.get_config(), JoniBoxConfig())
+            self.assertEqual(corrupt_manager.get_config(), JukePIConfig())
 
     def test_validation_and_clamping(self) -> None:
-        cfg = JoniBoxConfig.from_dict(
+        cfg = JukePIConfig.from_dict(
             {
                 "version": 0,
                 "device_name": "   ",
@@ -94,7 +94,7 @@ class TestConfigManager(unittest.TestCase):
         )
 
         self.assertEqual(cfg.version, 1)
-        self.assertEqual(cfg.device_name, "JoniBox")
+        self.assertEqual(cfg.device_name, "JukePI")
         self.assertEqual(cfg.volume.max_hardware_limit, 100)
         self.assertEqual(cfg.volume.current_virtual_volume, 0)
         self.assertEqual(cfg.volume.startup_volume, 35)
@@ -104,7 +104,7 @@ class TestConfigManager(unittest.TestCase):
         self.assertFalse(cfg.display.sleep_mode_enabled)
         self.assertTrue(cfg.usage_limits.enabled)
         self.assertEqual(cfg.usage_limits.morning_start, "07:00")
-        self.assertEqual(cfg.cloud.server_url, "https://jonibox.example.com")
+        self.assertEqual(cfg.cloud.server_url, "https://jukepi.example.com")
         self.assertEqual(cfg.cloud.heartbeat_interval_seconds, 300)
         self.assertEqual(cfg.cloud.max_download_rate_kbps, 0)
         self.assertEqual(cfg.cloud.min_free_disk_mb, 50)
@@ -180,7 +180,7 @@ class TestLibraryScanner(unittest.TestCase):
             self.assertIsNone(scanner.get_album("nonexistent"))
 
     def test_scan_missing_root_returns_empty_library(self) -> None:
-        scanner = LibraryScanner(music_dir="/path/that/does/not/exist/jonibox")
+        scanner = LibraryScanner(music_dir="/path/that/does/not/exist/jukepi")
         self.assertEqual(scanner.scan(), {})
 
 
@@ -197,7 +197,7 @@ class TestAudioEngine(unittest.TestCase):
             mock_proc.pid = 4242
             mock_proc.poll.return_value = None
 
-            with patch("jonibox.audio_engine.subprocess.Popen", return_value=mock_proc) as popen_mock:
+            with patch("jukepi.audio_engine.subprocess.Popen", return_value=mock_proc) as popen_mock:
                 engine = AudioEngine(socket_path=sock_path, startup_volume=35)
                 started = engine.start()
 
@@ -223,7 +223,7 @@ class TestAudioEngine(unittest.TestCase):
             )
 
             engine = AudioEngine(socket_path=sock_path)
-            with patch("jonibox.audio_engine.socket.socket", return_value=mock_sock):
+            with patch("jukepi.audio_engine.socket.socket", return_value=mock_sock):
                 value = engine.get_property("time-pos", 0.0)
 
             self.assertEqual(value, 42.5)
@@ -545,14 +545,14 @@ class TestUIWidgetsAndScreens(unittest.TestCase):
 
         fake_pg = _build_fake_pygame()
         with patch.dict(sys.modules, {"pygame": fake_pg}):
-            from jonibox.ui.renderer import UIRenderer
-            from jonibox.ui.screens.error_screen import ErrorScreen
-            from jonibox.ui.screens.idle_screen import IdleScreen
-            from jonibox.ui.screens.player_screen import PlayerScreen
-            from jonibox.ui.screens.unknown_tag_screen import UnknownTagScreen
-            from jonibox.ui.widgets.progress_bar import ProgressBar, format_time
-            from jonibox.ui.widgets.touch_button import TransportButtons
-            from jonibox.ui.widgets.volume_control import VolumeControl
+            from jukepi.ui.renderer import UIRenderer
+            from jukepi.ui.screens.error_screen import ErrorScreen
+            from jukepi.ui.screens.idle_screen import IdleScreen
+            from jukepi.ui.screens.player_screen import PlayerScreen
+            from jukepi.ui.screens.unknown_tag_screen import UnknownTagScreen
+            from jukepi.ui.widgets.progress_bar import ProgressBar, format_time
+            from jukepi.ui.widgets.touch_button import TransportButtons
+            from jukepi.ui.widgets.volume_control import VolumeControl
 
             self.assertEqual(os.environ.get("SDL_AUDIODRIVER"), "dummy")
             self.assertEqual(format_time(None), "00:00")
@@ -662,16 +662,16 @@ class TestUIWidgetsAndScreens(unittest.TestCase):
 
         fake_pg = _build_fake_pygame()
         with patch.dict(sys.modules, {"pygame": fake_pg}):
-            import jonibox.main as jonibox_main
+            import jukepi.main as jukepi_main
 
             with (
-                patch.object(jonibox_main.AudioEngine, "start", return_value=True) as mock_audio_start,
-                patch.object(jonibox_main.AudioEngine, "stop_process") as mock_audio_stop,
-                patch.object(jonibox_main.RFIDService, "start") as mock_rfid_start,
-                patch.object(jonibox_main.RFIDService, "stop") as mock_rfid_stop,
-                patch.object(jonibox_main.UIRenderer, "run") as mock_ui_run,
+                patch.object(jukepi_main.AudioEngine, "start", return_value=True) as mock_audio_start,
+                patch.object(jukepi_main.AudioEngine, "stop_process") as mock_audio_stop,
+                patch.object(jukepi_main.RFIDService, "start") as mock_rfid_start,
+                patch.object(jukepi_main.RFIDService, "stop") as mock_rfid_stop,
+                patch.object(jukepi_main.UIRenderer, "run") as mock_ui_run,
             ):
-                exit_code = jonibox_main.main()
+                exit_code = jukepi_main.main()
 
             self.assertEqual(exit_code, 0)
             mock_audio_start.assert_called_once()

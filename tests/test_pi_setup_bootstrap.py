@@ -1,4 +1,4 @@
-"""Unit and integration tests for Phase S3: Pi bootstrap script, bundle script, and JONIBOX_HOME path resolution."""
+"""Unit and integration tests for Phase S3: Pi bootstrap script, bundle script, and JUKEPI_HOME path resolution."""
 
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -13,7 +13,7 @@ import threading
 import unittest
 from unittest.mock import patch
 
-import jonibox.config_manager as config_manager
+import jukepi.config_manager as config_manager
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -75,7 +75,7 @@ class TestBootstrapCliParsing(unittest.TestCase):
 
         script = r"""
 set -euo pipefail
-export JONIBOX_BOOTSTRAP_SOURCE_ONLY=1
+export JUKEPI_BOOTSTRAP_SOURCE_ONLY=1
 source "./scripts/bootstrap-pi.sh"
 
 parse_args --token jb_prov_abc123 --server https://box.example.com/ --skip-piper --piper-voice kerstin --no-reboot --user pi --dir /home/pi/
@@ -137,7 +137,7 @@ class TestBootstrapHttpFlowWithMockServer(unittest.TestCase):
             bundle_src_dir = os.path.join(tmpdir, "bundle_src")
             os.makedirs(bundle_src_dir, exist_ok=True)
             with open(os.path.join(bundle_src_dir, "hello.txt"), "w", encoding="utf-8", newline="\n") as f:
-                f.write("jonibox-bundle-ok\n")
+                f.write("jukepi-bundle-ok\n")
 
             bundle_path = os.path.join(tmpdir, "bundle.tar.gz")
             with tarfile.open(bundle_path, "w:gz") as tar:
@@ -239,10 +239,10 @@ class TestBootstrapHttpFlowWithMockServer(unittest.TestCase):
                 server_url = f"http://127.0.0.1:{server.server_port}"
                 target_dir = os.path.join(tmpdir, "install_target")
                 os.makedirs(target_dir, exist_ok=True)
-                # Copy jonibox package into target_dir so claim_device_token imports credentials & cloud_client from TARGET_DIR
+                # Copy jukepi package into target_dir so claim_device_token imports credentials & cloud_client from TARGET_DIR
                 shutil.copytree(
-                    os.path.join(REPO_ROOT, "jonibox"),
-                    os.path.join(target_dir, "jonibox"),
+                    os.path.join(REPO_ROOT, "jukepi"),
+                    os.path.join(target_dir, "jukepi"),
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"),
                 )
 
@@ -270,9 +270,9 @@ SHIM
 chmod +x "$WORK_DIR/bin/python3"
 export PATH="$WORK_DIR/bin:$PATH"
 
-export JONIBOX_BOOTSTRAP_SOURCE_ONLY=1
-export JONIBOX_NO_SUDO=1
-export JONIBOX_HARDWARE_ID="rpi-mock-serial-42"
+export JUKEPI_BOOTSTRAP_SOURCE_ONLY=1
+export JUKEPI_NO_SUDO=1
+export JUKEPI_HARDWARE_ID="rpi-mock-serial-42"
 source "./scripts/bootstrap-pi.sh"
 
 # 1. Invalid token fails fast during validate
@@ -312,7 +312,7 @@ echo "CLAIMED_ID=$CLAIMED_DEVICE_ID"
                 out = dict(line.split("=", 1) for line in proc.stdout.strip().splitlines() if "=" in line)
                 self.assertEqual(out.get("VALIDATED_DEVICE"), "Kinderzimmer")
                 self.assertEqual(out.get("VALIDATED_HOUSEHOLD"), "Familie Test")
-                self.assertEqual(out.get("EXTRACTED_MARKER"), "jonibox-bundle-ok")
+                self.assertEqual(out.get("EXTRACTED_MARKER"), "jukepi-bundle-ok")
                 self.assertEqual(out.get("CLAIMED_ID"), "0195a901-0000-7000-8000-000000000001")
 
                 # Verify tokens were sent ONLY via Authorization header, never in URL query strings
@@ -351,7 +351,7 @@ fi
 python3() { "$PY_BIN" "$@"; }
 export -f python3
 
-export JONIBOX_BOOTSTRAP_SOURCE_ONLY=1
+export JUKEPI_BOOTSTRAP_SOURCE_ONLY=1
 source "./scripts/bootstrap-pi.sh"
 SERVER_URL="$MOCK_SERVER_URL"
 TOKEN="$VALID_TOKEN"
@@ -372,23 +372,23 @@ download_and_verify_bundle "$WORK_DIR"
                 server.server_close()
 
 
-class TestJoniboxHomePathResolution(unittest.TestCase):
-    """Verify JONIBOX_HOME and non-'jonibox' user installation path resolution in config_manager.py."""
+class TestJukePIHomePathResolution(unittest.TestCase):
+    """Verify JUKEPI_HOME and non-'jukepi' user installation path resolution in config_manager.py."""
 
-    def test_jonibox_home_env_takes_precedence_for_all_resolvers(self) -> None:
+    def test_jukepi_home_env_takes_precedence_for_all_resolvers(self) -> None:
         with tempfile.TemporaryDirectory() as fake_home:
             os.makedirs(os.path.join(fake_home, "music"), exist_ok=True)
             env_patch = {
-                "JONIBOX_HOME": fake_home,
-                "JONIBOX_CONFIG_PATH": "",
-                "JONIBOX_MUSIC_DIR": "",
-                "JONIBOX_ALARMS_DIR": "",
-                "JONIBOX_ALARMS_FILE": "",
-                "JONIBOX_CREDENTIALS_PATH": "",
-                "JONIBOX_PIPER_DIR": "",
+                "JUKEPI_HOME": fake_home,
+                "JUKEPI_CONFIG_PATH": "",
+                "JUKEPI_MUSIC_DIR": "",
+                "JUKEPI_ALARMS_DIR": "",
+                "JUKEPI_ALARMS_FILE": "",
+                "JUKEPI_CREDENTIALS_PATH": "",
+                "JUKEPI_PIPER_DIR": "",
             }
             with patch.dict(os.environ, env_patch, clear=False):
-                self.assertEqual(config_manager.resolve_jonibox_home(), fake_home)
+                self.assertEqual(config_manager.resolve_jukepi_home(), fake_home)
                 self.assertEqual(config_manager.resolve_config_path(), os.path.join(fake_home, "config.json"))
                 self.assertEqual(config_manager.resolve_music_dir(), os.path.join(fake_home, "music"))
                 self.assertEqual(config_manager.resolve_alarms_dir(), os.path.join(fake_home, "Alarms"))
@@ -404,25 +404,25 @@ class TestJoniboxHomePathResolution(unittest.TestCase):
                 day_paths = config_manager.resolve_day_mascot_paths()
                 self.assertEqual(day_paths[0], os.path.join(fake_home, "music", "idle_mascot_day.jpg"))
 
-    def test_repo_root_with_config_takes_precedence_over_legacy_home_jonibox(self) -> None:
+    def test_repo_root_with_config_takes_precedence_over_legacy_home_jukepi(self) -> None:
         with tempfile.TemporaryDirectory() as fake_pi_dir:
             with open(os.path.join(fake_pi_dir, "config.json"), "w", encoding="utf-8") as handle:
                 handle.write("{}\n")
 
             env_patch = {
-                "JONIBOX_HOME": "",
-                "JONIBOX_CONFIG_PATH": "",
-                "JONIBOX_CREDENTIALS_PATH": "",
-                "JONIBOX_PIPER_DIR": "",
+                "JUKEPI_HOME": "",
+                "JUKEPI_CONFIG_PATH": "",
+                "JUKEPI_CREDENTIALS_PATH": "",
+                "JUKEPI_PIPER_DIR": "",
             }
             with patch.dict(os.environ, env_patch, clear=False), patch.object(
                 config_manager, "_REPO_ROOT", fake_pi_dir
             ), patch.object(
                 config_manager.os.path,
                 "isdir",
-                side_effect=lambda p: True if p == "/home/jonibox" else os.path.isdir.__wrapped__(p) if hasattr(os.path.isdir, "__wrapped__") else True,
+                side_effect=lambda p: True if p == "/home/jukepi" else os.path.isdir.__wrapped__(p) if hasattr(os.path.isdir, "__wrapped__") else True,
             ):
-                self.assertEqual(config_manager.resolve_jonibox_home(), fake_pi_dir)
+                self.assertEqual(config_manager.resolve_jukepi_home(), fake_pi_dir)
                 self.assertEqual(config_manager.resolve_config_path(), os.path.join(fake_pi_dir, "config.json"))
                 self.assertEqual(
                     config_manager.resolve_credentials_path(),
@@ -433,12 +433,12 @@ class TestJoniboxHomePathResolution(unittest.TestCase):
                     os.path.join(fake_pi_dir, "assets", "piper"),
                 )
 
-    def test_specific_env_override_still_wins_over_jonibox_home(self) -> None:
+    def test_specific_env_override_still_wins_over_jukepi_home(self) -> None:
         with tempfile.TemporaryDirectory() as fake_home:
             custom_cfg = os.path.join(fake_home, "custom.json")
             with patch.dict(
                 os.environ,
-                {"JONIBOX_HOME": fake_home, "JONIBOX_CONFIG_PATH": custom_cfg},
+                {"JUKEPI_HOME": fake_home, "JUKEPI_CONFIG_PATH": custom_cfg},
                 clear=False,
             ):
                 self.assertEqual(config_manager.resolve_config_path(), custom_cfg)

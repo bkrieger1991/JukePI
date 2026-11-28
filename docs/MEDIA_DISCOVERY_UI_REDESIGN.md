@@ -1,7 +1,7 @@
-# JoniBox Manager – Überarbeitung der UI & Album-zentrierte Audio-Suche
+# JukePI Manager – Überarbeitung der UI & Album-zentrierte Audio-Suche
 
 > **Branch:** `feature/dl-source`  
-> **Ziel-Komponente:** `jonibox_manager` (Windows Desktop Companion App)  
+> **Ziel-Komponente:** `jukepi_manager` (Windows Desktop Companion App)  
 > **Status:** Umgesetzt auf Branch `feature/dl-source`  
 > **Bezug:** [PROJECT.md](../PROJECT.md#L1394) (Milestone 17)
 
@@ -10,19 +10,19 @@
 ## 1. Ausgangslage & Zielsetzung
 
 ### 1.1 Offline-First als oberstes Prinzip
-Die JoniBox steht im Kinderzimmer und soll zuverlässig funktionieren – auch wenn das WLAN im Kinderzimmer schwächelt, der Router neu startet oder die Box unterwegs (Auto/Urlaub) genutzt wird.  
+Die JukePI steht im Kinderzimmer und soll zuverlässig funktionieren – auch wenn das WLAN im Kinderzimmer schwächelt, der Router neu startet oder die Box unterwegs (Auto/Urlaub) genutzt wird.  
 Deshalb bleibt die bestehende lokale Paket-Architektur auf dem Raspberry Pi **zu 100 % unverändert**:
 
-- Alle Audioinhalte (Musik, Hörspiele, Hörbücher) werden im `JoniBox Manager` auf dem PC heruntergeladen bzw. vorbereitet und als fertige Ordner (`*.mp3` / `*.m4a` + `cover.jpg` ≥ 500×500 + `album.json` + ReplayGain-2.0-Tags) per SMB oder REST-API auf den Pi übertragen.
+- Alle Audioinhalte (Musik, Hörspiele, Hörbücher) werden im `JukePI Manager` auf dem PC heruntergeladen bzw. vorbereitet und als fertige Ordner (`*.mp3` / `*.m4a` + `cover.jpg` ≥ 500×500 + `album.json` + ReplayGain-2.0-Tags) per SMB oder REST-API auf den Pi übertragen.
 - Einzige Ausnahme bleibt **Webradio** (explizit als Online-Live-Stream-Kachel gekennzeichnet).
 
 ### 1.2 Warum Spotify / `spotdl` entfernt wird
-Die bisherige Spotify-Integration in `jonibox_manager/spotify_importer.py` basiert auf `spotdl` und sorgt aus strukturellen Gründen für viele frustrierende Fehlschläge:
+Die bisherige Spotify-Integration in `jukepi_manager/spotify_importer.py` basiert auf `spotdl` und sorgt aus strukturellen Gründen für viele frustrierende Fehlschläge:
 
 1. **Quellen-Mismatch (Blindes Cross-Catalog-Matching):** `spotdl` lädt *nichts* von Spotify herunter. Es liest nur Spotify-Metadaten (Titel/Trackliste/Cover) und sucht anschließend automatisiert per Textsuche auf YouTube Music / YouTube nach passenden Audio-Streams.
 2. **Hohe Ausfallrate bei Hörbüchern & deutschen Hörspielen:** Verlags-Hörspiele (*Die drei ???*, *TKKG*, *Bibi & Tina*, etc.) existieren auf YouTube Music oft gar nicht oder unter generischen Kapitelnamen (*„Kapitel 01“*, *„Teil 1“*), sodass `spotdl` falsch matcht oder leer ausgeht.
 3. **Versteckte Nicht-Verfügbarkeit:** Beim Laden der Spotify-Vorschau erscheinen alle Tracks vermeintlich verfügbar – erst beim eigentlichen Download scheitern Titel einzeln oder komplett.
-4. **API-Limits & Ballast-Dependencies:** Spotify-API-Rate-Limits, instabile Token-Helfer und unnötige Build-Abhängigkeiten (`spotdl`, `SpotipyFree`, `spotapi`, `syncedlyrics`, `pykakasi`) blähen sowohl den Code als auch `dist/JoniBoxManager.exe` unnötig auf.
+4. **API-Limits & Ballast-Dependencies:** Spotify-API-Rate-Limits, instabile Token-Helfer und unnötige Build-Abhängigkeiten (`spotdl`, `SpotipyFree`, `spotapi`, `syncedlyrics`, `pykakasi`) blähen sowohl den Code als auch `dist/JukePIManager.exe` unnötig auf.
 
 **Konsequenz:** Spotify/`spotdl` wird als Download-Ursprung vollständig entfernt. Ein eigener Streaming-Client (`librespot`) auf dem Pi wird bewusst *nicht* eingeführt, um die Offline-Zuverlässigkeit nicht zu gefährden.
 
@@ -34,7 +34,7 @@ Die bisherige Spotify-Integration in `jonibox_manager/spotify_importer.py` basie
    Suchtreffer sind immer **zusammenhängende Alben, Hörspiel-Serien, Hörbücher oder kuratierte Sammlungen**.  
    *Referenz-Flow:* Eine Suche nach `„Sabaton“` liefert direkt Album-Karten wie **„Legends“**, **„The War to End All Wars“**, **„Carolus Rex“** usw. (inkl. optionalem Künstler-Banner *„👤 Sabaton – Alle Alben anzeigen →“* für den Diskografie-Drill-Down), sodass man sich ein Album niemals aus Einzeltiteln zusammenklicken muss.
 3. **Saubere UI-Trennung:**  
-   Der bisherige 1.930-Zeilen-Monolith `jonibox_manager/ui/views/spotify_importer_view.py` mischt Eingabe, Vorschau, Kachel-Zuweisung, Offline-Vorrat und Pi-Bibliothek in einer einzigen riesigen Scroll-Ansicht. Künftig werden **Entdecken & Importieren** und **Bibliothek & Vorrat verwalten** in zwei übersichtliche Haupt-Tabs getrennt.
+   Der bisherige 1.930-Zeilen-Monolith `jukepi_manager/ui/views/spotify_importer_view.py` mischt Eingabe, Vorschau, Kachel-Zuweisung, Offline-Vorrat und Pi-Bibliothek in einer einzigen riesigen Scroll-Ansicht. Künftig werden **Entdecken & Importieren** und **Bibliothek & Vorrat verwalten** in zwei übersichtliche Haupt-Tabs getrennt.
 
 ---
 
@@ -94,7 +94,7 @@ Für Fälle, in denen man bereits einen konkreten Link aus dem Browser kopiert h
 #### F. Lokaler Ordner (`📁 Lokal` – aufgewertet)
 - Bestehender Ordner-Import für gerippte CDs und eigene MP3/M4A/FLAC/OGG-Dateien bleibt komplett erhalten.
 - **Neue Komfort-Upgrades:**
-  1. **`.m4b`-Hörbuch-Unterstützung:** Erkennt `.m4b`-Dateien mit eingebetteten Kapiteln via `ffprobe -show_chapters` und bietet automatisches Aufteilen in einzelne `.mp3`-Tracks via `ffmpeg` (damit die JoniBox-Titelliste und der Hörbuch-Fortschritt kapitelgenau funktionieren).
+  1. **`.m4b`-Hörbuch-Unterstützung:** Erkennt `.m4b`-Dateien mit eingebetteten Kapiteln via `ffprobe -show_chapters` und bietet automatisches Aufteilen in einzelne `.mp3`-Tracks via `ffmpeg` (damit die JukePI-Titelliste und der Hörbuch-Fortschritt kapitelgenau funktionieren).
   2. **Optionaler Button `🔍 Cover & Metadaten ergänzen`:** Sucht per Albumtitel/Interpret nach hochauflösenden Covern (iTunes Search / MusicBrainz Cover Art Archive), wenn ein lokaler CD-Rip kein `cover.jpg` mitbringt.
 
 #### G. Webradio (`📻 Webradio` – sauber integriert)
@@ -106,24 +106,24 @@ Für Fälle, in denen man bereits einen konkreten Link aus dem Browser kopiert h
 
 ---
 
-## 3. UI-Überarbeitung des `JoniBox Manager`
+## 3. UI-Überarbeitung des `JukePI Manager`
 
-Das bestehende Dark-Mode-Farbschema aus `jonibox_manager/ui/theme.py` (`BG_PRIMARY="#12151C"`, `BG_CARD="#1B202B"`, `BG_CARD_INNER="#232A38"`, `ACCENT_PRIMARY="#2B7DE9"`, `STATUS_SUCCESS`, `STATUS_WARNING`, `STATUS_DANGER`, `STATUS_INFO`) sowie die Fenstergröße (`1120×800`, minimal `780×480`) bleiben die visuelle Basis.
+Das bestehende Dark-Mode-Farbschema aus `jukepi_manager/ui/theme.py` (`BG_PRIMARY="#12151C"`, `BG_CARD="#1B202B"`, `BG_CARD_INNER="#232A38"`, `ACCENT_PRIMARY="#2B7DE9"`, `STATUS_SUCCESS`, `STATUS_WARNING`, `STATUS_DANGER`, `STATUS_INFO`) sowie die Fenstergröße (`1120×800`, minimal `780×480`) bleiben die visuelle Basis.
 
 ### 3.1 Neue Top-Navigation (5 Tabs)
 
-In `jonibox_manager/ui/app.py` wird die obere Navigationsleiste von 4 auf **5 klar getrennte Tabs** erweitert:
+In `jukepi_manager/ui/app.py` wird die obere Navigationsleiste von 4 auf **5 klar getrennte Tabs** erweitert:
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────────────────┐
-│ [🔗 Verbindungsleiste: jonibox.local:8080 | ● Verbunden | Auto-Suche | Verbinden]        │
+│ [🔗 Verbindungsleiste: jukepi.local:8080 | ● Verbunden | Auto-Suche | Verbinden]        │
 ├──────────────────────────────────────────────────────────────────────────────────────────┤
 │ [📊 Dashboard]  [🔍 Entdecken & Import]  [📚 Bibliothek]  [⏰ Wecker]  [⚙️ Einstellungen]  │
 └──────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 - **`🔍 Entdecken & Import`** (ersetzt das bisherige `🎵 Alben-Upload` im Import-Fokus): Ausschließlich für Suchen, Stöbern, Vorschau/Track-Auswahl, Kachel-Zuweisung und Download/Staging.
-- **`📚 Bibliothek`** (neu aus der überladenen Importer-Ansicht herausgelöst): Verwaltung aller bereits auf der JoniBox installierten Alben sowie des lokalen PC-Offline-Vorrats (`prepared_albums`).
+- **`📚 Bibliothek`** (neu aus der überladenen Importer-Ansicht herausgelöst): Verwaltung aller bereits auf der JukePI installierten Alben sowie des lokalen PC-Offline-Vorrats (`prepared_albums`).
 
 ---
 
@@ -197,8 +197,8 @@ Ein Klick auf eine Album-Karte wechselt in Stufe 2; der **`← Zurück zu „Sab
 │ (Bei Teilfehlern nach Download: [↻ Fehlgeschlagene Titel erneut versuchen])              │
 ├──────────────────────────────────────────────────────────────────────────────────────────┤
 │ Kachel-UID (optional): [                         ] [⚡ Letzte Kachel von Box übernehmen] │
-│ Übertragung: [Automatisch (SMB / REST-API) ▾]   SMB: [\\jonibox\Musik                 ]  │
-│ [🚀 Herunterladen & auf JoniBox übertragen]  [💾 Lokal vorbereiten]     [✖ Abbrechen]   │
+│ Übertragung: [Automatisch (SMB / REST-API) ▾]   SMB: [\\jukepi\Musik                 ]  │
+│ [🚀 Herunterladen & auf JukePI übertragen]  [💾 Lokal vorbereiten]     [✖ Abbrechen]   │
 │ ████████████████████░░░░░░░░  68%   Lade Titel 7 von 10 …                                │
 └──────────────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -221,7 +221,7 @@ Aus dem heutigen `SpotifyImporterView` werden die beiden unteren Karten in einen
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────────────────┐
-│ Unteransicht:  (📦 Auf der JoniBox (24))   (💾 Offline-Vorrat auf diesem PC (3))        │
+│ Unteransicht:  (📦 Auf der JukePI (24))   (💾 Offline-Vorrat auf diesem PC (3))        │
 ├──────────────────────────────────────────────────────────────────────────────────────────┤
 │ ┌───────────────────────────────────────────────────────┐ ┌────────────────────────────┐ │
 │ │ 🔍 Bibliothek durchsuchen (Titel, Interpret, UID)…    │ │ Filter: [Alle            ▾]│ │
@@ -236,8 +236,8 @@ Aus dem heutigen `SpotifyImporterView` werden die beiden unteren Karten in einen
 └──────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Sub-Tab `📦 Auf der JoniBox`:** Suchfeld, Filter (`Alle`, `⚠️ Ohne Kachel`, `🎵 Alben`, `📖 Hörbücher`, `📻 Radio`), lazy geladene Cover-Thumbnails (`56×56`) über `GET /api/library/{id}/cover`, sowie `✏️ Bearbeiten` (`LibraryEditorDialog`) und `🗑️ Löschen`.
-- **Sub-Tab `💾 Offline-Vorrat auf diesem PC`:** Zeigt lokal vorbereitete Alben aus `%LOCALAPPDATA%\JoniBoxManager\prepared_albums` mit `🚀 Auf Box übertragen`, `✏️ In Entdecken-Editor laden`, `🗑️ Löschen` sowie einem optionalen `🚀 Alle zugeordneten auf Box übertragen`-Sammelbutton.
+- **Sub-Tab `📦 Auf der JukePI`:** Suchfeld, Filter (`Alle`, `⚠️ Ohne Kachel`, `🎵 Alben`, `📖 Hörbücher`, `📻 Radio`), lazy geladene Cover-Thumbnails (`56×56`) über `GET /api/library/{id}/cover`, sowie `✏️ Bearbeiten` (`LibraryEditorDialog`) und `🗑️ Löschen`.
+- **Sub-Tab `💾 Offline-Vorrat auf diesem PC`:** Zeigt lokal vorbereitete Alben aus `%LOCALAPPDATA%\JukePIManager\prepared_albums` mit `🚀 Auf Box übertragen`, `✏️ In Entdecken-Editor laden`, `🗑️ Löschen` sowie einem optionalen `🚀 Alle zugeordneten auf Box übertragen`-Sammelbutton.
 
 ### 3.4 UX-Schutzmechanismen & Edge-Cases
 - **Race-Condition-Schutz bei schneller Suche:** Jede neue Suche bricht laufende vorherige Such-Requests logisch per `search_generation_id` ab bzw. verwirft veraltete Antworten vor dem UI-Update.
@@ -251,7 +251,7 @@ Aus dem heutigen `SpotifyImporterView` werden die beiden unteren Karten in einen
 ### 4.1 Vorgeschlagene Modulstruktur
 
 ```text
-jonibox_manager/
+jukepi_manager/
 ├── media/                          # NEU: Modulares Quellen-, Such- & Download-Subsystem
 │   ├── __init__.py
 │   ├── models.py                   # Einheitliche Such-, Detail-, Track- & Progress-Modelle
@@ -281,7 +281,7 @@ jonibox_manager/
 └── spotify_importer.py             # Übergangs-Fassade / schrittweise Ablösung nach Phase 3
 ```
 
-### 4.2 Kern-Datenmodelle (`jonibox_manager/media/models.py`)
+### 4.2 Kern-Datenmodelle (`jukepi_manager/media/models.py`)
 
 ```python
 from dataclasses import dataclass, field
@@ -343,7 +343,7 @@ class AlbumDetail:
     tag_id: str = ""
 ```
 
-### 4.3 Provider-Schnittstelle (`jonibox_manager/media/base.py`)
+### 4.3 Provider-Schnittstelle (`jukepi_manager/media/base.py`)
 
 ```python
 from abc import ABC, abstractmethod
@@ -386,8 +386,8 @@ class MediaProvider(ABC):
    - Nutzt den vorhandenen `ffmpeg`-Resolver und `deno`-Resolver; unterstützt gezielten Einzeltrack-Retry für fehlgeschlagene Tracks.
    - Bei Einzelvideos mit `chapters` (oder lokalen `.m4b`-Dateien): `ffmpeg` teilt verlustarm/sauber anhand `(chapter_start_sec, chapter_end_sec)` in durchnummerierte Einzel-MP3s.
 3. **Paketierung & Pi-Deployment (`packager.py`)**:
-   - Unveränderte Wiederverwendung der bewährten JoniBox-Logik: `normalize_track_filenames(...)`, `normalize_cover_image(...)` (≥ 500×500 RGB JPEG), `album.json`-Erstellung (inkl. `audiobook`-Flag und Track-Metadaten), `audio_normalizer.normalize_album_directory(...)` (ReplayGain 2.0 auf `-18.0 LUFS`) sowie `deploy_package(...)` via SMB oder REST-API ZIP-Upload.
-   - Auf dem Raspberry Pi (`jonibox/`) ist **keinerlei Änderung erforderlich**.
+   - Unveränderte Wiederverwendung der bewährten JukePI-Logik: `normalize_track_filenames(...)`, `normalize_cover_image(...)` (≥ 500×500 RGB JPEG), `album.json`-Erstellung (inkl. `audiobook`-Flag und Track-Metadaten), `audio_normalizer.normalize_album_directory(...)` (ReplayGain 2.0 auf `-18.0 LUFS`) sowie `deploy_package(...)` via SMB oder REST-API ZIP-Upload.
+   - Auf dem Raspberry Pi (`jukepi/`) ist **keinerlei Änderung erforderlich**.
 
 ---
 
@@ -400,12 +400,12 @@ class MediaProvider(ABC):
   - `yt-dlp>=2025.0.0` (zuverlässiger direkter Download per `videoId` / URL + Kapitel-Metadaten)
 - **Beibehalten:** `customtkinter`, `Pillow`, `mutagen`, `requests`, `zeroconf`, `pyinstaller`, FastAPI/Test-Stack.
 
-### 5.2 `JoniBoxManager.spec`, `build_windows.ps1` & `jonibox_manager/main.py`
-- **`JoniBoxManager.spec` & `build_windows.ps1`:**
+### 5.2 `JukePIManager.spec`, `build_windows.ps1` & `jukepi_manager/main.py`
+- **`JukePIManager.spec` & `build_windows.ps1`:**
   - Entfernen aus `collect_all`: `spotdl`, `pykakasi`, `syncedlyrics`, `SpotipyFree`, `spotapi`, `curl_cffi` (sofern nicht mehr benötigt).
   - Beibehalten in `collect_all`: `customtkinter`, `PIL`, `yt_dlp`, `yt_dlp_ejs`, `ytmusicapi`, `zeroconf`, `certifi`, sowie gebündeltes `ffmpeg.exe` / `ffprobe.exe`.
   - **FFmpeg-Auflösung in `build_windows.ps1`:** Den bisherigen Fallback `spotdl --download-ffmpeg` durch eine eigene Download-/Prüffunktion (oder `imageio-ffmpeg` / direkten WinGet-/GitHub-Release-Check) ersetzen, sodass der Build ohne `spotdl` auskommt.
-  - **Smoke-Test am Ende von `build_windows.ps1`:** `--internal-spotdl --version` in `jonibox_manager/main.py` ablösen durch `--internal-ytdlp --version` (oder einen schnellen In-Process-Check für `yt_dlp` + `ytmusicapi`).
+  - **Smoke-Test am Ende von `build_windows.ps1`:** `--internal-spotdl --version` in `jukepi_manager/main.py` ablösen durch `--internal-ytdlp --version` (oder einen schnellen In-Process-Check für `yt_dlp` + `ytmusicapi`).
 
 ### 5.3 Test-Strategie (Offline-gemockt, ohne echte HTTP-Aufrufe in Unit-Tests)
 - `tests/test_media_providers.py`: Gemockte Antworten für `YTMusicProvider` (Album-Treffer wie *Sabaton – Legends*, Künstler-Diskografie, `isAvailable=False`-Markierung), `ARDProvider`, `PodcastProvider` (iTunes + RSS-XML-Parsing inkl. `itunes:duration`), `LibriVoxProvider` und URL-Routing.
@@ -418,11 +418,11 @@ class MediaProvider(ABC):
 
 | Phase | Umfang | Ergebnis / Verifikation |
 |---|---|---|
-| **Phase 1: Fundament & Packager** | `jonibox_manager/media/models.py`, `base.py`, `registry.py`, `packager.py` (aus `spotify_importer.py` extrahiert, ohne `spotdl`-Abhängigkeit) | Bestehende lokale & Radio-Packaging-Tests laufen gegen das neue Modul |
+| **Phase 1: Fundament & Packager** | `jukepi_manager/media/models.py`, `base.py`, `registry.py`, `packager.py` (aus `spotify_importer.py` extrahiert, ohne `spotdl`-Abhängigkeit) | Bestehende lokale & Radio-Packaging-Tests laufen gegen das neue Modul |
 | **Phase 2: Kern-Provider & Downloader** | `ytmusic_provider.py`, `ard_provider.py`, `downloader.py` (HTTP-Stream-Downloader + `yt-dlp`-Runner per `videoId`) | Album-Suche (z. B. *Sabaton* → Alben) & ARD-Hörspiel-Suche + Download mit Unit-Tests verifiziert |
 | **Phase 3: UI-Redesign & `📚 Bibliothek`** | `media_discovery_view.py` (Stufe 1 + Stufe 2 + `album_card.py` + `track_list_editor.py` + `radio_builder_panel.py`), `library_manager_view.py`, 5-Tab-Navigation in `app.py` | Vollständige neue Oberfläche benutzbar; `spotify_importer_view.py` abgelöst |
 | **Phase 4: Weitere Quellen & Komfort** | `podcast_provider.py`, `librivox_provider.py`, `youtube_url_provider.py` (inkl. Kapitel-Split), `.m4b`-Split & Cover-Lookup in `local_provider.py` | Alle Offline-Quellen im Tab `Entdecken & Import` verfügbar |
-| **Phase 5: Bereinigung, Build & Volltest** | `spotdl`-Reste aus `requirements.txt`, `main.py`, `JoniBoxManager.spec`, `build_windows.ps1` entfernen; vollständige Testsuite + PyInstaller-Build prüfen | Alle Tests grün & `dist/JoniBoxManager.exe` startet fehlerfrei |
+| **Phase 5: Bereinigung, Build & Volltest** | `spotdl`-Reste aus `requirements.txt`, `main.py`, `JukePIManager.spec`, `build_windows.ps1` entfernen; vollständige Testsuite + PyInstaller-Build prüfen | Alle Tests grün & `dist/JukePIManager.exe` startet fehlerfrei |
 
 ---
 

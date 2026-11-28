@@ -12,15 +12,15 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus
 from websockets.frames import Close
 from websockets.http11 import Response
 
-from jonibox.audio_engine import AudioEngine
-from jonibox.cloud.cloud_client import (
+from jukepi.audio_engine import AudioEngine
+from jukepi.cloud.cloud_client import (
     CloudClient,
     build_websocket_url,
     compute_backoff_seconds,
 )
-from jonibox.cloud.credentials import CredentialsStore, DeviceCredentials
-from jonibox.cloud.pairing_client import PairingPollResponse, PairingSessionInfo, PairingState
-from jonibox.cloud.protocol import (
+from jukepi.cloud.credentials import CredentialsStore, DeviceCredentials
+from jukepi.cloud.pairing_client import PairingPollResponse, PairingSessionInfo, PairingState
+from jukepi.cloud.protocol import (
     ACTION_DEVICE_HELLO,
     ACTION_SET_VOLUME,
     CLOSE_CODE_DEVICE_REVOKED,
@@ -29,9 +29,9 @@ from jonibox.cloud.protocol import (
     TYPE_EVENT,
     CloudEnvelope,
 )
-from jonibox.config_manager import ConfigManager
-from jonibox.library_scanner import LibraryScanner
-from jonibox.state_machine import ScreenMode, StateMachine
+from jukepi.config_manager import ConfigManager
+from jukepi.library_scanner import LibraryScanner
+from jukepi.state_machine import ScreenMode, StateMachine
 
 
 class _FakeWebSocket:
@@ -93,8 +93,8 @@ class TestProtocolAndHelpers(unittest.TestCase):
 
     def test_build_websocket_url(self) -> None:
         self.assertEqual(
-            build_websocket_url("https://jonibox.example.com"),
-            "wss://jonibox.example.com/ws/device",
+            build_websocket_url("https://jukepi.example.com"),
+            "wss://jukepi.example.com/ws/device",
         )
         self.assertEqual(
             build_websocket_url("http://localhost:8080/"),
@@ -130,7 +130,7 @@ class TestCloudClientLifecycle(unittest.TestCase):
     def test_unpaired_device_pairs_connects_sends_hello_and_handles_command(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             cm = ConfigManager(config_path=os.path.join(tmpdir, "config.json"))
-            cm.update({"cloud": {"server_url": "https://jonibox.test"}})
+            cm.update({"cloud": {"server_url": "https://jukepi.test"}})
             scanner = LibraryScanner(tmpdir)
             engine = MagicMock(spec=AudioEngine)
             engine.max_hardware_limit = 60
@@ -144,7 +144,7 @@ class TestCloudClientLifecycle(unittest.TestCase):
                 code="111-222",
                 poll_secret="ps_123",
                 expires_in_seconds=600,
-                verify_url="https://jonibox.test/pair?code=111222",
+                verify_url="https://jukepi.test/pair?code=111222",
                 created_at_monotonic=time.monotonic(),
             )
             fake_pairing.poll_once.side_effect = [
@@ -215,7 +215,7 @@ class TestCloudClientLifecycle(unittest.TestCase):
     def test_close_code_4001_deletes_credentials_and_returns_to_pairing_screen(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             cm = ConfigManager(config_path=os.path.join(tmpdir, "config.json"))
-            cm.update({"cloud": {"server_url": "https://jonibox.test"}})
+            cm.update({"cloud": {"server_url": "https://jukepi.test"}})
             scanner = LibraryScanner(tmpdir)
             engine = MagicMock(spec=AudioEngine)
             engine.max_hardware_limit = 60
@@ -226,7 +226,7 @@ class TestCloudClientLifecycle(unittest.TestCase):
                 DeviceCredentials(
                     device_id="dev-revoked",
                     device_token="jb_dev_old",
-                    server_url="https://jonibox.test",
+                    server_url="https://jukepi.test",
                 )
             )
 
@@ -236,7 +236,7 @@ class TestCloudClientLifecycle(unittest.TestCase):
                 code="999-888",
                 poll_secret="ps_new",
                 expires_in_seconds=600,
-                verify_url="https://jonibox.test/pair?code=999888",
+                verify_url="https://jukepi.test/pair?code=999888",
                 created_at_monotonic=time.monotonic(),
             )
             fake_pairing.poll_once.return_value = PairingPollResponse(status="pending")
@@ -271,7 +271,7 @@ class TestCloudClientLifecycle(unittest.TestCase):
     def test_handshake_http_401_deletes_credentials_and_enters_pairing(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             cm = ConfigManager(config_path=os.path.join(tmpdir, "config.json"))
-            cm.update({"cloud": {"server_url": "https://jonibox.test"}})
+            cm.update({"cloud": {"server_url": "https://jukepi.test"}})
             scanner = LibraryScanner(tmpdir)
             engine = MagicMock(spec=AudioEngine)
             engine.max_hardware_limit = 60
@@ -282,7 +282,7 @@ class TestCloudClientLifecycle(unittest.TestCase):
                 DeviceCredentials(
                     device_id="dev-401",
                     device_token="jb_dev_invalid",
-                    server_url="https://jonibox.test",
+                    server_url="https://jukepi.test",
                 )
             )
 
@@ -292,7 +292,7 @@ class TestCloudClientLifecycle(unittest.TestCase):
                 code="777-666",
                 poll_secret="ps_401",
                 expires_in_seconds=600,
-                verify_url="https://jonibox.test/pair?code=777666",
+                verify_url="https://jukepi.test/pair?code=777666",
                 created_at_monotonic=time.monotonic(),
             )
             fake_pairing.poll_once.return_value = PairingPollResponse(status="pending")

@@ -1,0 +1,34 @@
+{
+  "Logging": {
+    "LogLevel": {
+      "Default": "Information",
+      "Microsoft.AspNetCore": "Information",
+      "Microsoft.EntityFrameworkCore.Database.Command": "Warning"
+    }
+  },
+  "ConnectionStrings": {
+    "Default": "Host=localhost;Port=5432;Database=jukepi;Username=jukepi;Password=changeme"
+  },
+  "Database": {
+    "AutoMigrate": true
+  },
+  "Cloud": {
+    "PublicBaseUrl": "https://localhost:5001"
+  },
+  "Keycloak": {
+    "Authority": "https://auth.example.com/realms/jukepi",
+    "ClientId": "jukepi-cloud",
+    "ClientSecret": "replace-with-keycloak-client-secret",
+    "RequireHttpsMetadata": true,
+    "MetadataAddress": ""
+  },
+  "Storage": {
+    "RootPath": "./.local-data/storage",
+    "DataProtectionKeysPath": "./.local-data/dpkeys",
+    "DefaultQuotaBytes": 5368709120,
+    "MaxSingleFileBytes": 157286400,
+    "MaxUploadSessionBytes": 2147483648,
+    "UploadChunkMaxBytes": 16777216,
+    "EphemeralBlobTtlMinutes": 5
+  }
+}

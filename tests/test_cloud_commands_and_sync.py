@@ -8,11 +8,11 @@ from unittest.mock import MagicMock
 
 import httpx
 
-from jonibox.alarm_manager import AlarmManager
-from jonibox.audio_engine import AudioEngine, PlaybackStatus
-from jonibox.cloud.command_handler import CommandHandler
-from jonibox.cloud.credentials import CredentialsStore, DeviceCredentials
-from jonibox.cloud.protocol import (
+from jukepi.alarm_manager import AlarmManager
+from jukepi.audio_engine import AudioEngine, PlaybackStatus
+from jukepi.cloud.command_handler import CommandHandler
+from jukepi.cloud.credentials import CredentialsStore, DeviceCredentials
+from jukepi.cloud.protocol import (
     ACTION_ALARM_DISMISS,
     ACTION_ALARM_SNOOZE,
     ACTION_ALARM_TEST,
@@ -35,10 +35,10 @@ from jonibox.cloud.protocol import (
     TYPE_COMMAND,
     CloudEnvelope,
 )
-from jonibox.cloud.sync_manager import SyncManager
-from jonibox.config_manager import ConfigManager
-from jonibox.library_scanner import LibraryScanner
-from jonibox.state_machine import StateMachine
+from jukepi.cloud.sync_manager import SyncManager
+from jukepi.config_manager import ConfigManager
+from jukepi.library_scanner import LibraryScanner
+from jukepi.state_machine import StateMachine
 
 
 def _create_test_album(
@@ -83,7 +83,7 @@ class TestCommandHandlerAndSyncPart1(unittest.TestCase):
             handle.write(b"ID3ringtone")
 
         cm = ConfigManager(config_path=os.path.join(tmpdir, "config.json"))
-        cm.update({"cloud": {"server_url": "https://jonibox.test"}})
+        cm.update({"cloud": {"server_url": "https://jukepi.test"}})
         scanner = LibraryScanner(music_dir)
         engine = MagicMock(spec=AudioEngine)
         engine.max_hardware_limit = 60
@@ -162,7 +162,7 @@ class TestCommandHandlerAndSyncPart1(unittest.TestCase):
             self.assertEqual(cfg.usage_limits.evening_end, "19:30")
             self.assertFalse(cfg.display.ambient_ui_enabled)
             # server_url preserved even when omitted in patch
-            self.assertEqual(cfg.cloud.server_url, "https://jonibox.test")
+            self.assertEqual(cfg.cloud.server_url, "https://jukepi.test")
 
             # 3. APPLY_ALARMS + ALARM_TEST + SNOOZE + DISMISS
             alarms_cmd = CloudEnvelope(
@@ -341,7 +341,7 @@ class TestCommandHandlerAndSyncPart1(unittest.TestCase):
                 DeviceCredentials(
                     device_id="dev-1",
                     device_token="jb_dev_secret",
-                    server_url="https://jonibox.test",
+                    server_url="https://jukepi.test",
                 )
             )
 

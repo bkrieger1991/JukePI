@@ -25,8 +25,8 @@ cloud/pi-bundle/
 cloud/.env
 cloud/.env.*
 !cloud/.env.example
-cloud/src/JoniBox.Cloud.Web/appsettings.Development.json
-cloud/src/JoniBox.Cloud.Web/appsettings.Local.json
+cloud/src/JukePI.Cloud.Web/appsettings.Development.json
+cloud/src/JukePI.Cloud.Web/appsettings.Local.json
 # Exclude local sample album directories, keep mascot images in music/
 music/*
 !music/*.jpg

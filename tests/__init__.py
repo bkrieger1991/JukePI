@@ -1,1 +1,1 @@
-"""Automated test suite for JoniBox."""
+"""Automated test suite for JukePI."""

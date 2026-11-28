@@ -12,10 +12,10 @@ _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
-from jonibox.audio_engine import AudioEngine
-from jonibox.config_manager import AudioNormalizationConfig, ConfigManager, JoniBoxConfig
-from jonibox.library_scanner import LibraryScanner
-from jonibox.state_machine import StateMachine
+from jukepi.audio_engine import AudioEngine
+from jukepi.config_manager import AudioNormalizationConfig, ConfigManager, JukePIConfig
+from jukepi.library_scanner import LibraryScanner
+from jukepi.state_machine import StateMachine
 
 
 _SAMPLE_EBUR128_STDERR = """\
@@ -126,9 +126,9 @@ class TestAudioEngineNormalization(unittest.TestCase):
         mock_proc.pid = 4242
         mock_proc.poll.return_value = None
 
-        with patch("jonibox.audio_engine.subprocess.Popen", return_value=mock_proc) as popen_mock:
-            with patch("jonibox.audio_engine.os.path.exists", return_value=True):
-                with patch("jonibox.audio_engine.os.remove"):
+        with patch("jukepi.audio_engine.subprocess.Popen", return_value=mock_proc) as popen_mock:
+            with patch("jukepi.audio_engine.os.path.exists", return_value=True):
+                with patch("jukepi.audio_engine.os.remove"):
                     self.assertTrue(engine.start())
 
         cmd = popen_mock.call_args.args[0]
@@ -160,7 +160,7 @@ class TestAudioEngineNormalization(unittest.TestCase):
         # Alarm playback also clears an active radio filter.
         engine.load_stream("https://stream.example.de/kids.mp3", 8)
         commands.clear()
-        engine.load_alarm_file("/home/jonibox/Alarms/gong.mp3", loop=True)
+        engine.load_alarm_file("/home/jukepi/Alarms/gong.mp3", loop=True)
         self.assertEqual(commands[0], ["set_property", "af", ""])
 
     def test_apply_normalization_config_and_hardware_limit_enforced(self) -> None:

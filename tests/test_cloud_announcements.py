@@ -8,12 +8,12 @@ from unittest.mock import MagicMock
 
 import httpx
 
-from jonibox.alarm_manager import AlarmManager
-from jonibox.announcement_manager import AnnouncementManager, DEFAULT_VOICE_CAPTION
-from jonibox.audio_engine import AudioEngine, PlaybackStatus
-from jonibox.cloud.command_handler import CommandHandler
-from jonibox.cloud.credentials import CredentialsStore, DeviceCredentials
-from jonibox.cloud.protocol import (
+from jukepi.alarm_manager import AlarmManager
+from jukepi.announcement_manager import AnnouncementManager, DEFAULT_VOICE_CAPTION
+from jukepi.audio_engine import AudioEngine, PlaybackStatus
+from jukepi.cloud.command_handler import CommandHandler
+from jukepi.cloud.credentials import CredentialsStore, DeviceCredentials
+from jukepi.cloud.protocol import (
     ACTION_ANNOUNCE_AUDIO,
     ACTION_ANNOUNCE_DISMISS,
     ACTION_ANNOUNCE_TTS,
@@ -22,9 +22,9 @@ from jonibox.cloud.protocol import (
     TYPE_COMMAND,
     CloudEnvelope,
 )
-from jonibox.config_manager import ConfigManager
-from jonibox.library_scanner import LibraryScanner
-from jonibox.state_machine import StateMachine
+from jukepi.config_manager import ConfigManager
+from jukepi.library_scanner import LibraryScanner
+from jukepi.state_machine import StateMachine
 
 
 def _create_album(music_dir: str, folder: str, tag_id: str) -> None:
@@ -50,12 +50,12 @@ class TestCloudAnnouncementCommands(unittest.TestCase):
     def _build_stack(self, tmpdir: str, transport: httpx.BaseTransport | None = None):
         music_dir = os.path.join(tmpdir, "music")
         os.makedirs(music_dir, exist_ok=True)
-        announce_dir = os.path.join(tmpdir, "jonibox_announce")
+        announce_dir = os.path.join(tmpdir, "jukepi_announce")
 
         cm = ConfigManager(config_path=os.path.join(tmpdir, "config.json"))
         cm.update(
             {
-                "cloud": {"server_url": "https://jonibox.test"},
+                "cloud": {"server_url": "https://jukepi.test"},
                 "announcement": {
                     "enabled": True,
                     "chime_enabled": True,
@@ -105,7 +105,7 @@ class TestCloudAnnouncementCommands(unittest.TestCase):
             DeviceCredentials(
                 device_id="dev-announce-1",
                 device_token="jb_dev_token_123",
-                server_url="https://jonibox.test",
+                server_url="https://jukepi.test",
             )
         )
 
@@ -201,7 +201,7 @@ class TestCloudAnnouncementCommands(unittest.TestCase):
             self.assertEqual(len(seen_requests), 1)
             self.assertEqual(
                 str(seen_requests[0].url),
-                "https://jonibox.test/api/device/ephemeral/0195a8f2-aaaa-7000-8000-000000000001",
+                "https://jukepi.test/api/device/ephemeral/0195a8f2-aaaa-7000-8000-000000000001",
             )
             self.assertEqual(seen_requests[0].headers.get("Authorization"), "Bearer jb_dev_token_123")
 

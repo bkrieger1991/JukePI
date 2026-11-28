@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 import wave
 
-from jonibox.announcement_manager import (
+from jukepi.announcement_manager import (
     DEFAULT_ANNOUNCEMENT_PRESETS,
     DEFAULT_VOICE_CAPTION,
     DEFAULT_VOICE_ICON,
@@ -19,11 +19,11 @@ from jonibox.announcement_manager import (
     MAX_AUDIO_UPLOAD_BYTES,
     AnnouncementManager,
 )
-from jonibox.audio_engine import AudioEngine, PlaybackStatus
-from jonibox.config_manager import AnnouncementConfig, ConfigManager, JoniBoxConfig
-from jonibox.display_manager import DisplayManager
-from jonibox.library_scanner import LibraryScanner
-from jonibox.state_machine import ScreenMode, StateMachine
+from jukepi.audio_engine import AudioEngine, PlaybackStatus
+from jukepi.config_manager import AnnouncementConfig, ConfigManager, JukePIConfig
+from jukepi.display_manager import DisplayManager
+from jukepi.library_scanner import LibraryScanner
+from jukepi.state_machine import ScreenMode, StateMachine
 from tests.test_milestone2 import _FakeRect, _build_fake_pygame
 
 
@@ -118,7 +118,7 @@ class TestAnnouncementConfigAndManager(unittest.TestCase):
                 self.assertGreater(wf.getnframes(), 5000)
 
             # Fallback when no TTS binary is installed: chime-only + visual text.
-            with patch("jonibox.announcement_manager.shutil.which", return_value=None):
+            with patch("jukepi.announcement_manager.shutil.which", return_value=None):
                 prepared = manager.prepare_tts_announcement(
                     preset_id="essen",
                     chime_enabled=True,
@@ -137,9 +137,9 @@ class TestAnnouncementConfigAndManager(unittest.TestCase):
                 return types.SimpleNamespace(returncode=0, stderr="")
 
             with patch(
-                "jonibox.announcement_manager.shutil.which",
+                "jukepi.announcement_manager.shutil.which",
                 side_effect=lambda name: "/usr/bin/espeak-ng" if name == "espeak-ng" else None,
-            ), patch("jonibox.announcement_manager.subprocess.run", side_effect=fake_run):
+            ), patch("jukepi.announcement_manager.subprocess.run", side_effect=fake_run):
                 long_text = "A" * (MAX_ANNOUNCEMENT_TEXT_LENGTH + 25)
                 tts_prepared = manager.prepare_tts_announcement(
                     text=long_text,
@@ -385,15 +385,15 @@ class TestAnnouncementOverlayAndRenderer(unittest.TestCase):
         fake_pg = _build_fake_pygame()
         with patch.dict(sys.modules, {"pygame": fake_pg}):
             for mod_name in (
-                "jonibox.ui.widgets.announcement_overlay",
-                "jonibox.ui.renderer",
+                "jukepi.ui.widgets.announcement_overlay",
+                "jukepi.ui.renderer",
             ):
                 if mod_name in sys.modules:
                     del sys.modules[mod_name]
 
             import importlib
-            renderer_mod = importlib.import_module("jonibox.ui.renderer")
-            overlay_mod = importlib.import_module("jonibox.ui.widgets.announcement_overlay")
+            renderer_mod = importlib.import_module("jukepi.ui.renderer")
+            overlay_mod = importlib.import_module("jukepi.ui.widgets.announcement_overlay")
 
             with tempfile.TemporaryDirectory() as tmpdir:
                 _create_album(tmpdir, "Alb", "TAG1", "Album")

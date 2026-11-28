@@ -11,21 +11,21 @@ from unittest.mock import MagicMock
 
 import httpx
 
-from jonibox.alarm_manager import AlarmManager
-from jonibox.audio_engine import AudioEngine, PlaybackStatus
-from jonibox.cloud.command_handler import CommandHandler
-from jonibox.cloud.credentials import CredentialsStore, DeviceCredentials
-from jonibox.cloud.ota_updater import (
+from jukepi.alarm_manager import AlarmManager
+from jukepi.audio_engine import AudioEngine, PlaybackStatus
+from jukepi.cloud.command_handler import CommandHandler
+from jukepi.cloud.credentials import CredentialsStore, DeviceCredentials
+from jukepi.cloud.ota_updater import (
     INSTALLED_BUNDLE_SHA256_FILENAME,
     OtaUpdateError,
     OtaUpdater,
     read_installed_bundle_sha256,
 )
-from jonibox.cloud.protocol import ACTION_SYNC_JOB_RESULT, ACTION_SYNC_PROGRESS
-from jonibox.cloud.sync_manager import SyncManager
-from jonibox.config_manager import ConfigManager
-from jonibox.library_scanner import LibraryScanner
-from jonibox.state_machine import StateMachine
+from jukepi.cloud.protocol import ACTION_SYNC_JOB_RESULT, ACTION_SYNC_PROGRESS
+from jukepi.cloud.sync_manager import SyncManager
+from jukepi.config_manager import ConfigManager
+from jukepi.library_scanner import LibraryScanner
+from jukepi.state_machine import StateMachine
 
 
 def _build_tar_gz_bytes(files: dict[str, bytes], extra_members: list[tarfile.TarInfo] | None = None) -> tuple[bytes, str]:
@@ -47,27 +47,27 @@ class TestPiOtaUpdater(unittest.TestCase):
     """Verify secure, atomic, rollback-safe Pi OTA updates and SyncManager orchestration."""
 
     def test_version_txt_is_single_source_of_truth(self) -> None:
-        import jonibox
-        from jonibox.cloud.cloud_client import SOFTWARE_VERSION
+        import jukepi
+        from jukepi.cloud.cloud_client import SOFTWARE_VERSION
 
-        version_file = os.path.join(os.path.dirname(jonibox.__file__), "version.txt")
+        version_file = os.path.join(os.path.dirname(jukepi.__file__), "version.txt")
         self.assertTrue(os.path.isfile(version_file))
         with open(version_file, "r", encoding="utf-8") as handle:
             expected = handle.read().strip()
         self.assertTrue(expected)
-        self.assertEqual(jonibox.__version__, expected)
+        self.assertEqual(jukepi.__version__, expected)
         self.assertEqual(SOFTWARE_VERSION, expected)
 
     def _seed_live_home(self, home_dir: str) -> None:
-        os.makedirs(os.path.join(home_dir, "jonibox"), exist_ok=True)
+        os.makedirs(os.path.join(home_dir, "jukepi"), exist_ok=True)
         os.makedirs(os.path.join(home_dir, "music", "my_album"), exist_ok=True)
         os.makedirs(os.path.join(home_dir, "assets", "piper"), exist_ok=True)
         os.makedirs(os.path.join(home_dir, "Alarms"), exist_ok=True)
         os.makedirs(os.path.join(home_dir, "scripts"), exist_ok=True)
 
-        with open(os.path.join(home_dir, "jonibox", "__init__.py"), "w", encoding="utf-8") as f:
+        with open(os.path.join(home_dir, "jukepi", "__init__.py"), "w", encoding="utf-8") as f:
             f.write('VERSION = "3.1.0"\n')
-        with open(os.path.join(home_dir, "jonibox", "main.py"), "w", encoding="utf-8") as f:
+        with open(os.path.join(home_dir, "jukepi", "main.py"), "w", encoding="utf-8") as f:
             f.write("def main():\n    return 0\n")
         with open(os.path.join(home_dir, "config.json"), "w", encoding="utf-8") as f:
             json.dump({"device_name": "Kinderzimmer", "version": 7}, f)
@@ -79,7 +79,7 @@ class TestPiOtaUpdater(unittest.TestCase):
             f.write(b"USER-MUSIC-DATA")
         with open(os.path.join(home_dir, "music", "idle_mascot_day.jpg"), "wb") as f:
             f.write(b"CUSTOM-MASCOT-DAY")
-        with open(os.path.join(home_dir, "assets", "jonibox_splash_800x480.png"), "wb") as f:
+        with open(os.path.join(home_dir, "assets", "jukepi_splash_800x480.png"), "wb") as f:
             f.write(b"CUSTOM-SPLASH")
         with open(os.path.join(home_dir, "assets", "piper", "de_DE-thorsten-medium.onnx"), "wb") as f:
             f.write(b"PIPER-ONNX-MODEL")
@@ -90,16 +90,16 @@ class TestPiOtaUpdater(unittest.TestCase):
 
             bundle_bytes, bundle_sha = _build_tar_gz_bytes(
                 {
-                    "jonibox/__init__.py": b'VERSION = "3.2.0"\n',
-                    "jonibox/main.py": b"def main():\n    return 42\n",
-                    "jonibox/new_feature.py": b"FEATURE = 'ota'\n",
+                    "jukepi/__init__.py": b'VERSION = "3.2.0"\n',
+                    "jukepi/main.py": b"def main():\n    return 42\n",
+                    "jukepi/new_feature.py": b"FEATURE = 'ota'\n",
                     "scripts/setup_piper.sh": b"#!/usr/bin/env bash\necho updated\n",
-                    "jonibox-install.sh": b"#!/usr/bin/env bash\necho install\n",
+                    "jukepi-install.sh": b"#!/usr/bin/env bash\necho install\n",
                     "requirements.txt": b"httpx>=0.27.0\n",
                     "config.json": b'{"device_name": "DEFAULT_SHOULD_NOT_OVERWRITE"}',
                     "music/idle_mascot_day.jpg": b"DEFAULT-MASCOT-DAY",
                     "music/idle_mascot_evening.jpg": b"DEFAULT-MASCOT-EVENING",
-                    "assets/jonibox_splash_800x480.png": b"DEFAULT-SPLASH",
+                    "assets/jukepi_splash_800x480.png": b"DEFAULT-SPLASH",
                     "assets/new_asset.png": b"NEW-ASSET",
                     "Alarms/new_chime.mp3": b"NEW-CHIME",
                 }
@@ -137,7 +137,7 @@ class TestPiOtaUpdater(unittest.TestCase):
                 return httpx.Response(404)
 
             cm = ConfigManager(config_path=os.path.join(tmpdir, "config.json"))
-            cm.update({"cloud": {"server_url": "https://jonibox.test"}})
+            cm.update({"cloud": {"server_url": "https://jukepi.test"}})
             scanner = LibraryScanner(os.path.join(tmpdir, "music"))
             engine = MagicMock(spec=AudioEngine)
             engine.max_hardware_limit = 60
@@ -155,7 +155,7 @@ class TestPiOtaUpdater(unittest.TestCase):
                 DeviceCredentials(
                     device_id="dev-ota",
                     device_token="jb_dev_ota_tok",
-                    server_url="https://jonibox.test",
+                    server_url="https://jukepi.test",
                 )
             )
 
@@ -191,12 +191,12 @@ class TestPiOtaUpdater(unittest.TestCase):
             self.assertEqual(timeline, ["job_result_sent", "restart_triggered"])
 
             # Verify new code was installed atomically
-            with open(os.path.join(tmpdir, "jonibox", "__init__.py"), "r", encoding="utf-8") as f:
+            with open(os.path.join(tmpdir, "jukepi", "__init__.py"), "r", encoding="utf-8") as f:
                 self.assertIn("3.2.0", f.read())
-            self.assertTrue(os.path.isfile(os.path.join(tmpdir, "jonibox", "new_feature.py")))
+            self.assertTrue(os.path.isfile(os.path.join(tmpdir, "jukepi", "new_feature.py")))
             self.assertEqual(read_installed_bundle_sha256(tmpdir), bundle_sha)
 
-            # Verify backup of previous jonibox/ exists
+            # Verify backup of previous jukepi/ exists
             backup_root = os.path.join(tmpdir, ".ota_backup")
             self.assertTrue(os.path.isdir(backup_root))
             self.assertEqual(len(os.listdir(backup_root)), 1)
@@ -208,7 +208,7 @@ class TestPiOtaUpdater(unittest.TestCase):
                 self.assertEqual(f.read(), b"USER-MUSIC-DATA")
             with open(os.path.join(tmpdir, "music", "idle_mascot_day.jpg"), "rb") as f:
                 self.assertEqual(f.read(), b"CUSTOM-MASCOT-DAY")
-            with open(os.path.join(tmpdir, "assets", "jonibox_splash_800x480.png"), "rb") as f:
+            with open(os.path.join(tmpdir, "assets", "jukepi_splash_800x480.png"), "rb") as f:
                 self.assertEqual(f.read(), b"CUSTOM-SPLASH")
             with open(os.path.join(tmpdir, "assets", "piper", "de_DE-thorsten-medium.onnx"), "rb") as f:
                 self.assertEqual(f.read(), b"PIPER-ONNX-MODEL")
@@ -230,12 +230,12 @@ class TestPiOtaUpdater(unittest.TestCase):
             self.assertEqual(results[0]["status"], "completed")
 
     def test_ota_rejects_checksum_mismatch_tar_traversal_syntax_error_and_low_disk(self) -> None:
-        creds = DeviceCredentials(device_id="d1", device_token="jb_dev_t", server_url="https://jonibox.test")
+        creds = DeviceCredentials(device_id="d1", device_token="jb_dev_t", server_url="https://jukepi.test")
 
-        # 1. Checksum mismatch leaves live jonibox untouched
+        # 1. Checksum mismatch leaves live jukepi untouched
         with tempfile.TemporaryDirectory() as tmpdir:
             self._seed_live_home(tmpdir)
-            bad_bytes, _ = _build_tar_gz_bytes({"jonibox/__init__.py": b"", "jonibox/main.py": b""})
+            bad_bytes, _ = _build_tar_gz_bytes({"jukepi/__init__.py": b"", "jukepi/main.py": b""})
             transport = httpx.MockTransport(lambda _r: httpx.Response(200, content=bad_bytes))
             updater = OtaUpdater(
                 http_client_factory=lambda: httpx.Client(transport=transport),
@@ -243,9 +243,9 @@ class TestPiOtaUpdater(unittest.TestCase):
                 home_dir_provider=lambda: tmpdir,
             )
             with self.assertRaises(OtaUpdateError) as ctx:
-                updater.apply_update(creds, "https://jonibox.test", "j1", "3.2.0", "a" * 64)
+                updater.apply_update(creds, "https://jukepi.test", "j1", "3.2.0", "a" * 64)
             self.assertEqual(ctx.exception.error_code, "CHECKSUM_MISMATCH")
-            with open(os.path.join(tmpdir, "jonibox", "__init__.py"), "r", encoding="utf-8") as f:
+            with open(os.path.join(tmpdir, "jukepi", "__init__.py"), "r", encoding="utf-8") as f:
                 self.assertIn("3.1.0", f.read())
 
         # 2. Tar path traversal rejected
@@ -259,16 +259,16 @@ class TestPiOtaUpdater(unittest.TestCase):
                 home_dir_provider=lambda: tmpdir,
             )
             with self.assertRaises(OtaUpdateError) as ctx:
-                updater.apply_update(creds, "https://jonibox.test", "j2", "3.2.0", evil_sha)
+                updater.apply_update(creds, "https://jukepi.test", "j2", "3.2.0", evil_sha)
             self.assertEqual(ctx.exception.error_code, "TAR_SECURITY_ERROR")
 
         # 3. Symlink entry rejected
         with tempfile.TemporaryDirectory() as tmpdir:
             self._seed_live_home(tmpdir)
-            sym = tarfile.TarInfo(name="jonibox/evil_link")
+            sym = tarfile.TarInfo(name="jukepi/evil_link")
             sym.type = tarfile.SYMTYPE
             sym.linkname = "/etc/passwd"
-            sym_bytes, sym_sha = _build_tar_gz_bytes({"jonibox/__init__.py": b"", "jonibox/main.py": b""}, [sym])
+            sym_bytes, sym_sha = _build_tar_gz_bytes({"jukepi/__init__.py": b"", "jukepi/main.py": b""}, [sym])
             transport = httpx.MockTransport(lambda _r: httpx.Response(200, content=sym_bytes))
             updater = OtaUpdater(
                 http_client_factory=lambda: httpx.Client(transport=transport),
@@ -276,16 +276,16 @@ class TestPiOtaUpdater(unittest.TestCase):
                 home_dir_provider=lambda: tmpdir,
             )
             with self.assertRaises(OtaUpdateError) as ctx:
-                updater.apply_update(creds, "https://jonibox.test", "j3", "3.2.0", sym_sha)
+                updater.apply_update(creds, "https://jukepi.test", "j3", "3.2.0", sym_sha)
             self.assertEqual(ctx.exception.error_code, "TAR_SECURITY_ERROR")
 
-        # 4. Syntax error in new Python code rejected BEFORE touching live jonibox/
+        # 4. Syntax error in new Python code rejected BEFORE touching live jukepi/
         with tempfile.TemporaryDirectory() as tmpdir:
             self._seed_live_home(tmpdir)
             broken_bytes, broken_sha = _build_tar_gz_bytes(
                 {
-                    "jonibox/__init__.py": b'VERSION = "3.2.0"\n',
-                    "jonibox/main.py": b"def broken(:\n    pass\n",
+                    "jukepi/__init__.py": b'VERSION = "3.2.0"\n',
+                    "jukepi/main.py": b"def broken(:\n    pass\n",
                 }
             )
             transport = httpx.MockTransport(lambda _r: httpx.Response(200, content=broken_bytes))
@@ -295,9 +295,9 @@ class TestPiOtaUpdater(unittest.TestCase):
                 home_dir_provider=lambda: tmpdir,
             )
             with self.assertRaises(OtaUpdateError) as ctx:
-                updater.apply_update(creds, "https://jonibox.test", "j4", "3.2.0", broken_sha)
+                updater.apply_update(creds, "https://jukepi.test", "j4", "3.2.0", broken_sha)
             self.assertEqual(ctx.exception.error_code, "SYNTAX_CHECK_FAILED")
-            with open(os.path.join(tmpdir, "jonibox", "__init__.py"), "r", encoding="utf-8") as f:
+            with open(os.path.join(tmpdir, "jukepi", "__init__.py"), "r", encoding="utf-8") as f:
                 self.assertIn("3.1.0", f.read())
 
         # 5. Low disk space rejected before download
@@ -309,7 +309,7 @@ class TestPiOtaUpdater(unittest.TestCase):
                 home_dir_provider=lambda: tmpdir,
             )
             with self.assertRaises(OtaUpdateError) as ctx:
-                updater.apply_update(creds, "https://jonibox.test", "j5", "3.2.0", "b" * 64)
+                updater.apply_update(creds, "https://jukepi.test", "j5", "3.2.0", "b" * 64)
             self.assertEqual(ctx.exception.error_code, "INSUFFICIENT_STORAGE")
             self.assertFalse(os.path.exists(os.path.join(tmpdir, INSTALLED_BUNDLE_SHA256_FILENAME)))
 

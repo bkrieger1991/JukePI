@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-command Raspberry Pi bootstrap & automatic cloud pairing script for JoniBox.
+# One-command Raspberry Pi bootstrap & automatic cloud pairing script for JukePI.
 # Designed for: curl -fsSL <server>/api/setup/bootstrap.sh | bash -s -- --token <jb_prov_...> --server <url>
 set -euo pipefail
 
@@ -49,12 +49,12 @@ print_usage() {
   cat <<'USAGE'
 Usage: bootstrap-pi.sh --token <jb_prov_...> --server <https://...> [OPTIONS]
 
-Installs JoniBox on Raspberry Pi OS (Bookworm with desktop), configures Kiosk Mode,
+Installs JukePI on Raspberry Pi OS (Bookworm with desktop), configures Kiosk Mode,
 Silent Boot, Plymouth, Piper TTS, and automatically pairs the device with your household.
 
 Required:
-  --token <token>        One-time provisioning token (jb_prov_...) from JoniBox Cloud
-  --server <url>         Base URL of your JoniBox Cloud instance (http:// or https://)
+  --token <token>        One-time provisioning token (jb_prov_...) from JukePI Cloud
+  --server <url>         Base URL of your JukePI Cloud instance (http:// or https://)
 
 Options:
   --skip-piper           Skip offline Piper TTS installation (espeak-ng fallback remains)
@@ -163,7 +163,7 @@ parse_args() {
 }
 
 run_root() {
-  if [[ "$(id -u)" -eq 0 ]] || [[ "${JONIBOX_NO_SUDO:-0}" == "1" ]]; then
+  if [[ "$(id -u)" -eq 0 ]] || [[ "${JUKEPI_NO_SUDO:-0}" == "1" ]]; then
     "$@"
   else
     sudo "$@"
@@ -171,7 +171,7 @@ run_root() {
 }
 
 run_as_target_user() {
-  if [[ "$(id -un)" == "$TARGET_USER" ]] || [[ "${JONIBOX_NO_SUDO:-0}" == "1" ]]; then
+  if [[ "$(id -un)" == "$TARGET_USER" ]] || [[ "${JUKEPI_NO_SUDO:-0}" == "1" ]]; then
     "$@"
   else
     run_root sudo -u "$TARGET_USER" "$@"
@@ -214,13 +214,13 @@ PYEOF
 }
 
 resolve_target_user_and_dir() {
-  local candidate="${CLI_USER:-${JONIBOX_USER:-}}"
+  local candidate="${CLI_USER:-${JUKEPI_USER:-}}"
   if [[ -z "$candidate" ]]; then
     candidate="${SUDO_USER:-$(id -un)}"
   fi
   if [[ "$candidate" == "root" ]]; then
-    if id jonibox >/dev/null 2>&1; then
-      candidate="jonibox"
+    if id jukepi >/dev/null 2>&1; then
+      candidate="jukepi"
     else
       local uid1000
       uid1000="$(getent passwd 1000 2>/dev/null | cut -d: -f1 || true)"
@@ -278,7 +278,7 @@ check_preflight() {
   fi
 
   # Verify sudo privileges (handle piped stdin from curl | bash via /dev/tty)
-  if [[ "$(id -u)" -ne 0 && "${JONIBOX_NO_SUDO:-0}" != "1" ]]; then
+  if [[ "$(id -u)" -ne 0 && "${JUKEPI_NO_SUDO:-0}" != "1" ]]; then
     if ! command -v sudo >/dev/null 2>&1; then
       log_error "sudo is required to install packages and configure systemd."
       return 1
@@ -323,7 +323,7 @@ check_preflight() {
     done
     if [[ "$has_desktop" -eq 0 ]]; then
       log_warn "No graphical desktop session (lightdm/wayfire/labwc/lxsession) detected."
-      log_warn "JoniBox Kiosk UI requires 'Raspberry Pi OS with desktop' (Bookworm)."
+      log_warn "JukePI Kiosk UI requires 'Raspberry Pi OS with desktop' (Bookworm)."
     fi
   fi
 
@@ -345,7 +345,7 @@ validate_provisioning_token() {
 
   if [[ "$http_code" == "401" ]]; then
     log_error "Provisioning token is invalid, expired, revoked, or has already been used."
-    log_error "Please generate a new setup command in the JoniBox Cloud WebApp (/pair)."
+    log_error "Please generate a new setup command in the JukePI Cloud WebApp (/pair)."
     return 1
   fi
   if [[ "$http_code" == "503" ]]; then
@@ -379,7 +379,7 @@ download_and_verify_bundle() {
   local stage_dir="$work_dir/stage"
   local http_code
 
-  log_step "[3/7] Downloading and verifying JoniBox Pi application bundle..."
+  log_step "[3/7] Downloading and verifying JukePI Pi application bundle..."
   http_code="$(curl -sS -L \
     -H "Authorization: Bearer ${TOKEN}" \
     -o "$bundle_file" \
@@ -411,20 +411,20 @@ run_system_install() {
   local stage_dir="$work_dir/stage"
   local reboot_marker="$work_dir/needs_reboot"
 
-  log_step "[4/7] Running system, package, app, and kiosk installation (jonibox-install.sh)..."
-  if [[ ! -f "$stage_dir/jonibox-install.sh" ]]; then
-    log_error "Extracted bundle does not contain jonibox-install.sh."
+  log_step "[4/7] Running system, package, app, and kiosk installation (jukepi-install.sh)..."
+  if [[ ! -f "$stage_dir/jukepi-install.sh" ]]; then
+    log_error "Extracted bundle does not contain jukepi-install.sh."
     return 1
   fi
 
   rm -f "$reboot_marker"
   run_root env \
-    JONIBOX_USER="$TARGET_USER" \
-    JONIBOX_DIR="$TARGET_DIR" \
-    JONIBOX_CLOUD_URL="$SERVER_URL" \
-    JONIBOX_DEVICE_NAME="$VALIDATED_DEVICE_NAME" \
-    JONIBOX_REBOOT_MARKER="$reboot_marker" \
-    bash "$stage_dir/jonibox-install.sh" --no-restart
+    JUKEPI_USER="$TARGET_USER" \
+    JUKEPI_DIR="$TARGET_DIR" \
+    JUKEPI_CLOUD_URL="$SERVER_URL" \
+    JUKEPI_DEVICE_NAME="$VALIDATED_DEVICE_NAME" \
+    JUKEPI_REBOOT_MARKER="$reboot_marker" \
+    bash "$stage_dir/jukepi-install.sh" --no-restart
 
   if [[ -f "$reboot_marker" ]]; then
     NEEDS_REBOOT=1
@@ -436,7 +436,7 @@ run_system_install() {
   if [[ -n "$VALIDATED_BUNDLE_SHA256" ]]; then
     local sha_marker="${TARGET_DIR}/.installed_bundle_sha256"
     printf '%s\n' "$VALIDATED_BUNDLE_SHA256" | run_root tee "$sha_marker" >/dev/null
-    if [[ "${JONIBOX_NO_SUDO:-0}" != "1" ]]; then
+    if [[ "${JUKEPI_NO_SUDO:-0}" != "1" ]]; then
       run_root chown "${TARGET_USER}:${TARGET_GROUP}" "$sha_marker"
     fi
     run_root chmod 0644 "$sha_marker"
@@ -458,11 +458,11 @@ install_piper_tts() {
   fi
 
   if ! run_root env \
-    JONIBOX_USER="$TARGET_USER" \
-    JONIBOX_PIPER_DIR="${TARGET_DIR}/assets/piper" \
+    JUKEPI_USER="$TARGET_USER" \
+    JUKEPI_PIPER_DIR="${TARGET_DIR}/assets/piper" \
     bash "$piper_script" --voice "$PIPER_VOICE"; then
     log_warn "Piper TTS installation failed (network or download error). Continuing setup with espeak-ng/chime fallback."
-    log_warn "You can install Piper later with: sudo JONIBOX_USER=${TARGET_USER} JONIBOX_PIPER_DIR=${TARGET_DIR}/assets/piper ${piper_script} --voice ${PIPER_VOICE}"
+    log_warn "You can install Piper later with: sudo JUKEPI_USER=${TARGET_USER} JUKEPI_PIPER_DIR=${TARGET_DIR}/assets/piper ${piper_script} --voice ${PIPER_VOICE}"
   fi
   return 0
 }
@@ -480,8 +480,8 @@ import json
 import sys
 
 sys.path.insert(0, sys.argv[2])
-from jonibox.cloud.cloud_client import SOFTWARE_VERSION
-from jonibox.cloud.credentials import get_hardware_id
+from jukepi.cloud.cloud_client import SOFTWARE_VERSION
+from jukepi.cloud.credentials import get_hardware_id
 
 payload = {
     "hardware_id": get_hardware_id(),
@@ -517,7 +517,7 @@ PYEOF
 
   # Prefer the reachable --server URL if server_url is empty or still the example placeholder
   local effective_server_url="$CLAIMED_SERVER_URL"
-  if [[ -z "$effective_server_url" || "$effective_server_url" == "https://jonibox.example.com" ]]; then
+  if [[ -z "$effective_server_url" || "$effective_server_url" == "https://jukepi.example.com" ]]; then
     effective_server_url="$SERVER_URL"
   fi
   CLAIMED_SERVER_URL="$effective_server_url"
@@ -532,7 +532,7 @@ import os
 import sys
 
 sys.path.insert(0, sys.argv[2])
-from jonibox.cloud.credentials import CredentialsStore, DeviceCredentials
+from jukepi.cloud.credentials import CredentialsStore, DeviceCredentials
 
 store = CredentialsStore(path=sys.argv[1])
 creds = DeviceCredentials(
@@ -544,7 +544,7 @@ if not store.save(creds):
     sys.exit(1)
 PYEOF
 
-  if [[ "${JONIBOX_NO_SUDO:-0}" != "1" ]]; then
+  if [[ "${JUKEPI_NO_SUDO:-0}" != "1" ]]; then
     run_root chown "${TARGET_USER}:${TARGET_GROUP}" "$creds_path"
   fi
   run_root chmod 0600 "$creds_path"
@@ -554,20 +554,20 @@ PYEOF
 }
 
 finalize_and_reboot() {
-  log_step "[7/7] JoniBox setup complete!"
+  log_step "[7/7] JukePI setup complete!"
   echo "    ------------------------------------------------------------"
   echo "    Box Name:     ${CLAIMED_DEVICE_NAME:-$VALIDATED_DEVICE_NAME}"
   echo "    Household:    ${VALIDATED_HOUSEHOLD_NAME:-n/a}"
   echo "    Device ID:    ${CLAIMED_DEVICE_ID}"
   echo "    Server URL:   ${CLAIMED_SERVER_URL:-$SERVER_URL}"
   echo "    Install Dir:  ${TARGET_DIR}"
-  echo "    Service Logs: journalctl -u jonibox.service -f"
+  echo "    Service Logs: journalctl -u jukepi.service -f"
   echo "    ------------------------------------------------------------"
 
   if [[ "$NEEDS_REBOOT" -eq 0 ]]; then
-    log_info "No reboot required. Starting jonibox.service now..."
-    run_root systemctl restart jonibox.service
-    log_info "jonibox.service started! Your JoniBox will connect to the cloud shortly."
+    log_info "No reboot required. Starting jukepi.service now..."
+    run_root systemctl restart jukepi.service
+    log_info "jukepi.service started! Your JukePI will connect to the cloud shortly."
     return 0
   fi
 
@@ -605,6 +605,6 @@ main() {
   finalize_and_reboot
 }
 
-if [[ "${JONIBOX_BOOTSTRAP_SOURCE_ONLY:-0}" != "1" ]]; then
+if [[ "${JUKEPI_BOOTSTRAP_SOURCE_ONLY:-0}" != "1" ]]; then
   main "$@"
 fi

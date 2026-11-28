@@ -9,15 +9,15 @@ from unittest.mock import MagicMock
 
 import httpx
 
-from jonibox.alarm_manager import AlarmManager
-from jonibox.audio_engine import AudioEngine, PlaybackStatus
-from jonibox.cloud.command_handler import CommandHandler
-from jonibox.cloud.credentials import CredentialsStore, DeviceCredentials
-from jonibox.cloud.protocol import ACTION_SYNC_JOB_RESULT, ACTION_SYNC_PROGRESS
-from jonibox.cloud.sync_manager import SyncManager
-from jonibox.config_manager import ConfigManager
-from jonibox.library_scanner import LibraryScanner
-from jonibox.state_machine import StateMachine
+from jukepi.alarm_manager import AlarmManager
+from jukepi.audio_engine import AudioEngine, PlaybackStatus
+from jukepi.cloud.command_handler import CommandHandler
+from jukepi.cloud.credentials import CredentialsStore, DeviceCredentials
+from jukepi.cloud.protocol import ACTION_SYNC_JOB_RESULT, ACTION_SYNC_PROGRESS
+from jukepi.cloud.sync_manager import SyncManager
+from jukepi.config_manager import ConfigManager
+from jukepi.library_scanner import LibraryScanner
+from jukepi.state_machine import StateMachine
 
 
 def _sha256(data: bytes) -> str:
@@ -37,7 +37,7 @@ class TestCloudSyncPhaseC5(unittest.TestCase):
         os.makedirs(music_dir, exist_ok=True)
 
         cm = ConfigManager(config_path=os.path.join(tmpdir, "config.json"))
-        cm.update({"cloud": {"server_url": "https://jonibox.test", "min_free_disk_mb": 100}})
+        cm.update({"cloud": {"server_url": "https://jukepi.test", "min_free_disk_mb": 100}})
         scanner = LibraryScanner(music_dir)
         engine = MagicMock(spec=AudioEngine)
         engine.max_hardware_limit = 60
@@ -63,7 +63,7 @@ class TestCloudSyncPhaseC5(unittest.TestCase):
             DeviceCredentials(
                 device_id="dev-sync-c5",
                 device_token="jb_dev_sync_secret",
-                server_url="https://jonibox.test",
+                server_url="https://jukepi.test",
             )
         )
 

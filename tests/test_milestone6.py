@@ -1,4 +1,4 @@
-"""Unit and integration tests for JoniBox Milestone 6 (Appliance Polish & Kiosk Deployment)."""
+"""Unit and integration tests for JukePI Milestone 6 (Appliance Polish & Kiosk Deployment)."""
 
 import os
 import shutil
@@ -10,10 +10,10 @@ from unittest.mock import MagicMock, patch
 
 from PIL import Image
 
-from jonibox.audio_engine import AudioEngine
-from jonibox.config_manager import ConfigManager
-from jonibox.library_scanner import LibraryScanner
-from jonibox.state_machine import StateMachine
+from jukepi.audio_engine import AudioEngine
+from jukepi.config_manager import ConfigManager
+from jukepi.library_scanner import LibraryScanner
+from jukepi.state_machine import StateMachine
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -50,23 +50,23 @@ def _build_fake_pygame() -> MagicMock:
 
 
 class TestInstallScriptAndKioskConfig(unittest.TestCase):
-    """Tests for jonibox-install.sh formatting, Milestone 6 directives, and bash idempotency."""
+    """Tests for jukepi-install.sh formatting, Milestone 6 directives, and bash idempotency."""
 
     def setUp(self) -> None:
-        self.install_path = os.path.join(REPO_ROOT, "jonibox-install.sh")
+        self.install_path = os.path.join(REPO_ROOT, "jukepi-install.sh")
         with open(self.install_path, "rb") as handle:
             self.raw_bytes = handle.read()
         self.text = self.raw_bytes.decode("utf-8")
 
     def test_install_script_exists_and_uses_unix_lf(self) -> None:
         self.assertTrue(os.path.isfile(self.install_path))
-        self.assertNotIn(b"\r\n", self.raw_bytes, "jonibox-install.sh must use LF line endings.")
+        self.assertNotIn(b"\r\n", self.raw_bytes, "jukepi-install.sh must use LF line endings.")
         self.assertTrue(self.text.startswith("#!/usr/bin/env bash\n"))
 
         bash_exe = _find_posix_bash()
         if bash_exe:
             proc = subprocess.run(
-                [bash_exe, "-n", "jonibox-install.sh"],
+                [bash_exe, "-n", "jukepi-install.sh"],
                 cwd=REPO_ROOT,
                 capture_output=True,
                 text=True,
@@ -95,16 +95,16 @@ class TestInstallScriptAndKioskConfig(unittest.TestCase):
             "vt.global_cursor_default=0",
             "plymouth.ignore-serial-consoles",
             "getty@tty1.service",
-            "/usr/share/plymouth/themes/jonibox",
-            "jonibox.plymouth",
-            "jonibox.script",
-            "plymouth-set-default-theme -R jonibox",
-            "jonibox_splash",
+            "/usr/share/plymouth/themes/jukepi",
+            "jukepi.plymouth",
+            "jukepi.script",
+            "plymouth-set-default-theme -R jukepi",
+            "jukepi_splash",
             "show_trash=0",
             "show_mounts=0",
             "autostart_wf_shell = false",
             "autostart0 = true",
-            "/etc/sudoers.d/jonibox",
+            "/etc/sudoers.d/jukepi",
             "visudo -cf",
             "ExecStartPre=-/usr/bin/pkill -f wf-panel-pi",
             "ExecStartPre=-/usr/bin/pkill -f lxpanel",
@@ -113,11 +113,11 @@ class TestInstallScriptAndKioskConfig(unittest.TestCase):
             "httpx",
             "\"cloud\"",
             "\"server_url\"",
-            "JONIBOX_CLOUD_URL",
-            "JONIBOX_DEVICE_NAME",
-            "JONIBOX_REBOOT_MARKER",
-            "Environment=JONIBOX_HOME=${JONIBOX_DIR}",
-            "apply_jonibox_config_overrides",
+            "JUKEPI_CLOUD_URL",
+            "JUKEPI_DEVICE_NAME",
+            "JUKEPI_REBOOT_MARKER",
+            "Environment=JUKEPI_HOME=${JUKEPI_DIR}",
+            "apply_jukepi_config_overrides",
             "write_reboot_marker",
             "raspi-config nonint do_boot_behaviour B4",
         ]
@@ -170,10 +170,10 @@ WORK_DIR="$1"
 if command -v cygpath >/dev/null 2>&1; then
   WORK_DIR="$(cygpath -u "$WORK_DIR")"
 fi
-export JONIBOX_SOURCE_HELPERS_ONLY=1
-export JONIBOX_NO_SUDO=1
+export JUKEPI_SOURCE_HELPERS_ONLY=1
+export JUKEPI_NO_SUDO=1
 export MSYS2_ENV_CONV_EXCL=JB_DIR
-source "./jonibox-install.sh"
+source "./jukepi-install.sh"
 
 NEEDS_REBOOT=0
 ensure_boot_dtparam "$WORK_DIR/config.txt" "spi" "on"
@@ -240,7 +240,7 @@ echo "WAYFIRE_RUN2=$FILE_WAS_UPDATED"
             self.assertEqual(output_lines.get("WAYFIRE_RUN2"), "0")
 
             # Verify backup preservation and modified config.txt content
-            with open(boot_cfg + ".bak.jonibox", "r", encoding="utf-8") as handle:
+            with open(boot_cfg + ".bak.jukepi", "r", encoding="utf-8") as handle:
                 self.assertIn("#dtparam=spi=off", handle.read())
             with open(boot_cfg, "r", encoding="utf-8") as handle:
                 boot_text = handle.read()
@@ -251,7 +251,7 @@ echo "WAYFIRE_RUN2=$FILE_WAS_UPDATED"
             self.assertNotIn("disable_splash=0", boot_text)
 
             # Verify single-line preservation and token normalization in cmdline.txt
-            with open(cmdline_cfg + ".bak.jonibox", "r", encoding="utf-8") as handle:
+            with open(cmdline_cfg + ".bak.jukepi", "r", encoding="utf-8") as handle:
                 self.assertIn("console=tty1", handle.read())
             with open(cmdline_cfg, "r", encoding="utf-8") as handle:
                 cmdline_lines = handle.read().splitlines()
@@ -294,12 +294,12 @@ echo "WAYFIRE_RUN2=$FILE_WAS_UPDATED"
 
             base_payload = {
                 "version": 1,
-                "device_name": "JoniBox",
+                "device_name": "JukePI",
                 "volume": {"max_hardware_limit": 55, "current_virtual_volume": 30, "startup_volume": 25},
-                "cloud": {"server_url": "https://jonibox.example.com", "heartbeat_interval_seconds": 45},
+                "cloud": {"server_url": "https://jukepi.example.com", "heartbeat_interval_seconds": 45},
                 "announcement": {
                     "enabled": True,
-                    "piper_model": "/home/jonibox/assets/piper/de_DE-thorsten-medium.onnx",
+                    "piper_model": "/home/jukepi/assets/piper/de_DE-thorsten-medium.onnx",
                 },
             }
             for cfg_path in (new_cfg, existing_cfg):
@@ -318,13 +318,13 @@ fi
 python3() { "$PY_BIN" "$@"; }
 export -f python3
 
-export JONIBOX_SOURCE_HELPERS_ONLY=1
-export JONIBOX_NO_SUDO=1
+export JUKEPI_SOURCE_HELPERS_ONLY=1
+export JUKEPI_NO_SUDO=1
 export MSYS2_ENV_CONV_EXCL=JB_DIR
-source "./jonibox-install.sh"
+source "./jukepi-install.sh"
 
-apply_jonibox_config_overrides "$WORK_DIR/new_config.json" "https://box.home.tld/" "Kinderzimmer" "/home/pi" "1"
-apply_jonibox_config_overrides "$WORK_DIR/existing_config.json" "https://box.home.tld/" "Wohnzimmer" "/home/pi" "0"
+apply_jukepi_config_overrides "$WORK_DIR/new_config.json" "https://box.home.tld/" "Kinderzimmer" "/home/pi" "1"
+apply_jukepi_config_overrides "$WORK_DIR/existing_config.json" "https://box.home.tld/" "Wohnzimmer" "/home/pi" "0"
 
 write_reboot_marker "$WORK_DIR/marker_yes" "1"
 write_reboot_marker "$WORK_DIR/marker_no" "0"
@@ -357,7 +357,7 @@ write_reboot_marker "$WORK_DIR/marker_no" "0"
             # Existing config preserves its original piper_model when is_new=0
             self.assertEqual(
                 existing_data["announcement"]["piper_model"],
-                "/home/jonibox/assets/piper/de_DE-thorsten-medium.onnx",
+                "/home/jukepi/assets/piper/de_DE-thorsten-medium.onnx",
             )
 
             self.assertTrue(os.path.isfile(marker_yes))
@@ -378,7 +378,7 @@ class TestDeployScriptIntegration(unittest.TestCase):
         self.assertIn("[string]$TargetHost", content)
         self.assertIn("[string]$CloudServerUrl", content)
         self.assertIn("[switch]$Unpair", content)
-        self.assertIn("jonibox-install.sh", content)
+        self.assertIn("jukepi-install.sh", content)
         self.assertIn("--kiosk-only", content)
         self.assertIn("--no-restart", content)
 
@@ -387,7 +387,7 @@ class TestSplashAssetAndRenderer(unittest.TestCase):
     """Tests for splash graphic integrity and UIRenderer startup splash rendering."""
 
     def test_splash_image_exists_and_is_valid_png(self) -> None:
-        splash_path = os.path.join(REPO_ROOT, "assets", "jonibox_splash.png")
+        splash_path = os.path.join(REPO_ROOT, "assets", "jukepi_splash.png")
         self.assertTrue(os.path.isfile(splash_path))
         with Image.open(splash_path) as img:
             self.assertEqual(img.format, "PNG")
@@ -396,7 +396,7 @@ class TestSplashAssetAndRenderer(unittest.TestCase):
     def test_renderer_initializes_and_renders_initial_splash(self) -> None:
         fake_pg = _build_fake_pygame()
         with patch.dict(sys.modules, {"pygame": fake_pg}):
-            from jonibox.ui.renderer import UIRenderer, resolve_splash_path
+            from jukepi.ui.renderer import UIRenderer, resolve_splash_path
 
             resolved = resolve_splash_path()
             self.assertIsNotNone(resolved)
@@ -449,7 +449,7 @@ class TestDocumentationCompleteness(unittest.TestCase):
             "-Provision",
             "disable_splash=1",
             "plymouth-set-default-theme",
-            "jonibox_splash",
+            "jukepi_splash",
             "Appliance Verification Checklist",
         ):
             self.assertIn(snippet, install_md)

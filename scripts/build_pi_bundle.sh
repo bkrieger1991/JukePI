@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Build a self-contained JoniBox Raspberry Pi application bundle for direct cloud distribution.
+# Build a self-contained JukePI Raspberry Pi application bundle for direct cloud distribution.
 # Usage: scripts/build_pi_bundle.sh [repo_root] [output_dir]
 
 REPO_ROOT="${1:-.}"
@@ -33,29 +33,29 @@ require_path() {
 }
 
 # Verify required runtime sources exist
-require_path "jonibox"
-require_path "jonibox/version.txt"
+require_path "jukepi"
+require_path "jukepi/version.txt"
 require_path "assets"
 require_path "Alarms"
 require_path "scripts/setup_piper.sh"
 require_path "requirements.txt"
-require_path "jonibox-install.sh"
+require_path "jukepi-install.sh"
 require_path "config.json"
 
 # Copy runtime directories
-cp -a "$REPO_ROOT/jonibox" "$STAGE_DIR/jonibox"
+cp -a "$REPO_ROOT/jukepi" "$STAGE_DIR/jukepi"
 cp -a "$REPO_ROOT/assets" "$STAGE_DIR/assets"
 cp -a "$REPO_ROOT/Alarms" "$STAGE_DIR/Alarms"
 
 # Strip Python bytecode caches and large offline Piper ONNX voice models
-find "$STAGE_DIR/jonibox" -type d -name "__pycache__" -exec rm -rf {} +
-find "$STAGE_DIR/jonibox" -type f \( -name "*.pyc" -o -name "*.pyo" \) -delete
+find "$STAGE_DIR/jukepi" -type d -name "__pycache__" -exec rm -rf {} +
+find "$STAGE_DIR/jukepi" -type f \( -name "*.pyc" -o -name "*.pyo" \) -delete
 find "$STAGE_DIR/assets" -type f \( -name "*.onnx" -o -name "*.onnx.json" \) -delete
 
 # Copy runtime scripts and top-level files
 cp "$REPO_ROOT/scripts/setup_piper.sh" "$STAGE_DIR/scripts/setup_piper.sh"
 cp "$REPO_ROOT/requirements.txt" "$STAGE_DIR/requirements.txt"
-cp "$REPO_ROOT/jonibox-install.sh" "$STAGE_DIR/jonibox-install.sh"
+cp "$REPO_ROOT/jukepi-install.sh" "$STAGE_DIR/jukepi-install.sh"
 cp "$REPO_ROOT/config.json" "$STAGE_DIR/config.json"
 
 # Copy mascot images from music/ (excluding any local album folders)
@@ -66,23 +66,23 @@ for mascot in idle_mascot_day.jpg idle_mascot_evening.jpg bedtime_mascot.jpg; do
 done
 
 # Normalize LF line endings and executable permissions for shell scripts inside the bundle
-for sh_file in "$STAGE_DIR/jonibox-install.sh" "$STAGE_DIR/scripts/setup_piper.sh"; do
+for sh_file in "$STAGE_DIR/jukepi-install.sh" "$STAGE_DIR/scripts/setup_piper.sh"; do
     normalize_lf "$sh_file"
     chmod 0755 "$sh_file"
 done
 
-# Read SOFTWARE_VERSION from jonibox/version.txt
+# Read SOFTWARE_VERSION from jukepi/version.txt
 SOFTWARE_VERSION="unknown"
-if [[ -f "$REPO_ROOT/jonibox/version.txt" ]]; then
-    extracted="$(tr -d '\r\n' < "$REPO_ROOT/jonibox/version.txt" | awk '{$1=$1; print}' || true)"
+if [[ -f "$REPO_ROOT/jukepi/version.txt" ]]; then
+    extracted="$(tr -d '\r\n' < "$REPO_ROOT/jukepi/version.txt" | awk '{$1=$1; print}' || true)"
     if [[ -n "$extracted" ]]; then
         SOFTWARE_VERSION="$extracted"
     fi
 fi
 
 # Pack tar.gz archive
-BUNDLE_PATH="$OUTPUT_DIR/jonibox-pi-bundle.tar.gz"
-SHA256_PATH="$OUTPUT_DIR/jonibox-pi-bundle.sha256"
+BUNDLE_PATH="$OUTPUT_DIR/jukepi-pi-bundle.tar.gz"
+SHA256_PATH="$OUTPUT_DIR/jukepi-pi-bundle.sha256"
 MANIFEST_PATH="$OUTPUT_DIR/bundle-manifest.json"
 
 tar -czf "$BUNDLE_PATH" -C "$STAGE_DIR" .

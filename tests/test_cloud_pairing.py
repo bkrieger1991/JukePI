@@ -1,4 +1,4 @@
-"""Unit tests for JoniBox Cloud credentials, pairing client, unpair CLI, and PairingScreen."""
+"""Unit tests for JukePI Cloud credentials, pairing client, unpair CLI, and PairingScreen."""
 
 import importlib
 import json
@@ -12,13 +12,13 @@ from unittest.mock import MagicMock, patch
 
 import httpx
 
-from jonibox.audio_engine import AudioEngine
-from jonibox.cloud.credentials import CredentialsStore, DeviceCredentials, get_hardware_id
-from jonibox.cloud.pairing_client import PairingClient, PairingError, PairingState
-from jonibox.cloud import unpair as unpair_mod
-from jonibox.config_manager import ConfigManager
-from jonibox.library_scanner import LibraryScanner
-from jonibox.state_machine import ScreenMode, StateMachine
+from jukepi.audio_engine import AudioEngine
+from jukepi.cloud.credentials import CredentialsStore, DeviceCredentials, get_hardware_id
+from jukepi.cloud.pairing_client import PairingClient, PairingError, PairingState
+from jukepi.cloud import unpair as unpair_mod
+from jukepi.config_manager import ConfigManager
+from jukepi.library_scanner import LibraryScanner
+from jukepi.state_machine import ScreenMode, StateMachine
 from tests.test_milestone2 import _build_fake_pygame
 
 
@@ -36,7 +36,7 @@ class TestCredentialsStore(unittest.TestCase):
             creds = DeviceCredentials(
                 device_id="0195a901-0000-7000-8000-000000000001",
                 device_token="jb_dev_secret123",
-                server_url="https://jonibox.example.com",
+                server_url="https://jukepi.example.com",
             )
             self.assertTrue(store.save(creds))
             self.assertTrue(store.has_credentials())
@@ -46,7 +46,7 @@ class TestCredentialsStore(unittest.TestCase):
             assert loaded is not None
             self.assertEqual(loaded.device_id, creds.device_id)
             self.assertEqual(loaded.device_token, creds.device_token)
-            self.assertEqual(loaded.server_url, "https://jonibox.example.com")
+            self.assertEqual(loaded.server_url, "https://jukepi.example.com")
 
             # Corrupt file falls back cleanly to None
             with open(cred_path, "w", encoding="utf-8") as handle:
@@ -65,16 +65,16 @@ class TestCredentialsStore(unittest.TestCase):
                 DeviceCredentials(
                     device_id="dev-1",
                     device_token="jb_dev_abc",
-                    server_url="https://jonibox.example.com",
+                    server_url="https://jukepi.example.com",
                 )
             )
-            with patch.dict(os.environ, {"JONIBOX_CREDENTIALS_PATH": cred_path}):
+            with patch.dict(os.environ, {"JUKEPI_CREDENTIALS_PATH": cred_path}):
                 rc = unpair_mod.main()
             self.assertEqual(rc, 0)
             self.assertFalse(os.path.exists(cred_path))
 
     def test_hardware_id_env_override(self) -> None:
-        with patch.dict(os.environ, {"JONIBOX_HARDWARE_ID": "rpi-test-999"}):
+        with patch.dict(os.environ, {"JUKEPI_HARDWARE_ID": "rpi-test-999"}):
             self.assertEqual(get_hardware_id(), "rpi-test-999")
 
 
@@ -96,7 +96,7 @@ class TestPairingClient(unittest.TestCase):
                         "code": "482-917",
                         "poll_secret": "ps_secret123",
                         "expires_in_seconds": 600,
-                        "verify_url": "https://jonibox.test/pair?code=482917",
+                        "verify_url": "https://jukepi.test/pair?code=482917",
                     },
                 )
             if request.url.path == "/api/device/pairing/poll":
@@ -115,11 +115,11 @@ class TestPairingClient(unittest.TestCase):
 
         transport = httpx.MockTransport(handler)
         with httpx.Client(transport=transport) as http_client:
-            client = PairingClient("https://jonibox.test/", http_client=http_client)
+            client = PairingClient("https://jukepi.test/", http_client=http_client)
             session = client.init_pairing("rpi-1234", "3.0.0")
             self.assertEqual(session.pairing_id, "pair-uuid-1")
             self.assertEqual(session.code, "482-917")
-            self.assertEqual(session.verify_url, "https://jonibox.test/pair?code=482917")
+            self.assertEqual(session.verify_url, "https://jukepi.test/pair?code=482917")
 
             p1 = client.poll_once(session.pairing_id, session.poll_secret)
             self.assertEqual(p1.status, "pending")
@@ -134,7 +134,7 @@ class TestPairingClient(unittest.TestCase):
             raise httpx.ConnectError("Network unreachable")
 
         with httpx.Client(transport=httpx.MockTransport(failing_handler)) as http_client:
-            client = PairingClient("https://jonibox.test", http_client=http_client)
+            client = PairingClient("https://jukepi.test", http_client=http_client)
             with self.assertRaises(PairingError) as ctx:
                 client.init_pairing("rpi-1234")
             self.assertIn("WLAN", str(ctx.exception))
@@ -150,14 +150,14 @@ class TestPairingScreenAndStateMachine(unittest.TestCase):
         )
 
         with patch.dict(sys.modules, {"pygame": fake_pg}):
-            for mod_name in ("jonibox.ui.screens.pairing_screen",):
+            for mod_name in ("jukepi.ui.screens.pairing_screen",):
                 if mod_name in sys.modules:
                     del sys.modules[mod_name]
 
-            pairing_mod = importlib.import_module("jonibox.ui.screens.pairing_screen")
+            pairing_mod = importlib.import_module("jukepi.ui.screens.pairing_screen")
 
             # Verify Pillow QR image dimensions and non-empty RGB output.
-            qr_img = pairing_mod.build_qr_pil_image("https://jonibox.test/pair?code=482917", target_size=260)
+            qr_img = pairing_mod.build_qr_pil_image("https://jukepi.test/pair?code=482917", target_size=260)
             self.assertEqual(qr_img.size, (260, 260))
             self.assertEqual(qr_img.mode, "RGB")
 
@@ -184,7 +184,7 @@ class TestPairingScreenAndStateMachine(unittest.TestCase):
             state = PairingState(
                 status="pending",
                 code="482-917",
-                verify_url="https://jonibox.test/pair?code=482917",
+                verify_url="https://jukepi.test/pair?code=482917",
                 expires_at_monotonic=time.monotonic() + 300.0,
             )
             screen_view.draw(fake_surface, fonts, state)
