@@ -573,7 +573,7 @@ JoniBox/
   1. `command_handler.py`: `ANNOUNCE_TTS` (lokales Piper TTS), `ANNOUNCE_AUDIO` (Download via `httpx` nach `/tmp/jonibox_announce/`, Übergabe an `AnnouncementManager`, Cleanup), `ANNOUNCE_DISMISS`.
 - **Exit Criteria:** Presets, Freitext-TTS und Smartphone-Sprachaufnahmen spielen zuverlässig auf der JoniBox (inkl. Unterbrechen & Auto-Resume der Wiedergabe) und Temp-Blobs werden automatisch bereinigt.
 
-### Phase C5: Cloud-Mediathek, Resumable Album-Sync, Editor & Android Web NFC `[PLANNED]`
+### Phase C5: Cloud-Mediathek, Resumable Album-Sync, Editor & Android Web NFC `[DONE]`
 - **Aufgaben (Cloud):**
   1. `LibraryService` & `SyncQueueService` (vollständig): N:M Zuweisung (`DeviceAlbums`), Manifest-Erstellung (SHA-256 pro Datei), `GET /api/device/sync/jobs/{jobId}/manifest`, `GET /api/device/files/{albumId}/{fileName}` (`EnableRangeProcessing = true`), `GET /api/media/covers/{albumId}` (`ETag` + Cookie-Auth).
   2. Delta-Endpunkte/Services: Metadaten-Update (`UpdateMeta`), Cover-Upload (`SkiaSharp` 600×600 → `UpdateCover`), NFC-Tag-Zuweisung (mit Duplikat-Schutz pro Box + `ForceReassign`), Entfernen von Box (`DeleteAlbum`) vs. endgültiges Löschen aus Cloud (Quota-Freigabe).
