@@ -107,6 +107,8 @@ def main() -> int:
         library_scanner=library_scanner,
         state_machine=state_machine,
         alarm_manager=alarm_manager,
+        announcement_manager=announcement_manager,
+        credentials_store=credentials_store,
     )
     sync_manager = SyncManager(
         config_manager=config_manager,

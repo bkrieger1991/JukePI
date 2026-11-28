@@ -290,6 +290,8 @@ class StateMachine:
             alarm_info.get("active_alarm_id"),
             ann_info.get("active"),
             ann_info.get("phase"),
+            ann_info.get("text"),
+            ann_info.get("icon"),
         )
 
     def _maybe_emit_status_snapshot(
@@ -753,6 +755,7 @@ class StateMachine:
                 saved_radio_station_index=saved_radio_station_index,
             )
             logger.info("Triggered parent announcement (%s): %s", phase, clean_text)
+            self._maybe_emit_status_snapshot(now=current_time)
             return self.get_announcement_status()
 
     def dismiss_announcement(self, now: Optional[float] = None) -> bool:
@@ -764,6 +767,7 @@ class StateMachine:
             self.display_manager.notify_activity(now=current_time)
             self._finish_announcement(current_time, stop_audio=True)
             logger.info("Dismissed active parent announcement.")
+            self._maybe_emit_status_snapshot(now=current_time)
             return True
 
     def is_alarm_active(self) -> bool:
@@ -1333,6 +1337,7 @@ class StateMachine:
                 if ann.phase == "holding":
                     if (current_time - ann.audio_finished_at) >= ann.hold_seconds:
                         self._finish_announcement(current_time, stop_audio=True)
+                self._maybe_emit_status_snapshot(now=current_time)
                 return
 
             if self._active_alarm is not None:
