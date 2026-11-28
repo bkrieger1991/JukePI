@@ -81,6 +81,7 @@ builder.Services.AddScoped<IHouseholdContext, HouseholdContext>();
 builder.Services.AddScoped<IHouseholdInviteService, HouseholdInviteService>();
 builder.Services.AddScoped<IQuotaService, QuotaService>();
 builder.Services.AddScoped<IPairingService, PairingService>();
+builder.Services.AddScoped<ICompanionTokenService, CompanionTokenService>();
 builder.Services.AddScoped<ISyncQueueService, SyncQueueService>();
 builder.Services.AddScoped<IDeviceCommandService, DeviceCommandService>();
 builder.Services.AddScoped<IAlarmService, AlarmService>();
@@ -196,6 +197,10 @@ authBuilder.AddScheme<AuthenticationSchemeOptions, DeviceTokenAuthHandler>(
     DeviceAuthClaims.SchemeName,
     _ => { });
 
+authBuilder.AddScheme<AuthenticationSchemeOptions, CompanionTokenAuthHandler>(
+    CompanionAuthClaims.SchemeName,
+    _ => { });
+
 builder.Services.AddAuthorization();
 builder.Services.AddCascadingAuthenticationState();
 
@@ -241,6 +246,7 @@ app.MapDeviceSyncEndpoints();
 app.MapAnnouncementEndpoints();
 app.MapMediaEndpoints();
 app.MapUploadEndpoints();
+app.MapImporterEndpoints();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 

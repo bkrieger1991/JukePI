@@ -62,6 +62,32 @@ public sealed record PackageAlbumResult(
     long TotalBytes = 0,
     int HttpStatusCode = StatusCodes.Status200OK);
 
+public sealed record ImporterTargetDeviceDto(
+    [property: JsonPropertyName("device_id")] Guid DeviceId,
+    [property: JsonPropertyName("tag_id")] string? TagId = null,
+    [property: JsonPropertyName("force_reassign_tag")] bool ForceReassignTag = false);
+
+public sealed record ImporterCommitRequest(
+    [property: JsonPropertyName("title")] string? Title = null,
+    [property: JsonPropertyName("artist")] string? Artist = null,
+    [property: JsonPropertyName("audiobook")] bool? Audiobook = null,
+    [property: JsonPropertyName("normalize_replay_gain")] bool NormalizeReplayGain = false,
+    [property: JsonPropertyName("tracks")] IReadOnlyList<AlbumTrackDto>? Tracks = null,
+    [property: JsonPropertyName("target_devices")] IReadOnlyList<ImporterTargetDeviceDto>? TargetDevices = null);
+
+public sealed record ImporterCommitResult(
+    bool Succeeded,
+    string Message,
+    Guid? AlbumId = null,
+    string? Title = null,
+    long TotalBytes = 0,
+    int AssignedDevices = 0,
+    IReadOnlyList<string>? Warnings = null,
+    int HttpStatusCode = StatusCodes.Status200OK)
+{
+    public IReadOnlyList<string> Warnings { get; init; } = Warnings ?? Array.Empty<string>();
+}
+
 public interface IMediaPackagerService
 {
     Task<UploadInitResult> InitUploadSessionAsync(
@@ -96,6 +122,12 @@ public interface IMediaPackagerService
         Guid householdId,
         Guid sessionId,
         CommitUploadedAlbumRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<ImporterCommitResult> CommitPrePackagedImporterSessionAsync(
+        Guid householdId,
+        Guid sessionId,
+        ImporterCommitRequest request,
         CancellationToken cancellationToken = default);
 
     Task<PackageAlbumResult> CreateRadioAlbumAsync(
@@ -744,6 +776,374 @@ public sealed partial class MediaPackagerService : IMediaPackagerService
                 HttpStatusCode: StatusCodes.Status400BadRequest);
         }
     }
+
+    public async Task<ImporterCommitResult> CommitPrePackagedImporterSessionAsync(
+        Guid householdId,
+        Guid sessionId,
+        ImporterCommitRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        await using (var db = await _dbFactory.CreateDbContextAsync(cancellationToken))
+        {
+            var session = await db.UploadSessions.FirstOrDefaultAsync(
+                u => u.Id == sessionId && u.HouseholdId == householdId,
+                cancellationToken);
+
+            if (session is null)
+            {
+                return new ImporterCommitResult(false, "Upload-Sitzung nicht gefunden.", HttpStatusCode: StatusCodes.Status404NotFound);
+            }
+
+            if (session.Status != UploadSessionStatus.Open || session.ExpiresAt <= DateTimeOffset.UtcNow)
+            {
+                return new ImporterCommitResult(false, "Upload-Sitzung ist abgelaufen oder bereits abgeschlossen.", HttpStatusCode: StatusCodes.Status410Gone);
+            }
+
+            var rootPath = AnnouncementService.ResolveStorageRootPath(_storageOptions.RootPath);
+            if (!AnnouncementService.TryResolvePathWithinRoot(rootPath, session.TempPath, out var sessionDir))
+            {
+                return new ImporterCommitResult(false, "Ungültiger Upload-Speicherpfad.", HttpStatusCode: StatusCodes.Status500InternalServerError);
+            }
+
+            var meta = await LoadSessionMetaAsync(sessionDir, cancellationToken);
+            if (meta is null || meta.Files.Count == 0)
+            {
+                return new ImporterCommitResult(false, "Upload-Metadaten fehlen.", HttpStatusCode: StatusCodes.Status400BadRequest);
+            }
+
+            var filesDir = Path.Combine(sessionDir, "files");
+            Directory.CreateDirectory(filesDir);
+            long assembledTotal = 0;
+
+            for (var fileIdx = 0; fileIdx < meta.Files.Count; fileIdx++)
+            {
+                var descriptor = meta.Files[fileIdx];
+                var targetFilePath = Path.Combine(filesDir, descriptor.Name);
+                var chunkDir = Path.Combine(sessionDir, "chunks", fileIdx.ToString(CultureInfo.InvariantCulture));
+
+                if (!File.Exists(targetFilePath))
+                {
+                    await using var output = new FileStream(targetFilePath, FileMode.Create, FileAccess.Write, FileShare.None, 64 * 1024, useAsync: true);
+                    for (var chunkIdx = 0; chunkIdx < descriptor.ChunkCount; chunkIdx++)
+                    {
+                        var chunkPath = Path.Combine(chunkDir, $"{chunkIdx:D6}.part");
+                        if (!File.Exists(chunkPath))
+                        {
+                            return new ImporterCommitResult(
+                                false,
+                                $"Unvollständiger Upload: Chunk {chunkIdx + 1}/{descriptor.ChunkCount} von „{descriptor.Name}“ fehlt.",
+                                HttpStatusCode: StatusCodes.Status400BadRequest);
+                        }
+
+                        await using var input = new FileStream(chunkPath, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, useAsync: true);
+                        await input.CopyToAsync(output, cancellationToken);
+                    }
+                    await output.FlushAsync(cancellationToken);
+                }
+
+                var actualSize = new FileInfo(targetFilePath).Length;
+                if (descriptor.Size > 0 && actualSize != descriptor.Size)
+                {
+                    return new ImporterCommitResult(
+                        false,
+                        $"Größenabweichung bei „{descriptor.Name}“ (erwartet {descriptor.Size} B, erhalten {actualSize} B).",
+                        HttpStatusCode: StatusCodes.Status400BadRequest);
+                }
+
+                assembledTotal += actualSize;
+            }
+
+            var chunksRoot = Path.Combine(sessionDir, "chunks");
+            if (Directory.Exists(chunksRoot))
+            {
+                try { Directory.Delete(chunksRoot, recursive: true); } catch { }
+            }
+
+            session.ReceivedBytes = assembledTotal;
+            await db.SaveChangesAsync(cancellationToken);
+
+            // Parse optional uploaded album.json as fallback metadata
+            var jsonMeta = await TryReadUploadedAlbumJsonAsync(Path.Combine(filesDir, "album.json"), cancellationToken);
+            var cleanTitle = (request.Title ?? jsonMeta?.Title ?? meta.FolderName ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(cleanTitle))
+            {
+                return new ImporterCommitResult(false, "Album-Titel fehlt.", HttpStatusCode: StatusCodes.Status400BadRequest);
+            }
+
+            var cleanArtist = (request.Artist ?? jsonMeta?.Artist ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(cleanArtist))
+            {
+                cleanArtist = "Unbekannter Künstler";
+            }
+
+            var audiobook = request.Audiobook ?? jsonMeta?.Audiobook ?? false;
+
+            var albumId = Guid.CreateVersion7();
+            var albumRelDir = LibraryService.GetAlbumRelativeDir(householdId, albumId);
+            if (!AnnouncementService.TryResolvePathWithinRoot(rootPath, albumRelDir, out var albumFullDir))
+            {
+                return new ImporterCommitResult(false, "Album-Speicherpfad ungültig.", HttpStatusCode: StatusCodes.Status500InternalServerError);
+            }
+
+            Directory.CreateDirectory(albumFullDir);
+
+            try
+            {
+                var sourceAudioFiles = Directory.EnumerateFiles(filesDir)
+                    .Where(p => AudioExtensions.Contains(Path.GetExtension(p)))
+                    .OrderBy(p => Path.GetFileName(p), StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                if (sourceAudioFiles.Count == 0)
+                {
+                    throw new InvalidDataException("Im Importer-Upload wurden keine Audiodateien gefunden.");
+                }
+
+                var providedTracks = request.Tracks ?? jsonMeta?.Tracks ?? Array.Empty<AlbumTrackDto>();
+                var tracksByFile = providedTracks
+                    .Where(t => !string.IsNullOrWhiteSpace(t.File))
+                    .GroupBy(t => Path.GetFileName(t.File.Trim()), StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+                var finalTracks = new List<AlbumTrackDto>();
+                var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var trackIndex = 1;
+
+                foreach (var srcPath in sourceAudioFiles)
+                {
+                    var srcName = Path.GetFileName(srcPath);
+                    var ext = Path.GetExtension(srcName).ToLowerInvariant();
+                    var targetExt = ext == ".m4b" ? ".m4a" : ext;
+
+                    var hasMeta = tracksByFile.TryGetValue(srcName, out var providedMeta);
+                    var displayTitle = hasMeta && !string.IsNullOrWhiteSpace(providedMeta!.Title)
+                        ? providedMeta.Title.Trim()
+                        : UploadInspectService.DeriveTrackTitleFromFileName(srcName);
+
+                    var rawStem = Path.GetFileNameWithoutExtension(srcName);
+                    var destName = EnsureUniqueFileName(
+                        $"{SanitizeOutputFileName(rawStem)}{targetExt}",
+                        usedNames);
+                    usedNames.Add(destName);
+
+                    var destPath = Path.Combine(albumFullDir, destName);
+                    File.Copy(srcPath, destPath, overwrite: true);
+
+                    var duration = hasMeta && providedMeta!.Duration > 0
+                        ? providedMeta.Duration
+                        : ReadDurationSafe(destPath);
+
+                    finalTracks.Add(new AlbumTrackDto
+                    {
+                        File = destName,
+                        Title = displayTitle,
+                        Duration = Math.Round(Math.Max(0, duration), 2)
+                    });
+                    trackIndex++;
+                }
+
+                // Cover: prefer uploaded cover.jpg/.jpeg/.png/.webp, otherwise generate fallback
+                var uploadedCoverPath = Directory.EnumerateFiles(filesDir)
+                    .FirstOrDefault(p =>
+                    {
+                        var name = Path.GetFileName(p);
+                        var ext = Path.GetExtension(name);
+                        return ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase) ||
+                               ext.Equals(".jpeg", StringComparison.OrdinalIgnoreCase) ||
+                               ext.Equals(".png", StringComparison.OrdinalIgnoreCase) ||
+                               ext.Equals(".webp", StringComparison.OrdinalIgnoreCase);
+                    });
+
+                ProcessedCoverImage coverImage;
+                if (uploadedCoverPath is not null)
+                {
+                    var rawBytes = await File.ReadAllBytesAsync(uploadedCoverPath, cancellationToken);
+                    try
+                    {
+                        coverImage = CoverImageProcessor.ProcessToSquareJpeg(rawBytes);
+                    }
+                    catch
+                    {
+                        coverImage = CoverImageProcessor.GenerateFallbackCover(cleanTitle, cleanArtist, isRadio: false);
+                    }
+                }
+                else
+                {
+                    coverImage = CoverImageProcessor.GenerateFallbackCover(cleanTitle, cleanArtist, isRadio: false);
+                }
+
+                await File.WriteAllBytesAsync(Path.Combine(albumFullDir, "cover.jpg"), coverImage.JpegBytes, cancellationToken);
+
+                if (request.NormalizeReplayGain)
+                {
+                    await _replayGainService.NormalizeAlbumDirectoryAsync(
+                        albumFullDir,
+                        ReplayGainService.DefaultTargetLufs,
+                        skipIfTagged: true,
+                        cancellationToken);
+                }
+
+                var manifest = await ComputeDirectoryManifestAsync(albumFullDir, cancellationToken);
+                var totalBytes = manifest.Files.Sum(f => f.Size);
+                var folderSlug = await AllocateUniqueFolderSlugAsync(householdId, cleanTitle, albumId, cancellationToken);
+
+                var now = DateTimeOffset.UtcNow;
+                var album = new Album
+                {
+                    Id = albumId,
+                    HouseholdId = householdId,
+                    FolderSlug = folderSlug,
+                    MediaType = AlbumMediaType.Album,
+                    Title = cleanTitle[..Math.Min(cleanTitle.Length, 300)],
+                    Artist = cleanArtist[..Math.Min(cleanArtist.Length, 300)],
+                    Audiobook = audiobook,
+                    TracksJson = JsonSerializer.Serialize(finalTracks, DeviceJsonOptions.SnakeCase),
+                    CoverStorageKey = LibraryService.GetAlbumCoverRelativeKey(householdId, albumId),
+                    ManifestJson = JsonSerializer.Serialize(manifest, DeviceJsonOptions.SnakeCase),
+                    TotalBytes = totalBytes,
+                    MetaVersion = 1,
+                    ContentVersion = 1,
+                    CreatedAt = now,
+                    UpdatedAt = now
+                };
+
+                var committed = await _quotaService.CommitAlbumAsync(album, releaseUploadSessionId: sessionId, cancellationToken);
+                if (!committed.Succeeded)
+                {
+                    TryDeleteDirectoryQuietly(albumFullDir);
+                    return new ImporterCommitResult(
+                        false,
+                        committed.ErrorMessage ?? "Speicherlimit überschritten.",
+                        HttpStatusCode: StatusCodes.Status409Conflict);
+                }
+
+                TryDeleteDirectoryQuietly(sessionDir);
+
+                var warnings = new List<string>();
+                var assignedCount = 0;
+
+                if (request.TargetDevices is { Count: > 0 })
+                {
+                    foreach (var target in request.TargetDevices)
+                    {
+                        var assignRes = await _libraryService.AssignAlbumToDeviceAsync(
+                            householdId,
+                            album.Id,
+                            target.DeviceId,
+                            target.TagId,
+                            target.ForceReassignTag,
+                            cancellationToken);
+
+                        if (assignRes.Succeeded)
+                        {
+                            assignedCount++;
+                        }
+                        else if (assignRes.HasTagConflict)
+                        {
+                            // Still assign the album without the conflicting tag so the user doesn't lose sync
+                            var fallbackAssign = await _libraryService.AssignAlbumToDeviceAsync(
+                                householdId,
+                                album.Id,
+                                target.DeviceId,
+                                rawTagId: string.Empty,
+                                forceReassignTag: false,
+                                cancellationToken: cancellationToken);
+                            if (fallbackAssign.Succeeded)
+                            {
+                                assignedCount++;
+                            }
+                            warnings.Add($"{assignRes.Message} Album wurde ohne NFC-Kachel zugewiesen.");
+                        }
+                        else
+                        {
+                            warnings.Add(assignRes.Message);
+                        }
+                    }
+                }
+                else
+                {
+                    _eventBus.Publish(new LibraryUpdatedEvent(householdId, Guid.Empty, album.Id, now));
+                }
+
+                return new ImporterCommitResult(
+                    Succeeded: true,
+                    Message: $"„{album.Title}“ ({QuotaService.FormatBytes(totalBytes)}) wurde erfolgreich in die Cloud-Mediathek importiert.",
+                    AlbumId: album.Id,
+                    Title: album.Title,
+                    TotalBytes: totalBytes,
+                    AssignedDevices: assignedCount,
+                    Warnings: warnings,
+                    HttpStatusCode: StatusCodes.Status200OK);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                TryDeleteDirectoryQuietly(albumFullDir);
+                _logger.LogWarning(ex, "Failed to commit importer upload session {SessionId}", sessionId);
+                return new ImporterCommitResult(
+                    false,
+                    $"Importer-Album konnte nicht übernommen werden: {ex.Message}",
+                    HttpStatusCode: StatusCodes.Status400BadRequest);
+            }
+        }
+    }
+
+    private static async Task<UploadedAlbumJsonFallback?> TryReadUploadedAlbumJsonAsync(
+        string albumJsonPath,
+        CancellationToken cancellationToken)
+    {
+        if (!File.Exists(albumJsonPath))
+        {
+            return null;
+        }
+
+        try
+        {
+            var raw = await File.ReadAllTextAsync(albumJsonPath, cancellationToken);
+            using var doc = JsonDocument.Parse(raw);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            string? title = null;
+            if (root.TryGetProperty("titel", out var tEl) && tEl.ValueKind == JsonValueKind.String)
+                title = tEl.GetString();
+            else if (root.TryGetProperty("title", out var t2El) && t2El.ValueKind == JsonValueKind.String)
+                title = t2El.GetString();
+
+            string? artist = null;
+            if (root.TryGetProperty("interpret", out var aEl) && aEl.ValueKind == JsonValueKind.String)
+                artist = aEl.GetString();
+            else if (root.TryGetProperty("artist", out var a2El) && a2El.ValueKind == JsonValueKind.String)
+                artist = a2El.GetString();
+
+            bool? audiobook = null;
+            if (root.TryGetProperty("audiobook", out var abEl) &&
+                (abEl.ValueKind == JsonValueKind.True || abEl.ValueKind == JsonValueKind.False))
+            {
+                audiobook = abEl.GetBoolean();
+            }
+
+            List<AlbumTrackDto>? tracks = null;
+            if (root.TryGetProperty("tracks", out var tracksEl) && tracksEl.ValueKind == JsonValueKind.Array)
+            {
+                tracks = JsonSerializer.Deserialize<List<AlbumTrackDto>>(tracksEl.GetRawText(), DeviceJsonOptions.SnakeCase);
+            }
+
+            return new UploadedAlbumJsonFallback(title, artist, audiobook, tracks);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private sealed record UploadedAlbumJsonFallback(
+        string? Title,
+        string? Artist,
+        bool? Audiobook,
+        IReadOnlyList<AlbumTrackDto>? Tracks);
 
     public async Task<PackageAlbumResult> CreateRadioAlbumAsync(
         Guid householdId,
