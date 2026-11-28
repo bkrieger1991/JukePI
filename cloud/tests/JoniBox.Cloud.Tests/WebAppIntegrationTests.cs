@@ -160,11 +160,16 @@ public sealed class WebAppIntegrationTests : IClassFixture<WebAppIntegrationTest
     public sealed class TestWebApplicationFactory : WebApplicationFactory<Program>
     {
         private readonly SqliteConnection _sqliteConnection;
+        private readonly string _tempRootPath;
+
+        public string StorageRootPath => _tempRootPath;
 
         public TestWebApplicationFactory()
         {
             _sqliteConnection = new SqliteConnection("DataSource=:memory:");
             _sqliteConnection.Open();
+            _tempRootPath = Path.Combine(Path.GetTempPath(), $"jb-test-storage-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(_tempRootPath);
         }
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -178,7 +183,8 @@ public sealed class WebAppIntegrationTests : IClassFixture<WebAppIntegrationTest
                     ["Keycloak:Authority"] = "",
                     ["Keycloak:ClientId"] = "",
                     ["Keycloak:ClientSecret"] = "",
-                    ["Storage:DataProtectionKeysPath"] = Path.Combine(Path.GetTempPath(), $"jb-test-dpkeys-{Guid.NewGuid():N}")
+                    ["Storage:RootPath"] = _tempRootPath,
+                    ["Storage:DataProtectionKeysPath"] = Path.Combine(_tempRootPath, "dpkeys")
                 });
             });
 
@@ -214,6 +220,17 @@ public sealed class WebAppIntegrationTests : IClassFixture<WebAppIntegrationTest
             if (disposing)
             {
                 _sqliteConnection.Dispose();
+                try
+                {
+                    if (Directory.Exists(_tempRootPath))
+                    {
+                        Directory.Delete(_tempRootPath, recursive: true);
+                    }
+                }
+                catch
+                {
+                    // Ignore temp directory cleanup errors on test shutdown.
+                }
             }
         }
     }

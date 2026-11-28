@@ -437,11 +437,11 @@ else
         EnsureEventSubscription(scope.HouseholdId);
 
         await using var db = await DbFactory.CreateDbContextAsync();
-        var devices = await db.Devices
+        var rawDevices = await db.Devices
             .AsNoTracking()
             .Where(d => d.HouseholdId == scope.HouseholdId)
-            .OrderBy(d => d.CreatedAt)
             .ToListAsync();
+        var devices = rawDevices.OrderBy(d => d.CreatedAt).ToList();
 
         if (devices.Count == 0)
         {
