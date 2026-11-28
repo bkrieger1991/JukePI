@@ -79,7 +79,7 @@ public sealed class CoverLookupService : ICoverLookupService
                         var colName = item.TryGetProperty("collectionName", out var cn) ? cn.GetString() ?? title : title;
                         var artName = item.TryGetProperty("artistName", out var an) ? an.GetString() ?? string.Empty : string.Empty;
 
-                        results.Add(new CoverSearchCandidate("iTunes", colName, artName, thumb, full));
+                        results.Add(new CoverSearchCandidate("iTunes", colName ?? string.Empty, artName, thumb, full));
                     }
                 }
             }
@@ -128,7 +128,7 @@ public sealed class CoverLookupService : ICoverLookupService
 
                             var thumb = $"https://coverartarchive.org/release-group/{mbid}/front-250";
                             var full = $"https://coverartarchive.org/release-group/{mbid}/front-500";
-                            results.Add(new CoverSearchCandidate("MusicBrainz", rgTitle, rgArtist, thumb, full));
+                            results.Add(new CoverSearchCandidate("MusicBrainz", rgTitle ?? string.Empty, rgArtist, thumb, full));
                         }
                     }
                 }

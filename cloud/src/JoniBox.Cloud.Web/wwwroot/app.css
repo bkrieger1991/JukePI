@@ -142,3 +142,15 @@ html, body {
     border-radius: 12px;
     text-transform: none;
 }
+
+.jb-dropzone {
+    border: 2px dashed #3B4760;
+    border-radius: 14px;
+    background-color: #161A23;
+    transition: border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.jb-dropzone.jb-dropzone-active {
+    border-color: #2B7DE9;
+    background-color: rgba(43, 125, 233, 0.12);
+}
