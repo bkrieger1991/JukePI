@@ -552,7 +552,7 @@ JoniBox/
   6. Veraltete FastAPI/PWA-Tests in `tests/` entfernen und neue Unit-Tests (`tests/test_cloud_pairing.py`, `tests/test_cloud_client.py`) schreiben.
 - **Exit Criteria:** Pi startet ohne API/offene Ports, zeigt QR & Code auf dem Display, koppelt sich über `/pair`, speichert `device_credentials.json`, verbindet sich per WSS und erscheint live als **Online** im Blazor-Header; Entkoppeln aus der WebApp setzt den Pi sofort zurück in den `PairingScreen`.
 
-### Phase C3: Live-Dashboard, Fernsteuerung, Wecker, Settings & Statistiken `[PLANNED]`
+### Phase C3: Live-Dashboard, Fernsteuerung, Wecker, Settings & Statistiken `[DONE]`
 - **Aufgaben (Pi):**
   1. `jonibox/cloud/command_handler.py`: Implementiert `SET_VOLUME`, `APPLY_CONFIG`, `APPLY_ALARMS`, `ALARM_TEST`/`SNOOZE`/`DISMISS`, `RESCAN_LIBRARY`, `RESET_ALBUM_PROGRESS`, `RESET_ALBUM_STATS`, `SYSTEM_REBOOT`/`RESTART_PLAYER`/`SHUTDOWN`.
   2. `StateMachine`-Event-Hooks an `CloudClient`: sendet `DEVICE_HELLO` (inkl. `alarm_sounds` & SD-Speicher), `STATUS_SNAPSHOT` (bei Zustandsänderungen), `HEARTBEAT`, `UNKNOWN_TAG_SCANNED`, `PROGRESS_UPDATED`, `STATISTICS_DELTA`.
