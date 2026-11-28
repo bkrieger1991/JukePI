@@ -1,8 +1,10 @@
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using JoniBox.Cloud.Web.Auth;
 using JoniBox.Cloud.Web.Data;
+using JoniBox.Cloud.Web.Services;
 using Microsoft.EntityFrameworkCore;
 
 namespace JoniBox.Cloud.Web.Realtime;
@@ -154,6 +156,7 @@ public sealed class DeviceWebSocketHandler
                 await connection.SendEnvelopeAsync(
                     DeviceEnvelope.CreateAck(envelope.Id, DeviceActions.DeviceHello),
                     cancellationToken);
+                await WakePendingSyncJobsAsync(connection.DeviceId, cancellationToken);
                 break;
 
             case DeviceActions.Heartbeat:
@@ -165,7 +168,19 @@ public sealed class DeviceWebSocketHandler
                 break;
 
             case DeviceActions.UnknownTagScanned:
-                HandleUnknownTagScanned(connection, envelope.Payload);
+                await HandleUnknownTagScannedAsync(connection, envelope.Payload, cancellationToken);
+                break;
+
+            case DeviceActions.ProgressUpdated:
+                await HandleProgressUpdatedAsync(connection, envelope.Payload, cancellationToken);
+                break;
+
+            case DeviceActions.StatisticsDelta:
+                await HandleStatisticsDeltaAsync(connection, envelope.Payload, cancellationToken);
+                break;
+
+            case DeviceActions.SyncJobResult:
+                await HandleSyncJobResultAsync(connection, envelope.Payload, cancellationToken);
                 break;
 
             default:
@@ -217,6 +232,18 @@ public sealed class DeviceWebSocketHandler
             device.AlarmSoundsJson = alarmSounds.GetRawText();
         }
 
+        if (device.DesiredConfigVersion == 0 &&
+            (string.IsNullOrWhiteSpace(device.DesiredConfigJson) || device.DesiredConfigJson.Trim() == "{}") &&
+            payload.ValueKind == JsonValueKind.Object &&
+            payload.TryGetProperty("config", out var reportedConfig) &&
+            reportedConfig.ValueKind == JsonValueKind.Object)
+        {
+            var seeded = DeviceConfigDto.ParseOrDefault(reportedConfig.GetRawText(), device.Name);
+            seeded.DeviceName = device.Name;
+            device.DesiredConfigJson = seeded.ToJson();
+            device.DesiredConfigVersion = Math.Max(1, seeded.Version);
+        }
+
         string? statusJson = null;
         if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("status", out var statusEl) &&
             statusEl.ValueKind == JsonValueKind.Object)
@@ -234,6 +261,20 @@ public sealed class DeviceWebSocketHandler
         }
     }
 
+    private async Task WakePendingSyncJobsAsync(Guid deviceId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var scope = _scopeFactory.CreateScope();
+            var syncQueue = scope.ServiceProvider.GetRequiredService<ISyncQueueService>();
+            await syncQueue.WakeDeviceIfPendingAsync(deviceId, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Failed to check pending sync jobs after DEVICE_HELLO for {DeviceId}", deviceId);
+        }
+    }
+
     private async Task HandleHeartbeatAsync(
         ActiveDeviceConnection connection,
         JsonElement payload,
@@ -248,8 +289,9 @@ public sealed class DeviceWebSocketHandler
             return;
         }
 
+        var now = DateTimeOffset.UtcNow;
         device.IsOnline = true;
-        device.LastSeenAt = DateTimeOffset.UtcNow;
+        device.LastSeenAt = now;
         if (TryGetInt64(payload, "disk_free_bytes", out var freeBytes))
         {
             device.DiskFreeBytes = freeBytes;
@@ -260,7 +302,27 @@ public sealed class DeviceWebSocketHandler
             device.DiskTotalBytes = totalBytes;
         }
 
+        if (payload.ValueKind == JsonValueKind.Object)
+        {
+            var hasWifi = payload.TryGetProperty("wifi", out var wifiEl) && wifiEl.ValueKind == JsonValueKind.Object;
+            var hasUptime = TryGetInt64(payload, "uptime_seconds", out var uptimeSeconds);
+            if (hasWifi || hasUptime)
+            {
+                var statusNode = ParseJsonObjectOrEmpty(device.ReportedStatusJson);
+                if (hasWifi)
+                {
+                    statusNode["wifi"] = JsonNode.Parse(wifiEl.GetRawText());
+                }
+                if (hasUptime)
+                {
+                    statusNode["uptime_seconds"] = uptimeSeconds;
+                }
+                device.ReportedStatusJson = statusNode.ToJsonString();
+            }
+        }
+
         await db.SaveChangesAsync(cancellationToken);
+        _eventBus.Publish(new DeviceTelemetryUpdatedEvent(connection.HouseholdId, connection.DeviceId, now));
     }
 
     private async Task HandleStatusSnapshotAsync(
@@ -268,7 +330,6 @@ public sealed class DeviceWebSocketHandler
         JsonElement payload,
         CancellationToken cancellationToken)
     {
-        var statusJson = payload.ValueKind == JsonValueKind.Object ? payload.GetRawText() : "{}";
         var now = DateTimeOffset.UtcNow;
 
         using var scope = _scopeFactory.CreateScope();
@@ -280,6 +341,21 @@ public sealed class DeviceWebSocketHandler
             return;
         }
 
+        var incomingNode = payload.ValueKind == JsonValueKind.Object
+            ? ParseJsonObjectOrEmpty(payload.GetRawText())
+            : new JsonObject();
+        var previousNode = ParseJsonObjectOrEmpty(device.ReportedStatusJson);
+
+        if (incomingNode["wifi"] is null && previousNode["wifi"] is not null)
+        {
+            incomingNode["wifi"] = previousNode["wifi"]!.DeepClone();
+        }
+        if (incomingNode["uptime_seconds"] is null && previousNode["uptime_seconds"] is not null)
+        {
+            incomingNode["uptime_seconds"] = previousNode["uptime_seconds"]!.DeepClone();
+        }
+
+        var statusJson = incomingNode.ToJsonString();
         device.IsOnline = true;
         device.LastSeenAt = now;
         device.ReportedStatusJson = statusJson;
@@ -288,16 +364,195 @@ public sealed class DeviceWebSocketHandler
         _eventBus.Publish(new DeviceStatusUpdatedEvent(connection.HouseholdId, connection.DeviceId, statusJson, now));
     }
 
-    private void HandleUnknownTagScanned(ActiveDeviceConnection connection, JsonElement payload)
+    private async Task HandleUnknownTagScannedAsync(
+        ActiveDeviceConnection connection,
+        JsonElement payload,
+        CancellationToken cancellationToken)
     {
-        if (TryGetString(payload, "tag_id", out var tagId))
+        if (!TryGetString(payload, "tag_id", out var tagId))
         {
-            _eventBus.Publish(new UnknownTagScannedEvent(
-                connection.HouseholdId,
-                connection.DeviceId,
-                tagId,
-                DateTimeOffset.UtcNow));
+            return;
         }
+
+        var now = DateTimeOffset.UtcNow;
+        using (var scope = _scopeFactory.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var device = await db.Devices.FirstOrDefaultAsync(d => d.Id == connection.DeviceId, cancellationToken);
+            if (device is not null)
+            {
+                var statusNode = ParseJsonObjectOrEmpty(device.ReportedStatusJson);
+                statusNode["last_unknown_tag"] = tagId;
+                device.ReportedStatusJson = statusNode.ToJsonString();
+                device.LastSeenAt = now;
+                await db.SaveChangesAsync(cancellationToken);
+            }
+        }
+
+        _eventBus.Publish(new UnknownTagScannedEvent(
+            connection.HouseholdId,
+            connection.DeviceId,
+            tagId,
+            now));
+    }
+
+    private async Task HandleProgressUpdatedAsync(
+        ActiveDeviceConnection connection,
+        JsonElement payload,
+        CancellationToken cancellationToken)
+    {
+        if (payload.ValueKind != JsonValueKind.Object)
+        {
+            return;
+        }
+
+        var albumId = Guid.Empty;
+        var hasAlbumGuid = TryGetString(payload, "album_id", out var albumIdRaw) &&
+            Guid.TryParse(albumIdRaw, out albumId);
+        var hasTag = TryGetString(payload, "tag_id", out var tagId);
+        if (!hasAlbumGuid && !hasTag)
+        {
+            return;
+        }
+
+        var trackIndex = TryGetInt32(payload, "saved_track_index", out var parsedTrack) ? Math.Max(0, parsedTrack) : 0;
+        var timePos = TryGetDouble(payload, "saved_time_pos", out var parsedPos) ? Math.Max(0.0, parsedPos) : 0.0;
+
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        var link = hasAlbumGuid
+            ? await db.DeviceAlbums.FirstOrDefaultAsync(
+                da => da.DeviceId == connection.DeviceId && da.AlbumId == albumId,
+                cancellationToken)
+            : null;
+
+        if (link is null && hasTag)
+        {
+            link = await db.DeviceAlbums.FirstOrDefaultAsync(
+                da => da.DeviceId == connection.DeviceId && da.TagId == tagId,
+                cancellationToken);
+        }
+
+        if (link is not null)
+        {
+            link.SavedTrackIndex = trackIndex;
+            link.SavedTimePos = Math.Round(timePos, 2);
+            link.UpdatedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync(cancellationToken);
+        }
+    }
+
+    private async Task HandleStatisticsDeltaAsync(
+        ActiveDeviceConnection connection,
+        JsonElement payload,
+        CancellationToken cancellationToken)
+    {
+        if (payload.ValueKind != JsonValueKind.Object ||
+            !payload.TryGetProperty("albums", out var albumsEl) ||
+            albumsEl.ValueKind != JsonValueKind.Array)
+        {
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var updatedAny = false;
+
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        var deviceLinks = await db.DeviceAlbums
+            .Where(da => da.DeviceId == connection.DeviceId)
+            .ToListAsync(cancellationToken);
+
+        foreach (var entry in albumsEl.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            var albumId = Guid.Empty;
+            var hasAlbumGuid = TryGetString(entry, "album_id", out var albumIdRaw) &&
+                Guid.TryParse(albumIdRaw, out albumId);
+            var hasTag = TryGetString(entry, "tag_id", out var tagId);
+
+            var link = hasAlbumGuid
+                ? deviceLinks.FirstOrDefault(da => da.AlbumId == albumId)
+                : null;
+            if (link is null && hasTag)
+            {
+                link = deviceLinks.FirstOrDefault(da => string.Equals(da.TagId, tagId, StringComparison.Ordinal));
+            }
+
+            if (link is null)
+            {
+                continue;
+            }
+
+            var statsDoc = new JsonObject();
+            if (entry.TryGetProperty("album_stats", out var albumStatsEl) && albumStatsEl.ValueKind == JsonValueKind.Object)
+            {
+                statsDoc["album_stats"] = JsonNode.Parse(albumStatsEl.GetRawText());
+            }
+            if (entry.TryGetProperty("tracks", out var tracksEl) && tracksEl.ValueKind == JsonValueKind.Object)
+            {
+                statsDoc["tracks"] = JsonNode.Parse(tracksEl.GetRawText());
+            }
+
+            link.StatsJson = statsDoc.ToJsonString();
+            link.UpdatedAt = now;
+            updatedAny = true;
+        }
+
+        if (updatedAny)
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            _eventBus.Publish(new DeviceStatisticsUpdatedEvent(connection.HouseholdId, connection.DeviceId, now));
+        }
+    }
+
+    private async Task HandleSyncJobResultAsync(
+        ActiveDeviceConnection connection,
+        JsonElement payload,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetString(payload, "job_id", out var jobIdRaw) || !Guid.TryParse(jobIdRaw, out var jobId))
+        {
+            return;
+        }
+
+        var status = TryGetString(payload, "status", out var statusStr) ? statusStr : "failed";
+        var succeeded = string.Equals(status, "completed", StringComparison.OrdinalIgnoreCase);
+        TryGetString(payload, "error_message", out var errorMessage);
+
+        using var scope = _scopeFactory.CreateScope();
+        var syncQueue = scope.ServiceProvider.GetRequiredService<ISyncQueueService>();
+        await syncQueue.CompleteJobAsync(
+            connection.DeviceId,
+            jobId,
+            succeeded,
+            string.IsNullOrWhiteSpace(errorMessage) ? null : errorMessage,
+            cancellationToken);
+    }
+
+    private static JsonObject ParseJsonObjectOrEmpty(string? json)
+    {
+        if (!string.IsNullOrWhiteSpace(json))
+        {
+            try
+            {
+                if (JsonNode.Parse(json) is JsonObject obj)
+                {
+                    return obj;
+                }
+            }
+            catch (JsonException)
+            {
+                // Fall back to empty object
+            }
+        }
+        return new JsonObject();
     }
 
     private async Task TouchLastSeenAsync(Guid deviceId, CancellationToken cancellationToken)
@@ -356,6 +611,35 @@ public sealed class DeviceWebSocketHandler
             obj.TryGetProperty(prop, out var el) &&
             el.ValueKind == JsonValueKind.Number &&
             el.TryGetInt64(out value))
+        {
+            return true;
+        }
+
+        value = 0;
+        return false;
+    }
+
+    private static bool TryGetInt32(JsonElement obj, string prop, out int value)
+    {
+        if (obj.ValueKind == JsonValueKind.Object &&
+            obj.TryGetProperty(prop, out var el) &&
+            el.ValueKind == JsonValueKind.Number &&
+            el.TryGetInt32(out value))
+        {
+            return true;
+        }
+
+        value = 0;
+        return false;
+    }
+
+    private static bool TryGetDouble(JsonElement obj, string prop, out double value)
+    {
+        if (obj.ValueKind == JsonValueKind.Object &&
+            obj.TryGetProperty(prop, out var el) &&
+            el.ValueKind == JsonValueKind.Number &&
+            el.TryGetDouble(out value) &&
+            double.IsFinite(value))
         {
             return true;
         }

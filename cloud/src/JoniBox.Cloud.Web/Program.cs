@@ -76,6 +76,9 @@ builder.Services.AddScoped<IHouseholdContext, HouseholdContext>();
 builder.Services.AddScoped<IHouseholdInviteService, HouseholdInviteService>();
 builder.Services.AddScoped<IQuotaService, QuotaService>();
 builder.Services.AddScoped<IPairingService, PairingService>();
+builder.Services.AddScoped<ISyncQueueService, SyncQueueService>();
+builder.Services.AddScoped<IDeviceCommandService, DeviceCommandService>();
+builder.Services.AddScoped<IAlarmService, AlarmService>();
 
 builder.Services.AddRateLimiter(options =>
 {
@@ -220,6 +223,7 @@ app.UseAntiforgery();
 
 app.MapAuthEndpoints();
 app.MapDeviceGatewayEndpoints();
+app.MapDeviceSyncEndpoints();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 

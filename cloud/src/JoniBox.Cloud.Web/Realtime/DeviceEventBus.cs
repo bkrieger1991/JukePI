@@ -33,6 +33,40 @@ public sealed record UnknownTagScannedEvent(
     string TagId,
     DateTimeOffset OccurredAt) : DeviceRealtimeEvent(HouseholdId, DeviceId, OccurredAt);
 
+public sealed record DeviceTelemetryUpdatedEvent(
+    Guid HouseholdId,
+    Guid DeviceId,
+    DateTimeOffset OccurredAt) : DeviceRealtimeEvent(HouseholdId, DeviceId, OccurredAt);
+
+public sealed record DeviceAlarmsUpdatedEvent(
+    Guid HouseholdId,
+    Guid DeviceId,
+    DateTimeOffset OccurredAt) : DeviceRealtimeEvent(HouseholdId, DeviceId, OccurredAt);
+
+public sealed record DeviceConfigUpdatedEvent(
+    Guid HouseholdId,
+    Guid DeviceId,
+    int ConfigVersion,
+    DateTimeOffset OccurredAt) : DeviceRealtimeEvent(HouseholdId, DeviceId, OccurredAt);
+
+public sealed record DeviceStatisticsUpdatedEvent(
+    Guid HouseholdId,
+    Guid DeviceId,
+    DateTimeOffset OccurredAt) : DeviceRealtimeEvent(HouseholdId, DeviceId, OccurredAt);
+
+public sealed record SyncJobUpdatedEvent(
+    Guid HouseholdId,
+    Guid DeviceId,
+    Guid JobId,
+    JoniBox.Cloud.Web.Data.Entities.SyncJobStatus Status,
+    DateTimeOffset OccurredAt) : DeviceRealtimeEvent(HouseholdId, DeviceId, OccurredAt);
+
+public sealed record DeviceRenamedEvent(
+    Guid HouseholdId,
+    Guid DeviceId,
+    string NewName,
+    DateTimeOffset OccurredAt) : DeviceRealtimeEvent(HouseholdId, DeviceId, OccurredAt);
+
 public interface IDeviceEventBus
 {
     IDisposable Subscribe(Guid householdId, Action<DeviceRealtimeEvent> handler);
