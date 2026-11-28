@@ -522,8 +522,8 @@ class CloudClient:
                         {
                             "album_id": getattr(album, "album_id", ""),
                             "folder": os.path.basename(os.path.normpath(album.path)),
-                            "meta_version": 1,
-                            "content_version": 1,
+                            "meta_version": getattr(album, "meta_version", 1),
+                            "content_version": getattr(album, "content_version", 1),
                         }
                     )
             except Exception:

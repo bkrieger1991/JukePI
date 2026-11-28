@@ -2061,6 +2061,41 @@ class StateMachine:
                     },
                 )
 
+    def stop_album_if_active(
+        self,
+        album_id: Optional[str] = None,
+        album_path: Optional[str] = None,
+        now: Optional[float] = None,
+    ) -> bool:
+        """Stop playback and clear active album state if the deleted album is currently loaded."""
+        current_time = time.time() if now is None else float(now)
+        clean_id = str(album_id or "").strip()
+        clean_path = os.path.normpath(album_path) if album_path else ""
+        with self._lock:
+            if self.current_album is None:
+                return False
+            matches_id = bool(clean_id and self.current_album.album_id == clean_id)
+            matches_path = bool(clean_path and os.path.normpath(self.current_album.path) == clean_path)
+            if not matches_id and not matches_path:
+                return False
+
+            logger.info("Stopping playback for deleted album '%s'.", self.current_album.titel)
+            self.audio_engine.stop()
+            self.is_playing = False
+            self._reset_radio_state()
+            self.current_album = None
+            self.current_tag = None
+            self.track_title = ""
+            self.track_artist = ""
+            self.track_album = ""
+            self.time_pos = 0.0
+            self.duration = 0.0
+            self.track_index = 0
+            self.saved_track_index = 0
+            self.saved_time_pos = 0.0
+            self._maybe_emit_status_snapshot(now=current_time)
+            return True
+
     def shutdown(self, now: Optional[float] = None) -> None:
         """Persist active audiobook progress and finalize open playback statistics."""
         current_time = time.time() if now is None else float(now)

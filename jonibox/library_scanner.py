@@ -222,6 +222,8 @@ class Album:
     stations: list[RadioStation] = field(default_factory=list)
     tracks: list[TrackMetadata] = field(default_factory=list)
     album_id: str = ""
+    meta_version: int = 1
+    content_version: int = 1
 
     def __post_init__(self) -> None:
         """Ensure non-radio albums always expose derived TrackMetadata entries."""
@@ -281,16 +283,19 @@ class LibraryScanner:
         self._lock = threading.RLock()
         self._library: dict[str, Album] = {}
         self._albums_by_folder: dict[str, Album] = {}
+        self._albums_by_id: dict[str, Album] = {}
 
     def scan(self) -> dict[str, Album]:
-        """Walk the music directory and index assigned albums by tag ID and all albums by folder."""
+        """Walk the music directory and index assigned albums by tag ID, album_id, and folder."""
         discovered_by_tag: dict[str, Album] = {}
         discovered_by_folder: dict[str, Album] = {}
+        discovered_by_id: dict[str, Album] = {}
         if not os.path.isdir(self.music_dir):
             logger.warning("Music directory does not exist: %s", self.music_dir)
             with self._lock:
                 self._library = discovered_by_tag
                 self._albums_by_folder = discovered_by_folder
+                self._albums_by_id = discovered_by_id
             return dict(discovered_by_tag)
 
         for root, dirs, files in os.walk(self.music_dir):
@@ -304,10 +309,13 @@ class LibraryScanner:
                 discovered_by_folder[rel_key] = album
                 if album.tag_id:
                     discovered_by_tag[album.tag_id] = album
+                if album.album_id:
+                    discovered_by_id[album.album_id] = album
 
         with self._lock:
             self._library = discovered_by_tag
             self._albums_by_folder = discovered_by_folder
+            self._albums_by_id = discovered_by_id
         return dict(discovered_by_tag)
 
     def _load_album_dir(self, album_dir: str) -> Optional[Album]:
@@ -327,6 +335,8 @@ class LibraryScanner:
         raw_tag = data.get("tag_id")
         tag_id = normalize_tag_id(str(raw_tag)) if raw_tag is not None else ""
         album_id = str(data.get("album_id") or "").strip()
+        meta_version = max(1, _parse_non_negative_int(data.get("meta_version"), default=1))
+        content_version = max(1, _parse_non_negative_int(data.get("content_version"), default=1))
 
         folder_name = os.path.basename(album_dir)
         titel = str(data.get("titel") or folder_name).strip() or folder_name
@@ -360,6 +370,8 @@ class LibraryScanner:
                 stream_url=stations[0].stream_url,
                 stations=stations,
                 album_id=album_id,
+                meta_version=meta_version,
+                content_version=content_version,
             )
 
         audio_files = self._collect_audio_files(album_dir)
@@ -406,6 +418,8 @@ class LibraryScanner:
             saved_time_pos=saved_time_pos,
             tracks=tracks,
             album_id=album_id,
+            meta_version=meta_version,
+            content_version=content_version,
         )
 
     def _collect_audio_files(self, album_dir: str) -> list[str]:
@@ -418,6 +432,8 @@ class LibraryScanner:
 
         audio_paths: list[str] = []
         for entry in entries:
+            if entry.startswith("."):
+                continue
             if not entry.lower().endswith(self.SUPPORTED_AUDIO_EXTENSIONS):
                 continue
             full_path = os.path.join(album_dir, entry)
@@ -458,12 +474,22 @@ class LibraryScanner:
         with self._lock:
             return list(self._albums_by_folder.values())
 
+    def get_album_by_id(self, album_id: str) -> Optional[Album]:
+        """Look up a previously indexed album by its cloud album_id."""
+        clean_id = str(album_id or "").strip()
+        if not clean_id:
+            return None
+        with self._lock:
+            return self._albums_by_id.get(clean_id)
+
     def find_album(self, album_id: str) -> Optional[Album]:
         """Find an album (assigned or unassigned) by cloud album_id, tag_id, relative folder, or folder basename."""
         clean_id = str(album_id or "").strip()
         if not clean_id:
             return None
         with self._lock:
+            if clean_id in self._albums_by_id:
+                return self._albums_by_id[clean_id]
             for album in self._albums_by_folder.values():
                 if album.album_id and album.album_id == clean_id:
                     return album
