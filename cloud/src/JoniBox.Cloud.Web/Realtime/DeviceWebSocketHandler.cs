@@ -179,6 +179,10 @@ public sealed class DeviceWebSocketHandler
                 await HandleStatisticsDeltaAsync(connection, envelope.Payload, cancellationToken);
                 break;
 
+            case DeviceActions.SyncProgress:
+                await HandleSyncProgressAsync(connection, envelope.Payload, cancellationToken);
+                break;
+
             case DeviceActions.SyncJobResult:
                 await HandleSyncJobResultAsync(connection, envelope.Payload, cancellationToken);
                 break;
@@ -512,6 +516,44 @@ public sealed class DeviceWebSocketHandler
         }
     }
 
+    private async Task HandleSyncProgressAsync(
+        ActiveDeviceConnection connection,
+        JsonElement payload,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetString(payload, "job_id", out var jobIdRaw) || !Guid.TryParse(jobIdRaw, out var jobId))
+        {
+            return;
+        }
+
+        Guid? albumId = TryGetString(payload, "album_id", out var albumIdRaw) && Guid.TryParse(albumIdRaw, out var parsedAlbumId)
+            ? parsedAlbumId
+            : null;
+
+        var stage = TryGetString(payload, "stage", out var s) ? s : "downloading";
+        var currentFile = TryGetString(payload, "current_file", out var cf) ? cf : string.Empty;
+        var completedFiles = TryGetInt32(payload, "completed_files", out var comp) ? comp : 0;
+        var totalFiles = TryGetInt32(payload, "total_files", out var tot) ? tot : 0;
+        var bytesDownloaded = TryGetInt64(payload, "bytes_downloaded", out var dl) ? dl : 0;
+        var bytesTotal = TryGetInt64(payload, "bytes_total", out var bt) ? bt : 0;
+        var percent = TryGetInt32(payload, "percent", out var pct) ? pct : 0;
+
+        using var scope = _scopeFactory.CreateScope();
+        var syncQueue = scope.ServiceProvider.GetRequiredService<ISyncQueueService>();
+        await syncQueue.ReportProgressAsync(
+            connection.DeviceId,
+            jobId,
+            albumId,
+            stage,
+            currentFile,
+            completedFiles,
+            totalFiles,
+            bytesDownloaded,
+            bytesTotal,
+            percent,
+            cancellationToken);
+    }
+
     private async Task HandleSyncJobResultAsync(
         ActiveDeviceConnection connection,
         JsonElement payload,
@@ -524,7 +566,17 @@ public sealed class DeviceWebSocketHandler
 
         var status = TryGetString(payload, "status", out var statusStr) ? statusStr : "failed";
         var succeeded = string.Equals(status, "completed", StringComparison.OrdinalIgnoreCase);
+        TryGetString(payload, "error_code", out var errorCode);
         TryGetString(payload, "error_message", out var errorMessage);
+        Guid? albumId = TryGetString(payload, "album_id", out var albumIdRaw) && Guid.TryParse(albumIdRaw, out var parsedAlbumId)
+            ? parsedAlbumId
+            : null;
+        int? metaVersion = TryGetInt32(payload, "meta_version", out var mv) ? mv : null;
+        int? contentVersion = TryGetInt32(payload, "content_version", out var cv) ? cv : null;
+
+        var combinedError = string.IsNullOrWhiteSpace(errorMessage)
+            ? (string.IsNullOrWhiteSpace(errorCode) ? null : errorCode)
+            : (string.IsNullOrWhiteSpace(errorCode) ? errorMessage : $"{errorCode}: {errorMessage}");
 
         using var scope = _scopeFactory.CreateScope();
         var syncQueue = scope.ServiceProvider.GetRequiredService<ISyncQueueService>();
@@ -532,7 +584,10 @@ public sealed class DeviceWebSocketHandler
             connection.DeviceId,
             jobId,
             succeeded,
-            string.IsNullOrWhiteSpace(errorMessage) ? null : errorMessage,
+            combinedError,
+            albumId,
+            metaVersion,
+            contentVersion,
             cancellationToken);
     }
 

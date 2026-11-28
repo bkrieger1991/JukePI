@@ -81,6 +81,7 @@ builder.Services.AddScoped<ISyncQueueService, SyncQueueService>();
 builder.Services.AddScoped<IDeviceCommandService, DeviceCommandService>();
 builder.Services.AddScoped<IAlarmService, AlarmService>();
 builder.Services.AddScoped<IAnnouncementService, AnnouncementService>();
+builder.Services.AddScoped<ILibraryService, LibraryService>();
 builder.Services.AddSingleton<IStorageCleanupService, StorageCleanupService>();
 builder.Services.AddHostedService<StorageCleanupWorker>();
 
@@ -229,6 +230,7 @@ app.MapAuthEndpoints();
 app.MapDeviceGatewayEndpoints();
 app.MapDeviceSyncEndpoints();
 app.MapAnnouncementEndpoints();
+app.MapMediaEndpoints();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 

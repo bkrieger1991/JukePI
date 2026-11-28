@@ -38,6 +38,67 @@ public static class DeviceSyncEndpoints
             policy.RequireAuthenticatedUser();
         });
 
+        endpoints.MapGet("/api/device/sync/jobs/{jobId:guid}/manifest", async (
+            Guid jobId,
+            HttpContext httpContext,
+            ILibraryService libraryService,
+            CancellationToken cancellationToken) =>
+        {
+            var deviceIdRaw = httpContext.User.FindFirst(DeviceAuthClaims.DeviceId)?.Value;
+            if (!Guid.TryParse(deviceIdRaw, out var deviceId))
+            {
+                return Results.Unauthorized();
+            }
+
+            var manifest = await libraryService.BuildSyncJobManifestAsync(deviceId, jobId, cancellationToken);
+            if (manifest is null)
+            {
+                return Results.NotFound(new { error = "Sync job manifest not found." });
+            }
+
+            return Results.Ok(manifest);
+        })
+        .RequireAuthorization(policy =>
+        {
+            policy.AddAuthenticationSchemes(DeviceAuthClaims.SchemeName);
+            policy.RequireAuthenticatedUser();
+        });
+
+        endpoints.MapGet("/api/device/files/{albumId:guid}/{fileName}", async (
+            Guid albumId,
+            string fileName,
+            HttpContext httpContext,
+            ILibraryService libraryService,
+            CancellationToken cancellationToken) =>
+        {
+            var deviceIdRaw = httpContext.User.FindFirst(DeviceAuthClaims.DeviceId)?.Value;
+            if (!Guid.TryParse(deviceIdRaw, out var deviceId))
+            {
+                return Results.Unauthorized();
+            }
+
+            var fileInfo = await libraryService.TryResolveDeviceFileAsync(
+                deviceId,
+                albumId,
+                fileName,
+                cancellationToken);
+
+            if (fileInfo is null)
+            {
+                return Results.NotFound(new { error = "File not found or album is not assigned to this device." });
+            }
+
+            return Results.File(
+                fileInfo.FullPath,
+                contentType: fileInfo.ContentType,
+                enableRangeProcessing: true);
+        })
+        .RequireAuthorization(policy =>
+        {
+            policy.AddAuthenticationSchemes(DeviceAuthClaims.SchemeName);
+            policy.RequireAuthenticatedUser();
+        });
+
         return endpoints;
     }
 

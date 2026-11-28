@@ -61,6 +61,26 @@ public sealed record SyncJobUpdatedEvent(
     JoniBox.Cloud.Web.Data.Entities.SyncJobStatus Status,
     DateTimeOffset OccurredAt) : DeviceRealtimeEvent(HouseholdId, DeviceId, OccurredAt);
 
+public sealed record DeviceSyncProgressEvent(
+    Guid HouseholdId,
+    Guid DeviceId,
+    Guid JobId,
+    Guid? AlbumId,
+    string Stage,
+    string CurrentFile,
+    int CompletedFiles,
+    int TotalFiles,
+    long BytesDownloaded,
+    long BytesTotal,
+    int Percent,
+    DateTimeOffset OccurredAt) : DeviceRealtimeEvent(HouseholdId, DeviceId, OccurredAt);
+
+public sealed record LibraryUpdatedEvent(
+    Guid HouseholdId,
+    Guid DeviceId,
+    Guid? AlbumId,
+    DateTimeOffset OccurredAt) : DeviceRealtimeEvent(HouseholdId, DeviceId, OccurredAt);
+
 public sealed record DeviceRenamedEvent(
     Guid HouseholdId,
     Guid DeviceId,

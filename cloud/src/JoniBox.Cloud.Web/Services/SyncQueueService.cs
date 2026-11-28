@@ -17,6 +17,12 @@ public interface ISyncQueueService
         bool sendWakeupIfOnline = true,
         CancellationToken cancellationToken = default);
 
+    Task CancelPendingJobsAsync(
+        Guid deviceId,
+        Guid? albumId,
+        SyncJobType jobType,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<SyncJob>> GetPendingJobsForDeviceAsync(
         Guid deviceId,
         CancellationToken cancellationToken = default);
@@ -26,11 +32,27 @@ public interface ISyncQueueService
         Guid deviceId,
         CancellationToken cancellationToken = default);
 
+    Task ReportProgressAsync(
+        Guid deviceId,
+        Guid jobId,
+        Guid? albumId,
+        string stage,
+        string currentFile,
+        int completedFiles,
+        int totalFiles,
+        long bytesDownloaded,
+        long bytesTotal,
+        int percent,
+        CancellationToken cancellationToken = default);
+
     Task<bool> CompleteJobAsync(
         Guid deviceId,
         Guid jobId,
         bool succeeded,
         string? errorMessage = null,
+        Guid? reportedAlbumId = null,
+        int? syncedMetaVersion = null,
+        int? syncedContentVersion = null,
         CancellationToken cancellationToken = default);
 
     Task WakeDeviceIfPendingAsync(
@@ -160,6 +182,36 @@ public sealed class SyncQueueService : ISyncQueueService
         return job;
     }
 
+    public async Task CancelPendingJobsAsync(
+        Guid deviceId,
+        Guid? albumId,
+        SyncJobType jobType,
+        CancellationToken cancellationToken = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        var pending = await db.SyncJobs
+            .Where(j =>
+                j.DeviceId == deviceId &&
+                j.JobType == jobType &&
+                j.AlbumId == albumId &&
+                (j.Status == SyncJobStatus.Pending || j.Status == SyncJobStatus.InProgress))
+            .ToListAsync(cancellationToken);
+
+        if (pending.Count == 0)
+        {
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        foreach (var job in pending)
+        {
+            job.Status = SyncJobStatus.Cancelled;
+            job.UpdatedAt = now;
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<SyncJob>> GetPendingJobsForDeviceAsync(
         Guid deviceId,
         CancellationToken cancellationToken = default)
@@ -193,16 +245,98 @@ public sealed class SyncQueueService : ISyncQueueService
                 cancellationToken);
     }
 
+    public async Task ReportProgressAsync(
+        Guid deviceId,
+        Guid jobId,
+        Guid? albumId,
+        string stage,
+        string currentFile,
+        int completedFiles,
+        int totalFiles,
+        long bytesDownloaded,
+        long bytesTotal,
+        int percent,
+        CancellationToken cancellationToken = default)
+    {
+        var clampedPercent = Math.Clamp(percent, 0, 100);
+        var now = DateTimeOffset.UtcNow;
+
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        var job = await db.SyncJobs
+            .Include(j => j.Device)
+            .FirstOrDefaultAsync(j => j.Id == jobId && j.DeviceId == deviceId, cancellationToken);
+
+        Guid householdId;
+        var effectiveAlbumId = albumId ?? job?.AlbumId;
+
+        if (job is not null)
+        {
+            householdId = job.Device.HouseholdId;
+            if (job.Status == SyncJobStatus.Pending || job.Status == SyncJobStatus.InProgress)
+            {
+                job.Status = SyncJobStatus.InProgress;
+                job.ProgressPercent = clampedPercent;
+                job.UpdatedAt = now;
+            }
+        }
+        else
+        {
+            householdId = await db.Devices
+                .AsNoTracking()
+                .Where(d => d.Id == deviceId)
+                .Select(d => d.HouseholdId)
+                .FirstOrDefaultAsync(cancellationToken);
+        }
+
+        if (effectiveAlbumId.HasValue)
+        {
+            var link = await db.DeviceAlbums.FirstOrDefaultAsync(
+                da => da.DeviceId == deviceId && da.AlbumId == effectiveAlbumId.Value,
+                cancellationToken);
+
+            if (link is not null && link.SyncStatus != DeviceAlbumSyncStatus.PendingDelete)
+            {
+                link.SyncStatus = DeviceAlbumSyncStatus.Syncing;
+                link.SyncProgressPercent = clampedPercent;
+                link.LastError = null;
+                link.UpdatedAt = now;
+            }
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+
+        if (householdId != Guid.Empty)
+        {
+            _eventBus.Publish(new DeviceSyncProgressEvent(
+                householdId,
+                deviceId,
+                jobId,
+                effectiveAlbumId,
+                stage,
+                currentFile,
+                completedFiles,
+                totalFiles,
+                bytesDownloaded,
+                bytesTotal,
+                clampedPercent,
+                now));
+        }
+    }
+
     public async Task<bool> CompleteJobAsync(
         Guid deviceId,
         Guid jobId,
         bool succeeded,
         string? errorMessage = null,
+        Guid? reportedAlbumId = null,
+        int? syncedMetaVersion = null,
+        int? syncedContentVersion = null,
         CancellationToken cancellationToken = default)
     {
         await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
         var job = await db.SyncJobs
             .Include(j => j.Device)
+            .Include(j => j.Album)
             .FirstOrDefaultAsync(j => j.Id == jobId && j.DeviceId == deviceId, cancellationToken);
 
         if (job is null)
@@ -216,9 +350,67 @@ public sealed class SyncQueueService : ISyncQueueService
         job.ErrorMessage = succeeded ? null : errorMessage;
         job.Attempts += 1;
         job.UpdatedAt = now;
+
+        var effectiveAlbumId = job.AlbumId ?? reportedAlbumId ?? TryExtractAlbumIdFromPayload(job.PayloadJson);
+        var libraryChanged = false;
+
+        if (effectiveAlbumId.HasValue &&
+            job.JobType is SyncJobType.DownloadAlbum or SyncJobType.UpdateMeta or SyncJobType.UpdateCover or SyncJobType.DeleteAlbum)
+        {
+            var link = await db.DeviceAlbums.FirstOrDefaultAsync(
+                da => da.DeviceId == deviceId && da.AlbumId == effectiveAlbumId.Value,
+                cancellationToken);
+
+            if (link is not null)
+            {
+                if (job.JobType == SyncJobType.DeleteAlbum)
+                {
+                    if (succeeded)
+                    {
+                        db.DeviceAlbums.Remove(link);
+                    }
+                    else
+                    {
+                        link.SyncStatus = DeviceAlbumSyncStatus.Error;
+                        link.LastError = errorMessage ?? "Album konnte nicht von der Box entfernt werden.";
+                        link.UpdatedAt = now;
+                    }
+                }
+                else if (succeeded)
+                {
+                    link.SyncStatus = DeviceAlbumSyncStatus.Synced;
+                    link.SyncProgressPercent = 100;
+                    link.LastError = null;
+                    link.SyncedMetaVersion = Math.Max(
+                        link.SyncedMetaVersion,
+                        syncedMetaVersion ?? job.Album?.MetaVersion ?? 1);
+
+                    if (job.JobType == SyncJobType.DownloadAlbum)
+                    {
+                        link.SyncedContentVersion = Math.Max(
+                            link.SyncedContentVersion,
+                            syncedContentVersion ?? job.Album?.ContentVersion ?? 1);
+                    }
+                    link.UpdatedAt = now;
+                }
+                else
+                {
+                    link.SyncStatus = DeviceAlbumSyncStatus.Error;
+                    link.LastError = errorMessage ?? "Synchronisation fehlgeschlagen.";
+                    link.UpdatedAt = now;
+                }
+
+                libraryChanged = true;
+            }
+        }
+
         await db.SaveChangesAsync(cancellationToken);
 
         _eventBus.Publish(new SyncJobUpdatedEvent(job.Device.HouseholdId, deviceId, job.Id, job.Status, now));
+        if (libraryChanged)
+        {
+            _eventBus.Publish(new LibraryUpdatedEvent(job.Device.HouseholdId, deviceId, effectiveAlbumId, now));
+        }
 
         _logger.LogInformation(
             "SyncJob {JobId} ({JobType}) for device {DeviceId} finished with {Status}",
@@ -254,5 +446,31 @@ public sealed class SyncQueueService : ISyncQueueService
                 DeviceEnvelope.CreateCommand(DeviceActions.SyncWakeup),
                 cancellationToken);
         }
+    }
+
+    private static Guid? TryExtractAlbumIdFromPayload(string? payloadJson)
+    {
+        if (string.IsNullOrWhiteSpace(payloadJson))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(payloadJson);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                doc.RootElement.TryGetProperty("album_id", out var el) &&
+                el.ValueKind == JsonValueKind.String &&
+                Guid.TryParse(el.GetString(), out var parsed))
+            {
+                return parsed;
+            }
+        }
+        catch (JsonException)
+        {
+            // Ignore invalid payload.
+        }
+
+        return null;
     }
 }

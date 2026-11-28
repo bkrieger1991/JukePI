@@ -1,6 +1,7 @@
 @implements IDisposable
 @inject IHouseholdContext HouseholdContext
 @inject IQuotaService Quota
+@inject IDeviceEventBus EventBus
 
 @if (_snapshot is not null)
 {
@@ -30,6 +31,8 @@
     [Parameter] public string? Class { get; set; }
 
     private QuotaSnapshot? _snapshot;
+    private IDisposable? _eventSubscription;
+    private Guid? _subscribedHouseholdId;
 
     private Color ProgressColor => _snapshot?.UsedPercent switch
     {
@@ -57,7 +60,28 @@
             return;
         }
 
+        if (_subscribedHouseholdId != scope.HouseholdId || _eventSubscription is null)
+        {
+            _eventSubscription?.Dispose();
+            _subscribedHouseholdId = scope.HouseholdId;
+            _eventSubscription = EventBus.Subscribe(scope.HouseholdId, OnRealtimeEvent);
+        }
+
         _snapshot = await Quota.GetUsageAsync(scope.HouseholdId);
+    }
+
+    private void OnRealtimeEvent(DeviceRealtimeEvent realtimeEvent)
+    {
+        if (realtimeEvent is not LibraryUpdatedEvent)
+        {
+            return;
+        }
+
+        _ = InvokeAsync(async () =>
+        {
+            await LoadQuotaAsync();
+            StateHasChanged();
+        });
     }
 
     private async void OnContextChanged()
@@ -72,5 +96,6 @@
     public void Dispose()
     {
         HouseholdContext.StateChanged -= OnContextChanged;
+        _eventSubscription?.Dispose();
     }
 }
