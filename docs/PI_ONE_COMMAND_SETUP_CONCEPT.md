@@ -1,6 +1,6 @@
 # JoniBox – Vereinfachte Raspberry-Pi-Installation (1-Befehl-Setup)
 
-> **Status:** Geplant & abgestimmt (bereit zur Umsetzung)  
+> **Status:** Umgesetzt (Phasen S1–S4 abgeschlossen)  
 > **Ziel-Komponenten:** `cloud/` (.NET 10 Blazor + Minimal APIs + Docker), `scripts/` (Bootstrap- & Bundle-Skripte), `jonibox-install.sh`, `jonibox/config_manager.py`, `INSTALL.md`  
 > **Bezug:** Ergänzung zu [`docs/CLOUD_WEBAPP_CONCEPT.md`](CLOUD_WEBAPP_CONCEPT.md) (Phasen `C1`–`C8`)  
 > **Zielsetzung:** Ein frisch geflashter Raspberry Pi (Raspberry Pi OS with desktop, Bookworm) wird mit **einem einzigen, aus der Cloud-WebApp kopierten Terminal-Befehl** vollständig installiert, konfiguriert (Kiosk-Mode, Silent Boot, Plymouth, Piper TTS) und automatisch mit dem Haushalt gekoppelt.
@@ -601,7 +601,7 @@ Die Umsetzung erfolgt in **4 klar abgegrenzten Phasen**. Nach jeder Phase werden
      - Neue Testdatei `tests/test_pi_setup_bootstrap.py`: LF-Check & `bash -n` für `scripts/bootstrap-pi.sh` und `scripts/build_pi_bundle.sh`, CLI-Argument-Parsing-Tests, lokaler Mock-HTTP-Server-Test für Validate → Bundle-SHA-256-Check → Claim-Payload, sowie `JONIBOX_HOME`-Pfadauflösungs-Tests in Python.
 - **Exit Criteria:** `python -m unittest discover -s tests -v` vollständig grün; `bash -n` für alle Skripte erfolgreich.
 
-### Phase S4: Blazor-UI (`/pair`) mit Live-Feedback & Dokumentation `[PLANNED]`
+### Phase S4: Blazor-UI (`/pair`) mit Live-Feedback & Dokumentation `[DONE]`
 - **Aufgaben:**
   1. `cloud/src/JoniBox.Cloud.Web/Components/Pages/Pair.razor` um `MudTabs` erweitern:
      - Tab 0: *„Neue Box einrichten“* (Formular, Generator, Copy-Box, Live-Status via `IDeviceEventBus` inkl. `IDisposable`, Liste offener Setup-Tokens + Widerrufen).
