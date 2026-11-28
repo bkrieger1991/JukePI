@@ -586,7 +586,7 @@ Die Umsetzung erfolgt in **4 klar abgegrenzten Phasen**. Nach jeder Phase werden
      - `POST /api/setup/claim` Ende-zu-Ende: liefert `device_token`, sofortige WSS-Verbindung zu `/ws/device` mit diesem Token funktioniert, zweiter Claim gibt 401.
 - **Exit Criteria:** `dotnet test cloud/JoniBox.Cloud.sln` grün; `scripts/build_pi_bundle.sh` baut ein valides Archiv; `docker build -f cloud/Dockerfile .` (falls Docker lokal verfügbar) baut fehlerfrei.
 
-### Phase S3: Bootstrap-Skript & Härtung von `jonibox-install.sh` / `config_manager.py` `[PLANNED]`
+### Phase S3: Bootstrap-Skript & Härtung von `jonibox-install.sh` / `config_manager.py` `[DONE]`
 - **Aufgaben:**
   1. `scripts/bootstrap-pi.sh` vollständig implementieren (alle 7 Schritte aus Abschnitt 6.2, strikt LF, `set -euo pipefail`, saubere deutsche/englische Statusausgaben, `sudo`-Handling bei `curl | bash`, Fail-Fast-Validate, SHA-256-Check, Piper-Resilienz, Claim + `device_credentials.json` `0600`, 10s-Reboot-Countdown).
   2. `jonibox-install.sh` erweitern:
