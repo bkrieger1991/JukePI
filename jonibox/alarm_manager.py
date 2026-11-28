@@ -185,8 +185,12 @@ class AlarmEntry:
                 raise
             sound = ""
 
-        if strict and "target_volume" in data:
-            vol_raw = data.get("target_volume")
+        vol_source = data.get("target_volume")
+        if vol_source is None and "volume" in data:
+            vol_source = data.get("volume")
+
+        if strict and ("target_volume" in data or "volume" in data):
+            vol_raw = vol_source
             if isinstance(vol_raw, bool):
                 raise ValueError("Lautstärke muss eine Zahl zwischen 5 und 100 sein.")
             try:
@@ -203,7 +207,7 @@ class AlarmEntry:
             time=time_str,
             weekdays=weekdays,
             sound=sound,
-            target_volume=_clamp_int(data.get("target_volume"), 55, 5, 100),
+            target_volume=_clamp_int(vol_source, 55, 5, 100),
             fade_in_seconds=_clamp_int(data.get("fade_in_seconds"), 30, 0, 120),
             snooze_minutes=_clamp_int(data.get("snooze_minutes"), 5, 1, 30),
             max_snooze_count=_clamp_int(data.get("max_snooze_count"), 3, 0, 10),
@@ -450,6 +454,31 @@ class AlarmManager:
                 self.save()
                 return AlarmEntry.from_dict(updated.to_dict())
             return None
+
+    def replace_alarms(self, alarms_data: list[dict[str, Any]]) -> list[AlarmEntry]:
+        """Atomically replace all configured alarms from cloud sync and persist alarms.json."""
+        if not isinstance(alarms_data, list):
+            raise ValueError("Wecker-Liste muss ein Array sein.")
+
+        replaced: list[AlarmEntry] = []
+        seen_ids: set[str] = set()
+        for raw_item in alarms_data:
+            entry = AlarmEntry.from_dict(raw_item, strict=False)
+            if entry.id in seen_ids:
+                entry.id = f"{entry.id}-{uuid.uuid4().hex[:4]}"
+            seen_ids.add(entry.id)
+            replaced.append(entry)
+
+        with self._lock:
+            existing_by_id = {item.id: item.to_dict() for item in self._alarms}
+            new_by_id = {item.id: item.to_dict() for item in replaced}
+            for alarm_id in list(self._last_fired_key.keys()):
+                if alarm_id not in new_by_id or new_by_id[alarm_id] != existing_by_id.get(alarm_id):
+                    self._last_fired_key.pop(alarm_id, None)
+
+            self._alarms = replaced
+            self.save()
+            return [AlarmEntry.from_dict(item.to_dict()) for item in self._alarms]
 
     def delete_alarm(self, alarm_id: str) -> bool:
         """Delete an alarm by ID and persist alarms.json."""

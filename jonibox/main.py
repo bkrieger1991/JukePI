@@ -21,7 +21,9 @@ from jonibox.alarm_manager import AlarmManager
 from jonibox.announcement_manager import AnnouncementManager
 from jonibox.audio_engine import AudioEngine
 from jonibox.cloud.cloud_client import CloudClient
+from jonibox.cloud.command_handler import CommandHandler
 from jonibox.cloud.credentials import CredentialsStore
+from jonibox.cloud.sync_manager import SyncManager
 from jonibox.config_manager import (
     ConfigManager,
     resolve_alarms_dir,
@@ -100,12 +102,29 @@ def main() -> int:
     )
 
     credentials_store = CredentialsStore(path=resolve_credentials_path())
+    command_handler = CommandHandler(
+        config_manager=config_manager,
+        library_scanner=library_scanner,
+        state_machine=state_machine,
+        alarm_manager=alarm_manager,
+    )
+    sync_manager = SyncManager(
+        config_manager=config_manager,
+        credentials_store=credentials_store,
+        command_handler=command_handler,
+    )
+    command_handler.sync_wakeup_callback = sync_manager.trigger_sync
+
     cloud_client = CloudClient(
         config_manager=config_manager,
         credentials_store=credentials_store,
         state_machine=state_machine,
         alarm_manager=alarm_manager,
+        command_handler=command_handler,
+        sync_manager=sync_manager,
     )
+    command_handler.event_sender = cloud_client.send_event
+    sync_manager.event_sender = cloud_client.send_event
 
     rfid_service = RFIDService(
         on_tag_placed=state_machine.on_tag_placed,

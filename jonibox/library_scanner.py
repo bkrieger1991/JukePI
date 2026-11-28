@@ -221,6 +221,7 @@ class Album:
     stream_url: Optional[str] = None
     stations: list[RadioStation] = field(default_factory=list)
     tracks: list[TrackMetadata] = field(default_factory=list)
+    album_id: str = ""
 
     def __post_init__(self) -> None:
         """Ensure non-radio albums always expose derived TrackMetadata entries."""
@@ -293,7 +294,7 @@ class LibraryScanner:
             return dict(discovered_by_tag)
 
         for root, dirs, files in os.walk(self.music_dir):
-            dirs.sort()
+            dirs[:] = sorted(d for d in dirs if not d.startswith("."))
             if "album.json" not in files:
                 continue
 
@@ -325,6 +326,7 @@ class LibraryScanner:
 
         raw_tag = data.get("tag_id")
         tag_id = normalize_tag_id(str(raw_tag)) if raw_tag is not None else ""
+        album_id = str(data.get("album_id") or "").strip()
 
         folder_name = os.path.basename(album_dir)
         titel = str(data.get("titel") or folder_name).strip() or folder_name
@@ -357,6 +359,7 @@ class LibraryScanner:
                 media_type="radio",
                 stream_url=stations[0].stream_url,
                 stations=stations,
+                album_id=album_id,
             )
 
         audio_files = self._collect_audio_files(album_dir)
@@ -402,6 +405,7 @@ class LibraryScanner:
             saved_track_index=saved_track_index,
             saved_time_pos=saved_time_pos,
             tracks=tracks,
+            album_id=album_id,
         )
 
     def _collect_audio_files(self, album_dir: str) -> list[str]:
@@ -455,11 +459,14 @@ class LibraryScanner:
             return list(self._albums_by_folder.values())
 
     def find_album(self, album_id: str) -> Optional[Album]:
-        """Find an album (assigned or unassigned) by tag_id, relative folder, or folder basename."""
+        """Find an album (assigned or unassigned) by cloud album_id, tag_id, relative folder, or folder basename."""
         clean_id = str(album_id or "").strip()
         if not clean_id:
             return None
         with self._lock:
+            for album in self._albums_by_folder.values():
+                if album.album_id and album.album_id == clean_id:
+                    return album
             if clean_id in self._library:
                 return self._library[clean_id]
             if clean_id in self._albums_by_folder:
@@ -468,6 +475,58 @@ class LibraryScanner:
                 if os.path.basename(os.path.normpath(album.path)) == clean_id:
                     return album
             return None
+
+    def reset_audiobook_progress(self, album: Album) -> bool:
+        """Reset saved_track_index and saved_time_pos to 0 in album.json for the given album."""
+        with self._lock:
+            album.saved_track_index = 0
+            album.saved_time_pos = 0.0
+            target_norm = os.path.normpath(album.path)
+            for candidate in list(self._albums_by_folder.values()) + list(self._library.values()):
+                if os.path.normpath(candidate.path) == target_norm:
+                    candidate.saved_track_index = 0
+                    candidate.saved_time_pos = 0.0
+
+            manifest_path = os.path.join(album.path, "album.json")
+            manifest: dict[str, Any] = {}
+            if os.path.isfile(manifest_path):
+                try:
+                    with open(manifest_path, "r", encoding="utf-8") as handle:
+                        parsed = json.load(handle)
+                    if isinstance(parsed, dict):
+                        manifest = parsed
+                except (OSError, json.JSONDecodeError):
+                    manifest = {}
+
+            manifest["tag_id"] = album.tag_id
+            manifest["titel"] = album.titel
+            manifest["interpret"] = album.interpret
+            if album.album_id:
+                manifest["album_id"] = album.album_id
+            if album.audiobook:
+                manifest["audiobook"] = True
+            manifest["saved_track_index"] = 0
+            manifest["saved_time_pos"] = 0.0
+
+            tmp_path: Optional[str] = None
+            try:
+                os.makedirs(album.path, exist_ok=True)
+                fd, tmp_path = tempfile.mkstemp(prefix=".album_", suffix=".tmp", dir=album.path)
+                with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                    json.dump(manifest, handle, indent=2, ensure_ascii=False)
+                    handle.write("\n")
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                os.replace(tmp_path, manifest_path)
+                return True
+            except OSError as exc:
+                logger.warning("Failed to reset audiobook progress in %s: %s", manifest_path, exc)
+                if tmp_path and os.path.exists(tmp_path):
+                    try:
+                        os.remove(tmp_path)
+                    except OSError:
+                        pass
+                return False
 
     def save_audiobook_progress(self, tag_id: str, track_index: int, time_pos: float) -> bool:
         """Persist track index and second offset into an audiobook's album.json."""
@@ -506,6 +565,8 @@ class LibraryScanner:
             manifest["tag_id"] = album.tag_id
             manifest["titel"] = album.titel
             manifest["interpret"] = album.interpret
+            if album.album_id:
+                manifest["album_id"] = album.album_id
             manifest["audiobook"] = True
             manifest["saved_track_index"] = clamped_track
             manifest["saved_time_pos"] = clamped_pos

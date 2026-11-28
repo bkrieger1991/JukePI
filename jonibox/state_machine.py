@@ -1,18 +1,24 @@
 """Central deterministic playback and display state machine for JoniBox."""
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from enum import Enum
 import logging
 import os
 import re
 import threading
 import time
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from jonibox.alarm_manager import AlarmEntry, AlarmManager
 from jonibox.announcement_manager import AnnouncementManager
 from jonibox.audio_engine import AudioEngine
+from jonibox.cloud.protocol import (
+    ACTION_PROGRESS_UPDATED,
+    ACTION_STATISTICS_DELTA,
+    ACTION_STATUS_SNAPSHOT,
+    ACTION_UNKNOWN_TAG_SCANNED,
+)
 from jonibox.config_manager import (
     ConfigManager,
     DisplayConfig,
@@ -21,7 +27,7 @@ from jonibox.config_manager import (
 )
 from jonibox.display_manager import DisplayManager
 from jonibox.library_scanner import Album, LibraryScanner, RadioStation
-from jonibox.statistics_manager import StatisticsManager
+from jonibox.statistics_manager import AlbumStatistics, StatisticsManager
 
 logger = logging.getLogger(__name__)
 
@@ -196,6 +202,11 @@ class StateMachine:
         self._pending_alarm: Optional[AlarmEntry] = None
         self._last_alarm_check_second: int = -1
 
+        self._cloud_event_sink: Optional[Callable[[str, dict[str, Any]], Any]] = None
+        self._last_status_fingerprint: Optional[tuple[Any, ...]] = None
+        self._last_status_push_time: float = 0.0
+        self.statistics_manager.on_stats_saved = self._on_statistics_saved
+
         self.audio_engine.max_hardware_limit = self._applied_hardware_limit
         self.audio_engine.virtual_volume = self.volume_val
         if hasattr(self.audio_engine, "normalization_config"):
@@ -206,6 +217,100 @@ class StateMachine:
             self.audio_engine._applied_replaygain_props = (
                 self.audio_engine.build_mpv_replaygain_properties(config.audio_normalization)
             )
+
+    def set_cloud_event_sink(
+        self,
+        sink: Optional[Callable[[str, dict[str, Any]], Any]],
+    ) -> None:
+        """Attach or detach an outbound cloud event sink callback(action, payload)."""
+        with self._lock:
+            self._cloud_event_sink = sink
+            self._last_status_fingerprint = None
+            self._last_status_push_time = 0.0
+
+    def _emit_cloud_event(self, action: str, payload: dict[str, Any]) -> None:
+        """Forward a cloud event to the attached sink without raising."""
+        sink = self._cloud_event_sink
+        if sink is None:
+            return
+        try:
+            sink(action, payload)
+        except Exception as exc:
+            logger.debug("Cloud event sink failed for %s: %s", action, exc)
+
+    def _on_statistics_saved(self, album: Album, stats: AlbumStatistics) -> None:
+        """Emit STATISTICS_DELTA whenever album statistics are persisted."""
+        if self._cloud_event_sink is None:
+            return
+        self._emit_cloud_event(
+            ACTION_STATISTICS_DELTA,
+            {
+                "albums": [
+                    {
+                        "album_id": album.album_id,
+                        "tag_id": album.tag_id,
+                        "titel": album.titel,
+                        "interpret": album.interpret,
+                        "album_stats": stats.album_stats.to_dict(),
+                        "tracks": {
+                            filename: track.to_dict()
+                            for filename, track in stats.tracks.items()
+                        },
+                    }
+                ]
+            },
+        )
+
+    def _status_fingerprint(self, snapshot: dict[str, Any]) -> tuple[Any, ...]:
+        alarm_info = snapshot.get("alarm") if isinstance(snapshot.get("alarm"), dict) else {}
+        ann_info = (
+            snapshot.get("announcement")
+            if isinstance(snapshot.get("announcement"), dict)
+            else {}
+        )
+        return (
+            snapshot.get("screen_mode"),
+            snapshot.get("is_playing"),
+            snapshot.get("is_bedtime"),
+            snapshot.get("is_sleeping"),
+            snapshot.get("tag_present"),
+            snapshot.get("current_tag"),
+            snapshot.get("last_unknown_tag"),
+            snapshot.get("error_message"),
+            snapshot.get("radio_state"),
+            snapshot.get("station_name"),
+            snapshot.get("station_index"),
+            snapshot.get("track_title"),
+            snapshot.get("track_artist"),
+            snapshot.get("track_album"),
+            snapshot.get("track_index"),
+            snapshot.get("virtual_volume"),
+            snapshot.get("max_hardware_limit"),
+            alarm_info.get("state"),
+            alarm_info.get("active_alarm_id"),
+            ann_info.get("active"),
+            ann_info.get("phase"),
+        )
+
+    def _maybe_emit_status_snapshot(
+        self,
+        now: Optional[float] = None,
+        force: bool = False,
+    ) -> None:
+        """Emit STATUS_SNAPSHOT when state changed or periodically while playing."""
+        if self._cloud_event_sink is None:
+            return
+        current_time = time.time() if now is None else float(now)
+        snapshot = self.get_status_snapshot(current_time)
+        fingerprint = self._status_fingerprint(snapshot)
+        periodic_playing = (
+            self.is_playing
+            and (current_time - self._last_status_push_time) >= 5.0
+        )
+        if force or fingerprint != self._last_status_fingerprint or periodic_playing:
+            self._last_status_fingerprint = fingerprint
+            self._last_status_push_time = current_time
+            self._emit_cloud_event(ACTION_STATUS_SNAPSHOT, snapshot)
 
     def _reset_radio_state(self) -> None:
         """Reset all transient live web radio playback and reconnect state."""
@@ -355,7 +460,9 @@ class StateMachine:
                 max_limit = cfg.volume.max_hardware_limit
 
             self._applied_hardware_limit = max_limit
-            return self.audio_engine.set_virtual_volume(clamped, max_limit)
+            real_vol = self.audio_engine.set_virtual_volume(clamped, max_limit)
+            self._maybe_emit_status_snapshot()
+            return real_vol
 
     def _persist_audiobook_progress(self, now: Optional[float] = None) -> None:
         """Persist current track index and timestamp to album.json for audiobooks."""
@@ -368,6 +475,15 @@ class StateMachine:
                 self.saved_time_pos,
             )
             self._last_audiobook_save_time = time.time() if now is None else float(now)
+            self._emit_cloud_event(
+                ACTION_PROGRESS_UPDATED,
+                {
+                    "album_id": self.current_album.album_id,
+                    "tag_id": self.current_album.tag_id,
+                    "saved_track_index": self.saved_track_index,
+                    "saved_time_pos": round(self.saved_time_pos, 2),
+                },
+            )
 
     @staticmethod
     def _resolve_track_index(
@@ -808,6 +924,7 @@ class StateMachine:
                 active.alarm.max_snooze_count,
                 active.alarm.snooze_minutes,
             )
+            self._maybe_emit_status_snapshot(now=current_time)
             return True
 
     def dismiss_alarm(self, now: Optional[float] = None) -> bool:
@@ -827,6 +944,7 @@ class StateMachine:
             self.volume_val = active.previous_virtual_volume
             self.audio_engine.set_virtual_volume(self.volume_val, max_limit)
             logger.info("Dismissed alarm '%s'.", active.alarm.id)
+            self._maybe_emit_status_snapshot(now=current_time)
             return True
 
     def _update_active_alarm(self, current_time: float) -> None:
@@ -970,6 +1088,7 @@ class StateMachine:
                             now=current_time,
                             is_playing=self.is_playing,
                         )
+                        self._maybe_emit_status_snapshot(now=current_time)
                         return
 
                     self._reset_radio_state()
@@ -1037,6 +1156,18 @@ class StateMachine:
                     self.is_playing = False
                     self.unknown_tag_display = normalized_id
                     self.last_unknown_tag = normalized_id
+                    scanned_at = (
+                        datetime.fromtimestamp(current_time, tz=timezone.utc)
+                        .isoformat()
+                        .replace("+00:00", "Z")
+                    )
+                    self._emit_cloud_event(
+                        ACTION_UNKNOWN_TAG_SCANNED,
+                        {
+                            "tag_id": normalized_id,
+                            "scanned_at": scanned_at,
+                        },
+                    )
             else:
                 if was_removed_past_grace:
                     self.statistics_manager.end_album_session(
@@ -1079,6 +1210,7 @@ class StateMachine:
                         self.saved_time_pos,
                         now=current_time,
                     )
+            self._maybe_emit_status_snapshot(now=current_time)
 
     def on_tag_removed(self, tag_id: str = "", now: Optional[float] = None) -> None:
         """Handle debounced removal of the active NFC tile."""
@@ -1098,6 +1230,7 @@ class StateMachine:
                 return
             self._pause_and_save_position(now=current_time)
             logger.info("Tag %s removed -> playback paused at %.1fs.", tag_id, self.saved_time_pos)
+            self._maybe_emit_status_snapshot(now=current_time)
 
     def get_time_since_removal(self, now: Optional[float] = None) -> float:
         """Return elapsed seconds since tag removal, or 0.0 if a tag is present."""
@@ -1204,6 +1337,7 @@ class StateMachine:
 
             if self._active_alarm is not None:
                 self._update_active_alarm(current_time)
+                self._maybe_emit_status_snapshot(now=current_time)
                 return
 
             if self.is_bedtime(current_time):
@@ -1216,6 +1350,7 @@ class StateMachine:
                     duration=self.duration,
                 )
                 self.display_manager.update(is_active_playback=False, now=current_time)
+                self._maybe_emit_status_snapshot(now=current_time)
                 return
 
             if (
@@ -1272,6 +1407,7 @@ class StateMachine:
                     )
 
             if not self.should_show_player(current_time):
+                self._maybe_emit_status_snapshot(now=current_time)
                 return
             if current_time - self.last_poll_time <= self.STATUS_POLL_INTERVAL_SECONDS:
                 return
@@ -1384,6 +1520,7 @@ class StateMachine:
                     is_playing=(self.is_playing and self.radio_state == "live"),
                     mpv_paused=valid_paused,
                 )
+                self._maybe_emit_status_snapshot(now=current_time)
                 return
 
             if not is_scrubbing:
@@ -1421,6 +1558,7 @@ class StateMachine:
             self.track_title = status.media_title if status.media_title else "Titel lädt..."
             self.track_artist = status.artist if status.artist else (album.interpret if album else "")
             self.track_album = status.album if status.album else (album.titel if album else "")
+            self._maybe_emit_status_snapshot(now=current_time)
 
     def toggle_play_pause(self, now: Optional[float] = None) -> None:
         """Toggle playback pause state when controls are unlocked."""
@@ -1694,6 +1832,7 @@ class StateMachine:
             self.volume_val = max(0.0, min(100.0, self.volume_val + float(delta)))
             cfg.volume.current_virtual_volume = int(round(self.volume_val))
             self.audio_engine.add_volume(delta)
+            self._maybe_emit_status_snapshot(now=now)
 
     def volume_up(self, now: Optional[float] = None) -> None:
         """Increase playback virtual volume by 5 steps when controls are unlocked."""
@@ -1907,6 +2046,15 @@ class StateMachine:
                         0.0,
                         now=current_time,
                     )
+                self._emit_cloud_event(
+                    ACTION_PROGRESS_UPDATED,
+                    {
+                        "album_id": self.current_album.album_id,
+                        "tag_id": self.current_album.tag_id,
+                        "saved_track_index": 0,
+                        "saved_time_pos": 0.0,
+                    },
+                )
 
     def shutdown(self, now: Optional[float] = None) -> None:
         """Persist active audiobook progress and finalize open playback statistics."""

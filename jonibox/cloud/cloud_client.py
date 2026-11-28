@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import os
 import random
 import shutil
 import threading
@@ -17,10 +18,12 @@ from jonibox.cloud.pairing_client import PairingClient, PairingError, PairingSta
 from jonibox.cloud.protocol import (
     ACTION_DEVICE_HELLO,
     ACTION_HEARTBEAT,
+    ACTION_STATUS_SNAPSHOT,
     CLOSE_CODE_DEVICE_REVOKED,
     TYPE_COMMAND,
     CloudEnvelope,
 )
+from jonibox.cloud.wifi_info import get_wifi_status
 from jonibox.config_manager import ConfigManager, resolve_music_dir
 
 logger = logging.getLogger(__name__)
@@ -66,6 +69,8 @@ class CloudClient:
         state_machine: Any = None,
         alarm_manager: Any = None,
         command_handler: Optional[Callable[[CloudEnvelope], Optional[CloudEnvelope]]] = None,
+        sync_manager: Any = None,
+        wifi_status_provider: Optional[Callable[[], dict[str, Any]]] = None,
         pairing_client_factory: Optional[Callable[[str], PairingClient]] = None,
         ws_connect: Any = None,
         hardware_id: Optional[str] = None,
@@ -78,12 +83,19 @@ class CloudClient:
         self.state_machine: Any = state_machine
         self.alarm_manager: Any = alarm_manager
         self.command_handler = command_handler
+        self.sync_manager: Any = sync_manager
+        self._wifi_status_provider: Callable[[], dict[str, Any]] = (
+            wifi_status_provider or get_wifi_status
+        )
         self._pairing_client_factory = pairing_client_factory or (lambda url: PairingClient(url))
         self._ws_connect = ws_connect or websockets.connect
         self.hardware_id: str = hardware_id or get_hardware_id()
         self.software_version: str = software_version
         self.pairing_poll_interval: float = max(0.05, float(pairing_poll_interval))
         self.pairing_retry_interval: float = max(0.05, float(pairing_retry_interval))
+
+        if self.state_machine is not None and hasattr(self.state_machine, "set_cloud_event_sink"):
+            self.state_machine.set_cloud_event_sink(self.send_event)
 
         self._thread: Optional[threading.Thread] = None
         self._loop: Optional[asyncio.AbstractEventLoop] = None
@@ -148,7 +160,14 @@ class CloudClient:
         if not self._connected or loop is None or queue is None or loop.is_closed():
             return False
 
-        envelope = CloudEnvelope.make_event(action, payload)
+        effective_payload = dict(payload or {})
+        if action == ACTION_STATUS_SNAPSHOT and "wifi" not in effective_payload:
+            try:
+                effective_payload["wifi"] = self._wifi_status_provider()
+            except Exception:
+                pass
+
+        envelope = CloudEnvelope.make_event(action, effective_payload)
         try:
             loop.call_soon_threadsafe(queue.put_nowait, envelope)
             return True
@@ -357,6 +376,9 @@ class CloudClient:
                 hello = CloudEnvelope.make_event(ACTION_DEVICE_HELLO, self._build_hello_payload())
                 await ws.send(hello.to_json())
 
+                if self.sync_manager is not None and hasattr(self.sync_manager, "trigger_sync"):
+                    self.sync_manager.trigger_sync()
+
                 recv_task = asyncio.create_task(self._recv_loop(ws))
                 send_task = asyncio.create_task(self._send_loop(ws))
                 hb_task = asyncio.create_task(self._heartbeat_loop(ws))
@@ -460,33 +482,74 @@ class CloudClient:
         cfg = self.config_manager.get_config()
 
         alarm_sounds: list[dict[str, Any]] = []
-        if self.alarm_manager is not None and hasattr(self.alarm_manager, "list_sounds"):
+        if self.alarm_manager is not None:
             try:
-                alarm_sounds = list(self.alarm_manager.list_sounds())
+                if hasattr(self.alarm_manager, "list_available_sounds"):
+                    for sound in self.alarm_manager.list_available_sounds():
+                        alarm_sounds.append(
+                            {
+                                "id": sound.filename,
+                                "name": sound.label,
+                                "filename": sound.filename,
+                            }
+                        )
+                elif hasattr(self.alarm_manager, "list_sounds"):
+                    alarm_sounds = list(self.alarm_manager.list_sounds())
             except Exception:
                 alarm_sounds = []
+
+        wifi_info: dict[str, Any] = {}
+        try:
+            wifi_info = self._wifi_status_provider()
+        except Exception:
+            wifi_info = {}
 
         status: dict[str, Any] = {}
         if self.state_machine is not None and hasattr(self.state_machine, "get_status_snapshot"):
             try:
-                status = self.state_machine.get_status_snapshot()
+                status = dict(self.state_machine.get_status_snapshot())
             except Exception:
                 status = {}
+        if wifi_info:
+            status["wifi"] = wifi_info
+
+        installed_albums: list[dict[str, Any]] = []
+        scanner = getattr(self.state_machine, "library_scanner", None)
+        if scanner is not None and hasattr(scanner, "get_library_entries"):
+            try:
+                for album in scanner.get_library_entries():
+                    installed_albums.append(
+                        {
+                            "album_id": getattr(album, "album_id", ""),
+                            "folder": os.path.basename(os.path.normpath(album.path)),
+                            "meta_version": 1,
+                            "content_version": 1,
+                        }
+                    )
+            except Exception:
+                installed_albums = []
 
         return {
             "software_version": self.software_version,
             "disk_free_bytes": free_bytes,
             "disk_total_bytes": total_bytes,
             "config_version": cfg.version,
+            "config": cfg.to_dict(),
             "alarms_version": 1,
             "alarm_sounds": alarm_sounds,
-            "installed_albums": [],
+            "installed_albums": installed_albums,
             "status": status,
         }
 
     def _build_heartbeat_payload(self) -> dict[str, Any]:
         free_bytes, total_bytes = _get_disk_usage(resolve_music_dir())
+        wifi_info: dict[str, Any] = {}
+        try:
+            wifi_info = self._wifi_status_provider()
+        except Exception:
+            wifi_info = {}
         return {
+            "wifi": wifi_info,
             "uptime_seconds": int(max(0.0, time.monotonic() - self._started_monotonic)),
             "disk_free_bytes": free_bytes,
             "disk_total_bytes": total_bytes,

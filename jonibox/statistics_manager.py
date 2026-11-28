@@ -9,7 +9,7 @@ import os
 import tempfile
 import threading
 import time
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from jonibox.library_scanner import (
     Album,
@@ -249,13 +249,17 @@ class _ActiveTrackSession:
 class StatisticsManager:
     """Tracks listening sessions and atomically persists per-album statistics.json files."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        on_stats_saved: Optional[Callable[[Album, AlbumStatistics], None]] = None,
+    ) -> None:
         self._lock = threading.RLock()
         self._current_album: Optional[Album] = None
         self._current_stats: Optional[AlbumStatistics] = None
         self._active_track_session: Optional[_ActiveTrackSession] = None
         self._album_session_qualified: bool = False
         self._last_autosave_time: float = 0.0
+        self.on_stats_saved: Optional[Callable[[Album, AlbumStatistics], None]] = on_stats_saved
 
     def load_album_statistics(self, album: Album) -> AlbumStatistics:
         """Load statistics.json from album.path or return initialized defaults."""
@@ -343,6 +347,11 @@ class StatisticsManager:
         saved = self.save_album_statistics(self._current_album.path, self._current_stats)
         if saved:
             self._last_autosave_time = current_time
+            if self.on_stats_saved is not None:
+                try:
+                    self.on_stats_saved(self._current_album, copy.deepcopy(self._current_stats))
+                except Exception as exc:
+                    logger.debug("on_stats_saved callback failed: %s", exc)
         return saved
 
     def _mark_track_completed(self, session: _ActiveTrackSession) -> bool:
