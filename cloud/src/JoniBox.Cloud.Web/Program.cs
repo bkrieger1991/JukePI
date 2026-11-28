@@ -87,6 +87,7 @@ builder.Services.AddScoped<IDeviceCommandService, DeviceCommandService>();
 builder.Services.AddScoped<IAlarmService, AlarmService>();
 builder.Services.AddScoped<IAnnouncementService, AnnouncementService>();
 builder.Services.AddScoped<ILibraryService, LibraryService>();
+builder.Services.AddScoped<IBackupService, BackupService>();
 builder.Services.AddScoped<IRadioBrowserProvider, RadioBrowserProvider>();
 builder.Services.AddScoped<ICoverLookupService, CoverLookupService>();
 builder.Services.AddScoped<IReplayGainService, ReplayGainService>();
@@ -247,6 +248,7 @@ app.MapAnnouncementEndpoints();
 app.MapMediaEndpoints();
 app.MapUploadEndpoints();
 app.MapImporterEndpoints();
+app.MapBackupEndpoints();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 
