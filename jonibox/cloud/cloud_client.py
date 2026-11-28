@@ -14,6 +14,7 @@ import websockets
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from jonibox.cloud.credentials import CredentialsStore, DeviceCredentials, get_hardware_id
+from jonibox.cloud.ota_updater import read_installed_bundle_sha256
 from jonibox.cloud.pairing_client import PairingClient, PairingError, PairingState
 from jonibox.cloud.protocol import (
     ACTION_DEVICE_HELLO,
@@ -22,13 +23,14 @@ from jonibox.cloud.protocol import (
     CLOSE_CODE_DEVICE_REVOKED,
     TYPE_COMMAND,
     CloudEnvelope,
+    build_installed_albums_inventory,
 )
 from jonibox.cloud.wifi_info import get_wifi_status
-from jonibox.config_manager import ConfigManager, resolve_music_dir
+from jonibox.config_manager import ConfigManager, resolve_jonibox_home, resolve_music_dir
 
 logger = logging.getLogger(__name__)
 
-SOFTWARE_VERSION: str = "3.1.0"
+SOFTWARE_VERSION: str = "3.2.0"
 BACKOFF_SCHEDULE_SECONDS: tuple[float, ...] = (1.0, 2.0, 5.0, 10.0, 30.0, 60.0)
 
 
@@ -513,24 +515,12 @@ class CloudClient:
         if wifi_info:
             status["wifi"] = wifi_info
 
-        installed_albums: list[dict[str, Any]] = []
         scanner = getattr(self.state_machine, "library_scanner", None)
-        if scanner is not None and hasattr(scanner, "get_library_entries"):
-            try:
-                for album in scanner.get_library_entries():
-                    installed_albums.append(
-                        {
-                            "album_id": getattr(album, "album_id", ""),
-                            "folder": os.path.basename(os.path.normpath(album.path)),
-                            "meta_version": getattr(album, "meta_version", 1),
-                            "content_version": getattr(album, "content_version", 1),
-                        }
-                    )
-            except Exception:
-                installed_albums = []
+        installed_albums = build_installed_albums_inventory(scanner)
 
         return {
             "software_version": self.software_version,
+            "installed_bundle_sha256": read_installed_bundle_sha256(resolve_jonibox_home()),
             "disk_free_bytes": free_bytes,
             "disk_total_bytes": total_bytes,
             "config_version": cfg.version,

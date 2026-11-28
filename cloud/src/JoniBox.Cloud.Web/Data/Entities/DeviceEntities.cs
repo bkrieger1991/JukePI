@@ -10,12 +10,14 @@ public sealed class Device
     public bool IsOnline { get; set; }
     public DateTimeOffset? LastSeenAt { get; set; }
     public string SoftwareVersion { get; set; } = string.Empty;
+    public string InstalledBundleSha256 { get; set; } = string.Empty;
     public long? DiskFreeBytes { get; set; }
     public long? DiskTotalBytes { get; set; }
     public string DesiredConfigJson { get; set; } = "{}";
     public int DesiredConfigVersion { get; set; }
     public string ReportedStatusJson { get; set; } = "{}";
     public string AlarmSoundsJson { get; set; } = "[]";
+    public string ReportedLibraryJson { get; set; } = "[]";
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
     public Household Household { get; set; } = null!;

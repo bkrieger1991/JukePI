@@ -7,6 +7,7 @@
 @inject IQuotaService Quota
 @inject IPairingService PairingService
 @inject IDeviceCommandService CommandService
+@inject IDeviceOtaService OtaService
 @inject IAlarmService AlarmService
 @inject ISyncQueueService SyncQueue
 @inject IDeviceEventBus EventBus
@@ -123,6 +124,65 @@ else
                         @_pendingSyncCount Änderung(en) in Warteschlange
                     </MudChip>
                 }
+            </div>
+        </MudAlert>
+    }
+
+    @* OTA Software-Update Banner *@
+    @if (_otaStatus is not null && _otaStatus.ActiveJobStatus is SyncJobStatus.InProgress or SyncJobStatus.Pending)
+    {
+        var pct = _liveOtaProgress?.Percent ?? _otaStatus.ActiveJobProgressPercent;
+        <MudPaper Class="pa-4 mb-4" Elevation="1" Style="border: 1px solid #3B82F6; background: rgba(59, 130, 246, 0.08);">
+            <MudStack Spacing="2">
+                <div class="d-flex flex-wrap align-center justify-space-between gap-2">
+                    <div class="d-flex align-center gap-2">
+                        <MudIcon Icon="@Icons.Material.Rounded.SystemUpdateAlt" Color="Color.Primary" />
+                        <div>
+                            <MudText Typo="Typo.subtitle2" Style="font-weight: 700;">
+                                OTA-Update auf v@_otaStatus.TargetVersion für „@_selectedDevice.Name“
+                            </MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                @GetDashboardOtaStageLabel()
+                            </MudText>
+                        </div>
+                    </div>
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" Href="/settings">
+                        Details
+                    </MudButton>
+                </div>
+                <MudProgressLinear Value="@pct"
+                                   Indeterminate="@(_otaStatus.ActiveJobStatus == SyncJobStatus.Pending && pct == 0)"
+                                   Color="Color.Primary"
+                                   Rounded="true"
+                                   Size="Size.Small" />
+            </MudStack>
+        </MudPaper>
+    }
+    else if (_otaStatus is not null && _otaStatus.UpdateAvailable)
+    {
+        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="mb-4">
+            <div class="d-flex flex-wrap align-center justify-space-between gap-2">
+                <div>
+                    <MudText Typo="Typo.subtitle2" Style="font-weight: 700;">
+                        Software-Update verfügbar für „@_selectedDevice.Name“ (@(string.IsNullOrWhiteSpace(_otaStatus.CurrentVersion) ? "?" : $"v{_otaStatus.CurrentVersion}") → v@_otaStatus.TargetVersion)
+                    </MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                        Neues Pi-Paket (@QuotaService.FormatBytes(_otaStatus.BundleSizeBytes)) bereit – Alben, Einstellungen und NFC-Kacheln bleiben erhalten.
+                    </MudText>
+                </div>
+                <div class="d-flex gap-2">
+                    <MudButton Size="Size.Small"
+                               Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               StartIcon="@Icons.Material.Rounded.SystemUpdateAlt"
+                               Disabled="_busyCommand"
+                               OnClick="StartDashboardOtaUpdateAsync">
+                        Jetzt aktualisieren
+                    </MudButton>
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Default" Href="/settings">
+                        Einstellungen
+                    </MudButton>
+                </div>
             </div>
         </MudAlert>
     }
@@ -596,6 +656,8 @@ else
     private List<AlbumStatRow> _albumStats = new();
     private int _albumCount;
     private int _pendingSyncCount;
+    private DeviceOtaStatusDto? _otaStatus;
+    private DeviceSyncProgressEvent? _liveOtaProgress;
     private QuotaSnapshot? _quota;
     private int _volumeSlider = 35;
     private bool _busyCommand;
@@ -643,6 +705,8 @@ else
             _nextAlarm = null;
             _albumStats = new();
             _pendingSyncCount = 0;
+            _otaStatus = null;
+            _liveOtaProgress = null;
             return;
         }
 
@@ -656,6 +720,11 @@ else
         _alarms = await AlarmService.GetAlarmsAsync(scope.HouseholdId, _selectedDevice.Id);
         _nextAlarm = ComputeNextAlarm(_alarms);
         _pendingSyncCount = await SyncQueue.GetPendingJobCountAsync(scope.HouseholdId, _selectedDevice.Id);
+        _otaStatus = await OtaService.GetDeviceOtaStatusAsync(scope.HouseholdId, _selectedDevice.Id);
+        if (_otaStatus?.ActiveJobId is null || (_liveOtaProgress is not null && _liveOtaProgress.JobId != _otaStatus.ActiveJobId))
+        {
+            _liveOtaProgress = null;
+        }
 
         var deviceAlbums = await db.DeviceAlbums
             .AsNoTracking()
@@ -888,8 +957,62 @@ else
         }
     }
 
+    private async Task StartDashboardOtaUpdateAsync()
+    {
+        if (_selectedDevice is null || _otaStatus is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            $"Auf v{_otaStatus.TargetVersion} aktualisieren?",
+            $"Soll das OTA-Update auf v{_otaStatus.TargetVersion} jetzt auf „{_selectedDevice.Name}“ installiert werden? Der Player startet nach dem Update kurz neu.",
+            yesText: "Update starten",
+            cancelText: "Abbrechen");
+        if (confirmed != true) return;
+
+        _busyCommand = true;
+        try
+        {
+            var res = await OtaService.StartOtaUpdateAsync(scope.HouseholdId, _selectedDevice.Id, force: false);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Success : Severity.Error);
+            await LoadDataAsync();
+        }
+        finally
+        {
+            _busyCommand = false;
+        }
+    }
+
+    private string GetDashboardOtaStageLabel()
+    {
+        if (_liveOtaProgress is not null)
+        {
+            return _liveOtaProgress.Stage switch
+            {
+                "downloading" => $"Lade Update-Paket herunter … {_liveOtaProgress.Percent} %",
+                "extracting" => "Entpacke Update-Paket …",
+                "verifying" => "Prüfe Python-Integrität …",
+                "installing" => "Installiere neue Software …",
+                "restarting" => "Installation fertig – JukePI startet neu …",
+                _ => $"Update läuft … {_liveOtaProgress.Percent} %"
+            };
+        }
+
+        return _otaStatus?.ActiveJobStatus == SyncJobStatus.Pending
+            ? (_selectedDevice?.IsOnline == true ? "Update wird an die JukePI übergeben …" : "Wartet auf Verbindung zur JukePI …")
+            : $"Update läuft … {_otaStatus?.ActiveJobProgressPercent ?? 0} %";
+    }
+
     private void OnDeviceEvent(DeviceRealtimeEvent realtimeEvent)
     {
+        if (realtimeEvent is DeviceSyncProgressEvent progressEv &&
+            _otaStatus?.ActiveJobId == progressEv.JobId)
+        {
+            _liveOtaProgress = progressEv;
+            _ = InvokeAsync(StateHasChanged);
+            return;
+        }
+
         if (realtimeEvent is DevicePresenceChangedEvent
             or DeviceStatusUpdatedEvent
             or DeviceTelemetryUpdatedEvent

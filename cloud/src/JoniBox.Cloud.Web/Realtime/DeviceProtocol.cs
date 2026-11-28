@@ -27,6 +27,7 @@ public static class DeviceActions
     public const string ProgressUpdated = "PROGRESS_UPDATED";
     public const string StatisticsDelta = "STATISTICS_DELTA";
     public const string AnnouncementReply = "ANNOUNCEMENT_REPLY";
+    public const string LocalLibraryInventory = "LOCAL_LIBRARY_INVENTORY";
 
     // Commands (Cloud -> Pi)
     public const string SyncWakeup = "SYNC_WAKEUP";

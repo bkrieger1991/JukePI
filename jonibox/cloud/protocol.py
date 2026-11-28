@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import json
+import os
 from typing import Any, Optional
 import uuid
 
@@ -23,6 +24,7 @@ ACTION_SYNC_JOB_RESULT: str = "SYNC_JOB_RESULT"
 ACTION_PROGRESS_UPDATED: str = "PROGRESS_UPDATED"
 ACTION_STATISTICS_DELTA: str = "STATISTICS_DELTA"
 ACTION_ANNOUNCEMENT_REPLY: str = "ANNOUNCEMENT_REPLY"
+ACTION_LOCAL_LIBRARY_INVENTORY: str = "LOCAL_LIBRARY_INVENTORY"
 
 # Commands (Cloud -> Pi)
 ACTION_SYNC_WAKEUP: str = "SYNC_WAKEUP"
@@ -132,3 +134,75 @@ class CloudEnvelope:
             error=error,
             payload=payload or {},
         )
+
+
+def build_installed_albums_inventory(scanner: Any) -> list[dict[str, Any]]:
+    """Build a compact JSON-serializable summary of all local albums, audiobooks, and radios."""
+    if scanner is None or not hasattr(scanner, "get_library_entries"):
+        return []
+
+    music_dir = getattr(scanner, "music_dir", None)
+    entries: list[dict[str, Any]] = []
+    try:
+        albums = scanner.get_library_entries()
+    except Exception:
+        return []
+
+    for album in albums:
+        album_path = str(getattr(album, "path", "") or "")
+        folder = os.path.basename(os.path.normpath(album_path)) if album_path else ""
+        if music_dir and album_path:
+            try:
+                rel = os.path.relpath(album_path, music_dir).replace("\\", "/")
+                if rel and rel != "." and not rel.startswith(".."):
+                    folder = rel
+            except ValueError:
+                pass
+
+        is_radio = bool(getattr(album, "is_radio", False) or getattr(album, "media_type", "album") == "radio")
+        audio_files = list(getattr(album, "files", []) or [])
+        cover_path = getattr(album, "cover", None)
+        has_cover = bool(cover_path and os.path.isfile(cover_path))
+
+        total_bytes = 0
+        if not is_radio:
+            for file_path in audio_files:
+                try:
+                    if os.path.isfile(file_path):
+                        total_bytes += int(os.path.getsize(file_path))
+                except OSError:
+                    pass
+        if has_cover and cover_path:
+            try:
+                total_bytes += int(os.path.getsize(cover_path))
+            except OSError:
+                pass
+
+        stations = list(getattr(album, "stations", []) or [])
+        tracks = list(getattr(album, "tracks", []) or [])
+        track_count = 0 if is_radio else (len(tracks) if tracks else len(audio_files))
+        station_count = len(stations) if is_radio else 0
+        if is_radio and station_count == 0 and getattr(album, "stream_url", None):
+            station_count = 1
+
+        entries.append(
+            {
+                "album_id": str(getattr(album, "album_id", "") or "").strip(),
+                "folder": folder,
+                "titel": str(getattr(album, "titel", "") or folder).strip() or folder,
+                "interpret": str(getattr(album, "interpret", "") or "").strip(),
+                "media_type": "radio" if is_radio else "album",
+                "audiobook": bool(getattr(album, "audiobook", False)) and not is_radio,
+                "tag_id": str(getattr(album, "tag_id", "") or "").strip(),
+                "track_count": track_count,
+                "station_count": station_count,
+                "has_cover": has_cover,
+                "total_bytes": total_bytes,
+                "meta_version": max(1, int(getattr(album, "meta_version", 1) or 1)),
+                "content_version": max(1, int(getattr(album, "content_version", 1) or 1)),
+                "saved_track_index": max(0, int(getattr(album, "saved_track_index", 0) or 0)),
+                "saved_time_pos": round(max(0.0, float(getattr(album, "saved_time_pos", 0.0) or 0.0)), 2),
+            }
+        )
+
+    return entries

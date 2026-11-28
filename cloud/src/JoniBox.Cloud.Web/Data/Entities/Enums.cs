@@ -31,7 +31,9 @@ public enum SyncJobType
     ResetProgress,
     ResetStats,
     DeleteAlbum,
-    DownloadAlbum
+    DownloadAlbum,
+    UploadAlbum,
+    OtaUpdate
 }
 
 public enum SyncJobStatus

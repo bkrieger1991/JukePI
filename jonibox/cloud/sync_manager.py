@@ -18,7 +18,13 @@ import httpx
 
 from jonibox.cloud.command_handler import CommandHandler
 from jonibox.cloud.credentials import CredentialsStore, DeviceCredentials
-from jonibox.cloud.protocol import ACTION_SYNC_JOB_RESULT, ACTION_SYNC_PROGRESS
+from jonibox.cloud.ota_updater import OtaUpdateError, OtaUpdater
+from jonibox.cloud.protocol import (
+    ACTION_LOCAL_LIBRARY_INVENTORY,
+    ACTION_SYNC_JOB_RESULT,
+    ACTION_SYNC_PROGRESS,
+    build_installed_albums_inventory,
+)
 from jonibox.config_manager import ConfigManager, resolve_jonibox_home
 from jonibox.library_scanner import Album
 
@@ -31,6 +37,8 @@ _HANDLED_JOB_TYPES: set[str] = {
     "reset_progress",
     "reset_stats",
     "download_album",
+    "upload_album",
+    "ota_update",
     "update_meta",
     "update_cover",
     "delete_album",
@@ -44,6 +52,7 @@ _MASCOT_SLOT_FILENAMES: dict[str, str] = {
 }
 
 _DOWNLOAD_CHUNK_BYTES: int = 64 * 1024
+_DEFAULT_UPLOAD_CHUNK_BYTES: int = 5 * 1024 * 1024
 _MAX_FILE_ATTEMPTS: int = 3
 _PROGRESS_MIN_INTERVAL_SECONDS: float = 0.5  # max 2 progress events / second
 _UNSAFE_SEGMENT_RE = re.compile(r"[^A-Za-z0-9._\-]+")
@@ -151,6 +160,10 @@ class SyncManager:
         sleep_fn: Optional[Callable[[float], None]] = None,
         on_mascots_updated: Optional[Callable[[], None]] = None,
         home_dir_provider: Optional[Callable[[], str]] = None,
+        upload_chunk_bytes: int = _DEFAULT_UPLOAD_CHUNK_BYTES,
+        ota_updater: Optional[OtaUpdater] = None,
+        ota_restart_callback: Optional[Callable[[], None]] = None,
+        ota_restart_delay_seconds: float = 1.5,
     ) -> None:
         self.config_manager = config_manager
         self.credentials_store = credentials_store
@@ -159,11 +172,20 @@ class SyncManager:
         self.on_mascots_updated = on_mascots_updated
         self._home_dir_provider = home_dir_provider or resolve_jonibox_home
         self._http_client_factory = http_client_factory or (
-            lambda: httpx.Client(timeout=httpx.Timeout(connect=15.0, read=60.0, write=15.0, pool=15.0))
+            lambda: httpx.Client(timeout=httpx.Timeout(connect=15.0, read=60.0, write=60.0, pool=15.0))
         )
         self._disk_usage_provider = disk_usage_provider or _default_disk_usage
         self._monotonic = monotonic_fn or time.monotonic
         self._sleep = sleep_fn or time.sleep
+        self._upload_chunk_bytes = max(1024, int(upload_chunk_bytes))
+        self._ota_updater = ota_updater or OtaUpdater(
+            http_client_factory=self._http_client_factory,
+            disk_usage_provider=self._disk_usage_provider,
+            home_dir_provider=self._home_dir_provider,
+            monotonic_fn=self._monotonic,
+        )
+        self._ota_restart_callback = ota_restart_callback
+        self._ota_restart_delay_seconds = max(0.0, float(ota_restart_delay_seconds))
 
         self._run_lock = threading.Lock()
         self._pending_rerun = False
@@ -228,7 +250,7 @@ class SyncManager:
 
             effective_album_id = str(album_id or payload.get("album_id") or "").strip() or None
             try:
-                meta_version, content_version = self._execute_job(
+                meta_version, content_version, resolved_album_id = self._execute_job(
                     credentials=credentials,
                     job_id=job_id,
                     job_type=job_type,
@@ -237,13 +259,17 @@ class SyncManager:
                 )
                 self._report_job_result(
                     job_id=job_id,
-                    album_id=effective_album_id,
+                    album_id=resolved_album_id or effective_album_id,
                     status="completed",
                     meta_version=meta_version,
                     content_version=content_version,
                 )
                 processed += 1
-            except SyncJobError as exc:
+                if job_type == "ota_update":
+                    # Schedule restart AFTER reporting job completion so the WebSocket frame flushes cleanly.
+                    self._schedule_ota_restart()
+                    break
+            except (SyncJobError, OtaUpdateError) as exc:
                 logger.warning("Sync job %s (%s) failed [%s]: %s", job_id, job_type, exc.error_code, exc)
                 self._report_job_result(
                     job_id=job_id,
@@ -310,38 +336,46 @@ class SyncManager:
         job_type: str,
         album_id: Optional[str],
         payload: dict[str, Any],
-    ) -> tuple[Optional[int], Optional[int]]:
+    ) -> tuple[Optional[int], Optional[int], Optional[str]]:
         if job_type == "sync_config":
             self.command_handler.apply_config_payload(payload)
-            return None, None
+            return None, None, album_id
         if job_type == "sync_alarms":
             self.command_handler.apply_alarms_payload(payload)
-            return None, None
+            return None, None, album_id
         if job_type == "sync_mascots":
             self._execute_sync_mascots(credentials, payload)
-            return None, None
+            return None, None, album_id
         if job_type == "reset_progress":
             effective_payload = dict(payload)
             if album_id and not effective_payload.get("album_id"):
                 effective_payload["album_id"] = album_id
             self.command_handler.reset_album_progress_payload(effective_payload)
-            return None, None
+            return None, None, album_id
         if job_type == "reset_stats":
             effective_payload = dict(payload)
             if album_id and not effective_payload.get("album_id"):
                 effective_payload["album_id"] = album_id
             self.command_handler.reset_album_stats_payload(effective_payload)
-            return None, None
+            return None, None, album_id
         if job_type == "download_album":
-            return self._execute_download_album(credentials, job_id, album_id)
+            mv, cv = self._execute_download_album(credentials, job_id, album_id)
+            return mv, cv, album_id
+        if job_type == "upload_album":
+            return self._execute_upload_album(credentials, job_id, payload)
+        if job_type == "ota_update":
+            self._execute_ota_update(credentials, job_id, payload)
+            return None, None, None
         if job_type == "update_meta":
-            return self._execute_update_meta(credentials, job_id, album_id, payload)
+            mv, cv = self._execute_update_meta(credentials, job_id, album_id, payload)
+            return mv, cv, album_id
         if job_type == "update_cover":
-            return self._execute_update_cover(credentials, job_id, album_id)
+            mv, cv = self._execute_update_cover(credentials, job_id, album_id)
+            return mv, cv, album_id
         if job_type == "delete_album":
             self._execute_delete_album(album_id, payload)
-            return None, None
-        return None, None
+            return None, None, album_id
+        return None, None, album_id
 
     def _execute_download_album(
         self,
@@ -923,9 +957,355 @@ class SyncManager:
             if backup_dir and os.path.exists(backup_dir):
                 shutil.rmtree(backup_dir, ignore_errors=True)
 
+    def _execute_upload_album(
+        self,
+        credentials: DeviceCredentials,
+        job_id: str,
+        payload: dict[str, Any],
+    ) -> tuple[int, int, str]:
+        """Upload a locally stored album, audiobook, or web radio from this Pi into the Cloud library."""
+        folder = str(payload.get("folder") or "").strip()
+        if not folder:
+            raise SyncJobError("INVALID_PAYLOAD", "Upload-Auftrag enthält keinen Ordnernamen.")
+
+        import_tag_id = bool(payload.get("import_tag_id", True))
+        scanner = self.command_handler.library_scanner
+        albums_by_folder = scanner.get_albums_by_folder()
+        album = albums_by_folder.get(folder)
+        if album is None:
+            album = scanner.find_album(folder)
+        if album is None:
+            raise SyncJobError("ALBUM_NOT_FOUND", f"Lokales Medium '{folder}' wurde auf der Box nicht gefunden.")
+
+        upload_files: list[tuple[str, str, int]] = []
+        if not album.is_radio:
+            for file_path in album.files:
+                if os.path.isfile(file_path):
+                    upload_files.append((os.path.basename(file_path), file_path, os.path.getsize(file_path)))
+            if not upload_files:
+                raise SyncJobError("ALBUM_EMPTY", f"Album '{album.titel}' enthält keine Audiodateien.")
+
+        if album.cover and os.path.isfile(album.cover):
+            cover_ext = os.path.splitext(album.cover)[1].lower() or ".jpg"
+            if cover_ext not in (".jpg", ".jpeg", ".png", ".webp"):
+                cover_ext = ".jpg"
+            upload_files.append((f"cover{cover_ext}", album.cover, os.path.getsize(album.cover)))
+
+        chunk_size = self._upload_chunk_bytes
+        file_descriptors: list[dict[str, Any]] = []
+        total_bytes = 0
+        for upload_name, _full_path, size in upload_files:
+            chunk_count = max(1, (size + chunk_size - 1) // chunk_size)
+            file_descriptors.append(
+                {
+                    "name": upload_name,
+                    "size": size,
+                    "chunk_count": chunk_count,
+                }
+            )
+            total_bytes += size
+
+        server_url = self._get_server_url(credentials)
+        headers = self._auth_headers(credentials)
+        progress_state = {"last_emit": 0.0, "last_stage": ""}
+
+        def emit_progress(
+            stage: str,
+            current_file: str,
+            completed_files: int,
+            bytes_sent: int,
+            force: bool = False,
+        ) -> None:
+            now = self._monotonic()
+            pct = 100 if total_bytes == 0 else min(100, int((bytes_sent * 100) / max(1, total_bytes)))
+            stage_changed = stage != progress_state["last_stage"]
+            if (
+                not force
+                and not stage_changed
+                and pct < 100
+                and (now - progress_state["last_emit"]) < _PROGRESS_MIN_INTERVAL_SECONDS
+            ):
+                return
+            progress_state["last_emit"] = now
+            progress_state["last_stage"] = stage
+            self._report_progress(
+                job_id=job_id,
+                album_id="",
+                stage=stage,
+                current_file=current_file,
+                completed_files=completed_files,
+                total_files=len(upload_files),
+                bytes_downloaded=min(bytes_sent, total_bytes) if total_bytes > 0 else bytes_sent,
+                bytes_total=total_bytes,
+                percent=pct,
+            )
+
+        emit_progress("uploading", "", 0, 0, force=True)
+
+        with self._http_client_factory() as client:
+            init_url = f"{server_url}/api/device/import/init"
+            init_body = {
+                "job_id": job_id,
+                "folder": folder,
+                "media_type": "radio" if album.is_radio else "album",
+                "files": file_descriptors,
+            }
+            try:
+                init_resp = client.post(init_url, headers=headers, json=init_body)
+            except httpx.HTTPError as exc:
+                raise SyncJobError("UPLOAD_INIT_ERROR", f"Import-Upload konnte nicht gestartet werden: {exc}") from exc
+
+            if init_resp.status_code >= 400:
+                err_msg = self._extract_http_error(init_resp, "Import-Upload abgelehnt.")
+                err_code = "QUOTA_EXCEEDED" if init_resp.status_code == 409 else "UPLOAD_INIT_ERROR"
+                raise SyncJobError(err_code, err_msg)
+
+            try:
+                init_data = init_resp.json()
+            except ValueError as exc:
+                raise SyncJobError("UPLOAD_INIT_ERROR", "Ungültige Serverantwort beim Starten des Imports.") from exc
+
+            session_id = str(init_data.get("session_id") or "").strip()
+            if not session_id:
+                raise SyncJobError("UPLOAD_INIT_ERROR", "Server hat keine gültige session_id zurückgegeben.")
+
+            completed_files = 0
+            cumulative_bytes = 0
+            try:
+                for file_idx, (upload_name, full_path, size) in enumerate(upload_files):
+                    expected_chunks = int(file_descriptors[file_idx]["chunk_count"])
+                    with open(full_path, "rb") as handle:
+                        for chunk_idx in range(expected_chunks):
+                            chunk_data = handle.read(chunk_size)
+                            if size == 0 and chunk_idx == 0:
+                                chunk_data = b""
+                            chunk_url = (
+                                f"{server_url}/api/device/import/{session_id}/files/{file_idx}/chunks/{chunk_idx}"
+                            )
+                            self._upload_chunk_with_retries(client, chunk_url, headers, chunk_data, upload_name)
+                            cumulative_bytes += len(chunk_data)
+                            emit_progress("uploading", upload_name, completed_files, cumulative_bytes, force=False)
+
+                    completed_files += 1
+                    emit_progress("uploading", upload_name, completed_files, cumulative_bytes, force=True)
+
+                local_stats: Optional[dict[str, Any]] = None
+                stats_path = os.path.join(album.path, "statistics.json")
+                if os.path.isfile(stats_path):
+                    try:
+                        with open(stats_path, "r", encoding="utf-8") as stats_handle:
+                            parsed_stats = json.load(stats_handle)
+                        if isinstance(parsed_stats, dict):
+                            local_stats = parsed_stats
+                    except (OSError, json.JSONDecodeError):
+                        local_stats = None
+
+                emit_progress("committing", "album.json", completed_files, total_bytes, force=True)
+
+                commit_url = f"{server_url}/api/device/import/{session_id}/commit"
+                commit_body: dict[str, Any] = {
+                    "job_id": job_id,
+                    "folder": folder,
+                    "title": album.titel,
+                    "artist": album.interpret,
+                    "media_type": "radio" if album.is_radio else "album",
+                    "audiobook": bool(album.audiobook) and not album.is_radio,
+                    "tag_id": album.tag_id,
+                    "import_tag_id": import_tag_id,
+                    "saved_track_index": album.saved_track_index,
+                    "saved_time_pos": album.saved_time_pos,
+                    "stream_url": album.stream_url,
+                    "stations": [s.to_dict() for s in album.stations] if album.is_radio else [],
+                    "tracks": [t.to_dict() for t in album.tracks] if not album.is_radio else [],
+                    "stats": local_stats,
+                }
+                try:
+                    commit_resp = client.post(commit_url, headers=headers, json=commit_body)
+                except httpx.HTTPError as exc:
+                    raise SyncJobError("UPLOAD_COMMIT_ERROR", f"Import-Abschluss fehlgeschlagen: {exc}") from exc
+
+                if commit_resp.status_code >= 400:
+                    err_msg = self._extract_http_error(commit_resp, "Import konnte nicht abgeschlossen werden.")
+                    err_code = "QUOTA_EXCEEDED" if commit_resp.status_code == 409 else "UPLOAD_COMMIT_ERROR"
+                    raise SyncJobError(err_code, err_msg)
+
+                try:
+                    commit_data = commit_resp.json()
+                except ValueError as exc:
+                    raise SyncJobError("UPLOAD_COMMIT_ERROR", "Ungültige Antwort beim Import-Abschluss.") from exc
+            except Exception:
+                # Best-effort cleanup of the server upload session to release reserved cloud quota immediately.
+                try:
+                    client.delete(f"{server_url}/api/device/import/{session_id}", headers=headers)
+                except Exception:
+                    pass
+                raise
+
+        new_album_id = str(commit_data.get("album_id") or "").strip()
+        if not new_album_id:
+            raise SyncJobError("UPLOAD_COMMIT_ERROR", "Server hat keine neue album_id zurückgegeben.")
+
+        meta_version = max(1, int(commit_data.get("meta_version") or 1))
+        content_version = max(1, int(commit_data.get("content_version") or 1))
+        effective_tag_id = commit_data.get("tag_id")
+
+        # Update local album.json atomically so this box is linked to the new household album_id.
+        manifest_path = os.path.join(album.path, "album.json")
+        local_data: dict[str, Any] = {}
+        if os.path.isfile(manifest_path):
+            try:
+                with open(manifest_path, "r", encoding="utf-8") as handle:
+                    parsed = json.load(handle)
+                if isinstance(parsed, dict):
+                    local_data = parsed
+            except (OSError, json.JSONDecodeError):
+                local_data = {}
+
+        local_data.setdefault("titel", album.titel)
+        local_data.setdefault("interpret", album.interpret)
+        if album.is_radio:
+            local_data["type"] = "radio"
+        else:
+            local_data.setdefault("audiobook", bool(album.audiobook))
+        local_data["album_id"] = new_album_id
+        local_data["meta_version"] = meta_version
+        local_data["content_version"] = content_version
+        if import_tag_id and isinstance(effective_tag_id, str):
+            local_data["tag_id"] = effective_tag_id
+        _write_json_atomic(manifest_path, local_data)
+
+        self._rescan_library_and_notify()
+        return meta_version, content_version, new_album_id
+
+    @staticmethod
+    def _extract_http_error(response: httpx.Response, fallback: str) -> str:
+        try:
+            body = response.json()
+            if isinstance(body, dict):
+                msg = str(body.get("error") or body.get("message") or "").strip()
+                if msg:
+                    return msg
+        except ValueError:
+            pass
+        return f"{fallback} (HTTP {response.status_code})"
+
+    def _upload_chunk_with_retries(
+        self,
+        client: httpx.Client,
+        url: str,
+        headers: dict[str, str],
+        chunk_data: bytes,
+        file_name: str,
+    ) -> None:
+        last_error: Optional[SyncJobError] = None
+        put_headers = dict(headers)
+        put_headers["Content-Type"] = "application/octet-stream"
+        for attempt in range(1, _MAX_FILE_ATTEMPTS + 1):
+            try:
+                response = client.put(url, headers=put_headers, content=chunk_data)
+                if response.status_code >= 400:
+                    err_msg = self._extract_http_error(response, f"Upload-Fehler bei {file_name}.")
+                    if 400 <= response.status_code < 500 and response.status_code != 408 and response.status_code != 429:
+                        raise SyncJobError("UPLOAD_CHUNK_ERROR", err_msg)
+                    last_error = SyncJobError("UPLOAD_CHUNK_ERROR", err_msg)
+                    continue
+                return
+            except httpx.HTTPError as exc:
+                last_error = SyncJobError("UPLOAD_CHUNK_ERROR", f"Upload-Fehler bei {file_name}: {exc}")
+                logger.warning("Upload attempt %d/%d failed for %s: %s", attempt, _MAX_FILE_ATTEMPTS, file_name, exc)
+                continue
+        raise last_error or SyncJobError("UPLOAD_CHUNK_ERROR", f"Datei {file_name} konnte nicht hochgeladen werden.")
+
+    def _execute_ota_update(
+        self,
+        credentials: DeviceCredentials,
+        job_id: str,
+        payload: dict[str, Any],
+    ) -> None:
+        target_version = str(payload.get("target_version") or "").strip() or "unknown"
+        expected_sha = str(payload.get("sha256") or "").strip().lower()
+        expected_size = max(0, int(payload.get("size_bytes") or 0))
+        download_url = str(payload.get("download_url") or "/api/setup/bundle.tar.gz").strip()
+        server_url = self._get_server_url(credentials)
+
+        def on_progress(
+            stage: str,
+            current_file: str,
+            bytes_done: int,
+            bytes_total: int,
+            percent: int,
+            _force: bool,
+        ) -> None:
+            self._report_progress(
+                job_id=job_id,
+                album_id="",
+                stage=stage,
+                current_file=current_file,
+                completed_files=1 if percent >= 100 else 0,
+                total_files=1,
+                bytes_downloaded=bytes_done,
+                bytes_total=bytes_total,
+                percent=percent,
+            )
+
+        self._ota_updater.apply_update(
+            credentials=credentials,
+            server_url=server_url,
+            job_id=job_id,
+            target_version=target_version,
+            expected_sha256=expected_sha,
+            expected_size_bytes=expected_size,
+            download_url=download_url,
+            on_progress=on_progress,
+        )
+
+    def _schedule_ota_restart(self) -> None:
+        def _restart() -> None:
+            if self._ota_restart_callback is not None:
+                self._ota_restart_callback()
+                return
+            if os.name != "posix":
+                logger.info("Skipping systemd OTA restart on non-POSIX host.")
+                return
+            logger.info("Restarting jonibox.service after successful OTA update...")
+            try:
+                res = subprocess.run(
+                    ["sudo", "-n", "/usr/bin/systemctl", "restart", "jonibox.service"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                    timeout=10,
+                )
+                if res.returncode != 0:
+                    subprocess.Popen(
+                        ["sudo", "-n", "systemctl", "restart", "jonibox.service"],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        start_new_session=True,
+                    )
+            except OSError as exc:
+                logger.warning("Failed to invoke systemctl restart after OTA update: %s", exc)
+
+        if self._ota_restart_delay_seconds <= 0.0:
+            _restart()
+        else:
+            timer = threading.Timer(self._ota_restart_delay_seconds, _restart)
+            timer.daemon = True
+            timer.start()
+
     def _rescan_library_and_notify(self) -> None:
         self.command_handler.library_scanner.scan()
         self.command_handler.state_machine.on_library_rescanned()
+        self._emit_local_library_inventory()
+
+    def _emit_local_library_inventory(self) -> None:
+        if self.event_sender is None:
+            return
+        try:
+            installed = build_installed_albums_inventory(self.command_handler.library_scanner)
+            self.event_sender(ACTION_LOCAL_LIBRARY_INVENTORY, {"installed_albums": installed})
+        except Exception as exc:
+            logger.debug("Failed to emit local library inventory: %s", exc)
 
     def _report_progress(
         self,

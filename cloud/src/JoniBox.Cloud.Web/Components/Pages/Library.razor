@@ -6,6 +6,7 @@
 @inject IDbContextFactory<AppDbContext> DbFactory
 @inject IHouseholdContext HouseholdContext
 @inject ILibraryService LibraryService
+@inject IDeviceMediaImportService DeviceImportService
 @inject IDeviceCommandService CommandService
 @inject IDeviceEventBus EventBus
 @inject IDialogService DialogService
@@ -24,18 +25,101 @@
             }
         </MudText>
     </div>
-    <MudButton Href="/upload"
-               Variant="Variant.Filled"
-               Color="Color.Primary"
-               StartIcon="@Icons.Material.Rounded.CloudUpload">
-        Hochladen &amp; Radio
-    </MudButton>
+    <div class="d-flex flex-wrap align-center gap-2">
+        @if (_selectedDevice is not null)
+        {
+            var importCount = _boxImportSummary?.ImportableItems.Count ?? 0;
+            <MudButton Variant="@(importCount > 0 ? Variant.Outlined : Variant.Text)"
+                       Color="@(importCount > 0 ? Color.Secondary : Color.Default)"
+                       StartIcon="@Icons.Material.Rounded.MoveToInbox"
+                       OnClick="OpenBoxImportDialogAsync">
+                @(importCount > 0 ? $"Von Box importieren ({importCount})" : "Von Box importieren")
+            </MudButton>
+        }
+        <MudButton Href="/upload"
+                   Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Rounded.CloudUpload">
+            Hochladen &amp; Radio
+        </MudButton>
+    </div>
 </div>
 
 @* 5-GiB Cloud Quota Bar *@
 <MudPaper Class="pa-4 mb-4" Elevation="1" Style="border: 1px solid #2E374A;">
     <QuotaBar />
 </MudPaper>
+
+@* Discovery & Live Progress Banner for local media on the selected Box *@
+@if (_selectedDevice is not null && _boxImportSummary is not null && _boxImportSummary.ImportableItems.Count > 0)
+{
+    var activeImport = _boxImportSummary.ImportableItems
+        .FirstOrDefault(i => i.Status == BoxImportableItemStatus.Importing)
+        ?? _boxImportSummary.ImportableItems.FirstOrDefault(i => i.Status == BoxImportableItemStatus.Queued);
+
+    if (activeImport is not null)
+    {
+        var liveEv = activeImport.ActiveJobId.HasValue && _liveImportProgress.TryGetValue(activeImport.ActiveJobId.Value, out var lp)
+            ? lp
+            : null;
+        var pct = liveEv?.Percent ?? activeImport.ProgressPercent;
+
+        <MudPaper Class="pa-4 mb-4" Elevation="1" Style="border: 1px solid #3B82F6; background: rgba(59, 130, 246, 0.08);">
+            <MudStack Spacing="2">
+                <div class="d-flex flex-wrap align-center justify-space-between gap-2">
+                    <div class="d-flex align-center gap-2">
+                        <MudIcon Icon="@Icons.Material.Rounded.MoveToInbox" Color="Color.Primary" />
+                        <div>
+                            <MudText Typo="Typo.subtitle2" Style="font-weight: 700;">
+                                Import von „@_selectedDevice.Name“ läuft (@_boxImportSummary.ActiveJobCount ausstehend)
+                            </MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                Aktuell: <strong>@activeImport.Title</strong>
+                                @if (liveEv is not null && !string.IsNullOrWhiteSpace(liveEv.CurrentFile))
+                                {
+                                    <span> · @liveEv.CurrentFile (@liveEv.CompletedFiles/@liveEv.TotalFiles)</span>
+                                }
+                            </MudText>
+                        </div>
+                    </div>
+                    <MudButton Size="Size.Small"
+                               Variant="Variant.Outlined"
+                               Color="Color.Primary"
+                               OnClick="OpenBoxImportDialogAsync">
+                        Import-Details
+                    </MudButton>
+                </div>
+                <MudProgressLinear Value="@pct"
+                                   Indeterminate="@(activeImport.Status == BoxImportableItemStatus.Queued && pct == 0)"
+                                   Color="Color.Primary"
+                                   Rounded="true"
+                                   Size="Size.Small" />
+            </MudStack>
+        </MudPaper>
+    }
+    else
+    {
+        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="mb-4">
+            <div class="d-flex flex-wrap align-center justify-space-between gap-2">
+                <div>
+                    <MudText Typo="Typo.subtitle2" Style="font-weight: 700;">
+                        @_boxImportSummary.ImportableItems.Count Medien auf „@_selectedDevice.Name“ zum Import verfügbar
+                    </MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                        @BuildImportableBreakdown(_boxImportSummary.ImportableItems) – noch nicht in dieser Cloud-Mediathek gespeichert.
+                    </MudText>
+                </div>
+                <MudButton Size="Size.Small"
+                           Variant="Variant.Filled"
+                           Color="Color.Secondary"
+                           StartIcon="@Icons.Material.Rounded.MoveToInbox"
+                           OnClick="OpenBoxImportDialogAsync">
+                    Medien von Box importieren
+                </MudButton>
+            </div>
+        </MudAlert>
+    }
+}
 
 @* Live Unknown Tag Banner when a tile was recently tapped on the selected Pi *@
 @if (_selectedDevice is not null && !string.IsNullOrWhiteSpace(_lastUnknownTag))
@@ -108,15 +192,25 @@ else if (_albums.Count == 0)
             <MudIcon Icon="@Icons.Material.Rounded.LibraryMusic" Size="Size.Large" Color="Color.Primary" />
             <MudText Typo="Typo.h6">Deine Cloud-Mediathek ist noch leer</MudText>
             <MudText Typo="Typo.body2" Color="Color.Secondary" Align="Align.Center">
-                Lade lokale MP3-/M4B-Alben hoch, lege Webradio-Kacheln an oder verbinde einen eigenen Musik-Importer über die Importer-API.
+                Lade lokale MP3-/M4B-Alben hoch, lege Webradio-Kacheln an oder importiere vorhandene Medien direkt von deiner gekoppelten Box.
             </MudText>
-            <MudButton Href="/upload"
-                       Variant="Variant.Filled"
-                       Color="Color.Primary"
-                       Class="mt-2"
-                       StartIcon="@Icons.Material.Rounded.CloudUpload">
-                Erstes Album anlegen
-            </MudButton>
+            <div class="d-flex flex-wrap justify-center gap-2 mt-2">
+                @if (_selectedDevice is not null && _boxImportSummary is not null && _boxImportSummary.ImportableItems.Count > 0)
+                {
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Secondary"
+                               StartIcon="@Icons.Material.Rounded.MoveToInbox"
+                               OnClick="OpenBoxImportDialogAsync">
+                        @_boxImportSummary.ImportableItems.Count Medien von „@_selectedDevice.Name“ importieren
+                    </MudButton>
+                }
+                <MudButton Href="/upload"
+                           Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           StartIcon="@Icons.Material.Rounded.CloudUpload">
+                    Erstes Album anlegen
+                </MudButton>
+            </div>
         </MudStack>
     </MudPaper>
 }
@@ -382,12 +476,14 @@ else
     private Device? _selectedDevice;
     private string? _lastUnknownTag;
     private IReadOnlyList<LibraryAlbumItemDto> _albums = Array.Empty<LibraryAlbumItemDto>();
+    private BoxImportSummaryDto? _boxImportSummary;
 
     private string _searchText = string.Empty;
     private string _activeFilter = "all";
     private string _sortBy = "newest";
 
     private readonly Dictionary<(Guid DeviceId, Guid AlbumId), DeviceSyncProgressEvent> _liveProgress = new();
+    private readonly Dictionary<Guid, DeviceSyncProgressEvent> _liveImportProgress = new();
     private IDisposable? _eventSubscription;
     private Guid? _subscribedHouseholdId;
 
@@ -435,6 +531,9 @@ else
             : DeviceStatusDto.ParseOrDefault(_selectedDevice.ReportedStatusJson).LastUnknownTag;
 
         _albums = await LibraryService.GetHouseholdLibraryAsync(scope.HouseholdId);
+        _boxImportSummary = _selectedDevice is null
+            ? null
+            : await DeviceImportService.GetImportableMediaForDeviceAsync(scope.HouseholdId, _selectedDevice.Id);
         _loading = false;
     }
 
@@ -449,9 +548,16 @@ else
 
     private void OnRealtimeEvent(DeviceRealtimeEvent realtimeEvent)
     {
-        if (realtimeEvent is DeviceSyncProgressEvent progressEv && progressEv.AlbumId.HasValue)
+        if (realtimeEvent is DeviceSyncProgressEvent progressEv)
         {
-            _liveProgress[(progressEv.DeviceId, progressEv.AlbumId.Value)] = progressEv;
+            if (progressEv.AlbumId.HasValue)
+            {
+                _liveProgress[(progressEv.DeviceId, progressEv.AlbumId.Value)] = progressEv;
+            }
+            else
+            {
+                _liveImportProgress[progressEv.JobId] = progressEv;
+            }
             _ = InvokeAsync(StateHasChanged);
             return;
         }
@@ -479,7 +585,21 @@ else
             return;
         }
 
-        if (realtimeEvent is DevicePresenceChangedEvent or DevicePairedEvent or DeviceUnpairedEvent or DeviceRenamedEvent or SyncJobUpdatedEvent)
+        if (realtimeEvent is SyncJobUpdatedEvent jobEv)
+        {
+            if (jobEv.Status is SyncJobStatus.Completed or SyncJobStatus.Failed or SyncJobStatus.Cancelled)
+            {
+                _liveImportProgress.Remove(jobEv.JobId);
+            }
+            _ = InvokeAsync(async () =>
+            {
+                await ReloadAsync();
+                StateHasChanged();
+            });
+            return;
+        }
+
+        if (realtimeEvent is DevicePresenceChangedEvent or DevicePairedEvent or DeviceUnpairedEvent or DeviceRenamedEvent or DeviceLibraryInventoryUpdatedEvent)
         {
             _ = InvokeAsync(async () =>
             {
@@ -524,6 +644,38 @@ else
         };
 
         return query.ToList();
+    }
+
+    private async Task OpenBoxImportDialogAsync()
+    {
+        if (!HouseholdContext.HouseholdId.HasValue || _selectedDevice is null)
+        {
+            return;
+        }
+
+        var parameters = new DialogParameters<BoxMediaImportDialog>
+        {
+            { x => x.HouseholdId, HouseholdContext.HouseholdId.Value },
+            { x => x.DeviceId, _selectedDevice.Id },
+            { x => x.DeviceName, _selectedDevice.Name }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseButton = true };
+        var dialog = await DialogService.ShowAsync<BoxMediaImportDialog>("Medien von Box importieren", parameters, options);
+        await dialog.Result;
+        await ReloadAsync();
+    }
+
+    private static string BuildImportableBreakdown(IReadOnlyList<BoxImportableItemDto> items)
+    {
+        var albums = items.Count(i => i.MediaType == AlbumMediaType.Album && !i.Audiobook);
+        var audiobooks = items.Count(i => i.MediaType == AlbumMediaType.Album && i.Audiobook);
+        var radios = items.Count(i => i.MediaType == AlbumMediaType.Radio);
+
+        var parts = new List<string>();
+        if (albums > 0) parts.Add(albums == 1 ? "1 Album" : $"{albums} Alben");
+        if (audiobooks > 0) parts.Add(audiobooks == 1 ? "1 Hörbuch" : $"{audiobooks} Hörbücher");
+        if (radios > 0) parts.Add(radios == 1 ? "1 Webradio" : $"{radios} Webradios");
+        return string.Join(", ", parts);
     }
 
     private async Task OpenEditorDialogAsync(LibraryAlbumItemDto album)

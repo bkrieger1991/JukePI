@@ -93,6 +93,11 @@ public sealed record DeviceMascotsUpdatedEvent(
     string Slot,
     DateTimeOffset OccurredAt) : DeviceRealtimeEvent(HouseholdId, DeviceId, OccurredAt);
 
+public sealed record DeviceLibraryInventoryUpdatedEvent(
+    Guid HouseholdId,
+    Guid DeviceId,
+    DateTimeOffset OccurredAt) : DeviceRealtimeEvent(HouseholdId, DeviceId, OccurredAt);
+
 public interface IDeviceEventBus
 {
     IDisposable Subscribe(Guid householdId, Action<DeviceRealtimeEvent> handler);

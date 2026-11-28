@@ -187,6 +187,10 @@ public sealed class DeviceWebSocketHandler
                 await HandleSyncJobResultAsync(connection, envelope.Payload, cancellationToken);
                 break;
 
+            case DeviceActions.LocalLibraryInventory:
+                await HandleLocalLibraryInventoryAsync(connection, envelope.Payload, cancellationToken);
+                break;
+
             default:
                 await TouchLastSeenAsync(connection.DeviceId, cancellationToken);
                 _logger.LogDebug(
@@ -220,6 +224,15 @@ public sealed class DeviceWebSocketHandler
             device.SoftwareVersion = swVersion[..Math.Min(swVersion.Length, 64)];
         }
 
+        if (TryGetString(payload, "installed_bundle_sha256", out var bundleSha))
+        {
+            var cleanSha = bundleSha.Trim().ToLowerInvariant();
+            if (cleanSha.Length == 64 && cleanSha.All(Uri.IsHexDigit))
+            {
+                device.InstalledBundleSha256 = cleanSha;
+            }
+        }
+
         if (TryGetInt64(payload, "disk_free_bytes", out var freeBytes))
         {
             device.DiskFreeBytes = freeBytes;
@@ -234,6 +247,15 @@ public sealed class DeviceWebSocketHandler
             alarmSounds.ValueKind == JsonValueKind.Array)
         {
             device.AlarmSoundsJson = alarmSounds.GetRawText();
+        }
+
+        var hasInstalledAlbums = false;
+        if (payload.ValueKind == JsonValueKind.Object &&
+            payload.TryGetProperty("installed_albums", out var installedAlbums) &&
+            installedAlbums.ValueKind == JsonValueKind.Array)
+        {
+            device.ReportedLibraryJson = installedAlbums.GetRawText();
+            hasInstalledAlbums = true;
         }
 
         if (device.DesiredConfigVersion == 0 &&
@@ -263,6 +285,39 @@ public sealed class DeviceWebSocketHandler
         {
             _eventBus.Publish(new DeviceStatusUpdatedEvent(connection.HouseholdId, connection.DeviceId, statusJson, now));
         }
+        if (hasInstalledAlbums)
+        {
+            _eventBus.Publish(new DeviceLibraryInventoryUpdatedEvent(connection.HouseholdId, connection.DeviceId, now));
+        }
+    }
+
+    private async Task HandleLocalLibraryInventoryAsync(
+        ActiveDeviceConnection connection,
+        JsonElement payload,
+        CancellationToken cancellationToken)
+    {
+        if (payload.ValueKind != JsonValueKind.Object ||
+            !payload.TryGetProperty("installed_albums", out var installedAlbums) ||
+            installedAlbums.ValueKind != JsonValueKind.Array)
+        {
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var device = await db.Devices.FirstOrDefaultAsync(d => d.Id == connection.DeviceId, cancellationToken);
+        if (device is null)
+        {
+            await connection.CloseAsync(DeviceWebSocketCloseCodes.DeviceRevoked, "Device revoked", cancellationToken);
+            return;
+        }
+
+        device.ReportedLibraryJson = installedAlbums.GetRawText();
+        device.LastSeenAt = now;
+        await db.SaveChangesAsync(cancellationToken);
+
+        _eventBus.Publish(new DeviceLibraryInventoryUpdatedEvent(connection.HouseholdId, connection.DeviceId, now));
     }
 
     private async Task WakePendingSyncJobsAsync(Guid deviceId, CancellationToken cancellationToken)

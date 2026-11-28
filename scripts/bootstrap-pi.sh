@@ -431,6 +431,16 @@ run_system_install() {
   else
     NEEDS_REBOOT=0
   fi
+
+  # Record the installed bundle SHA-256 so Cloud OTA can detect newer builds accurately.
+  if [[ -n "$VALIDATED_BUNDLE_SHA256" ]]; then
+    local sha_marker="${TARGET_DIR}/.installed_bundle_sha256"
+    printf '%s\n' "$VALIDATED_BUNDLE_SHA256" | run_root tee "$sha_marker" >/dev/null
+    if [[ "${JONIBOX_NO_SUDO:-0}" != "1" ]]; then
+      run_root chown "${TARGET_USER}:${TARGET_GROUP}" "$sha_marker"
+    fi
+    run_root chmod 0644 "$sha_marker"
+  fi
   return 0
 }
 

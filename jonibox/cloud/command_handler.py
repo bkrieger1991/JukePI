@@ -28,6 +28,7 @@ from jonibox.cloud.protocol import (
     ACTION_ANNOUNCE_TTS,
     ACTION_APPLY_ALARMS,
     ACTION_APPLY_CONFIG,
+    ACTION_LOCAL_LIBRARY_INVENTORY,
     ACTION_RESCAN_LIBRARY,
     ACTION_RESET_ALBUM_PROGRESS,
     ACTION_RESET_ALBUM_STATS,
@@ -39,6 +40,7 @@ from jonibox.cloud.protocol import (
     ACTION_SYSTEM_RESTART_PLAYER,
     ACTION_SYSTEM_SHUTDOWN,
     CloudEnvelope,
+    build_installed_albums_inventory,
 )
 from jonibox.config_manager import ConfigManager
 from jonibox.library_scanner import LibraryScanner
@@ -437,7 +439,19 @@ class CommandHandler:
         albums = self.library_scanner.scan()
         self.state_machine.on_library_rescanned()
         self._emit_status_snapshot()
-        return {"assigned_album_count": len(albums)}
+        installed = build_installed_albums_inventory(self.library_scanner)
+        if self.event_sender is not None:
+            try:
+                self.event_sender(
+                    ACTION_LOCAL_LIBRARY_INVENTORY,
+                    {"installed_albums": installed},
+                )
+            except Exception as exc:
+                logger.debug("Failed to emit local library inventory after rescan: %s", exc)
+        return {
+            "assigned_album_count": len(albums),
+            "installed_album_count": len(installed),
+        }
 
     def reset_album_progress_payload(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Reset audiobook playback progress in album.json and active playback state."""

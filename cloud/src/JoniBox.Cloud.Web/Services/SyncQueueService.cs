@@ -81,16 +81,19 @@ public sealed class SyncQueueService : ISyncQueueService
 
     public static int GetDefaultPriority(SyncJobType jobType) => jobType switch
     {
+        SyncJobType.OtaUpdate => 5,
         SyncJobType.SyncConfig or SyncJobType.SyncAlarms => 10,
         SyncJobType.SyncMascots => 15,
         SyncJobType.UpdateMeta or SyncJobType.UpdateCover or SyncJobType.ResetProgress or SyncJobType.ResetStats => 20,
         SyncJobType.DeleteAlbum => 30,
+        SyncJobType.UploadAlbum => 35,
         SyncJobType.DownloadAlbum => 40,
         _ => 40
     };
 
     public static string ToProtocolJobType(SyncJobType jobType) => jobType switch
     {
+        SyncJobType.OtaUpdate => "ota_update",
         SyncJobType.SyncConfig => "sync_config",
         SyncJobType.SyncAlarms => "sync_alarms",
         SyncJobType.SyncMascots => "sync_mascots",
@@ -100,6 +103,7 @@ public sealed class SyncQueueService : ISyncQueueService
         SyncJobType.ResetStats => "reset_stats",
         SyncJobType.DeleteAlbum => "delete_album",
         SyncJobType.DownloadAlbum => "download_album",
+        SyncJobType.UploadAlbum => "upload_album",
         _ => "unknown"
     };
 
@@ -356,7 +360,20 @@ public sealed class SyncQueueService : ISyncQueueService
         var effectiveAlbumId = job.AlbumId ?? reportedAlbumId ?? TryExtractAlbumIdFromPayload(job.PayloadJson);
         var libraryChanged = false;
 
-        if (effectiveAlbumId.HasValue &&
+        if (job.JobType == SyncJobType.UploadAlbum)
+        {
+            if (succeeded && reportedAlbumId.HasValue && !job.AlbumId.HasValue)
+            {
+                var albumExists = await db.Albums.AsNoTracking()
+                    .AnyAsync(a => a.Id == reportedAlbumId.Value && a.HouseholdId == job.Device.HouseholdId, cancellationToken);
+                if (albumExists)
+                {
+                    job.AlbumId = reportedAlbumId.Value;
+                }
+            }
+            libraryChanged = true;
+        }
+        else if (effectiveAlbumId.HasValue &&
             job.JobType is SyncJobType.DownloadAlbum or SyncJobType.UpdateMeta or SyncJobType.UpdateCover or SyncJobType.DeleteAlbum)
         {
             var link = await db.DeviceAlbums.FirstOrDefaultAsync(

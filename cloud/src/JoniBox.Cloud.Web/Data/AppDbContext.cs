@@ -114,9 +114,11 @@ public sealed class AppDbContext : DbContext
         entity.Property(e => e.HardwareId).IsRequired().HasMaxLength(128);
         entity.Property(e => e.TokenHash).IsRequired().HasMaxLength(128);
         entity.Property(e => e.SoftwareVersion).IsRequired().HasMaxLength(64);
+        entity.Property(e => e.InstalledBundleSha256).IsRequired().HasMaxLength(64).HasDefaultValue(string.Empty);
         ConfigureJsonColumn(entity.Property(e => e.DesiredConfigJson), isPostgres, "{}");
         ConfigureJsonColumn(entity.Property(e => e.ReportedStatusJson), isPostgres, "{}");
         ConfigureJsonColumn(entity.Property(e => e.AlarmSoundsJson), isPostgres, "[]");
+        ConfigureJsonColumn(entity.Property(e => e.ReportedLibraryJson), isPostgres, "[]");
 
         entity.HasIndex(e => e.TokenHash).IsUnique();
         entity.HasIndex(e => e.HouseholdId);

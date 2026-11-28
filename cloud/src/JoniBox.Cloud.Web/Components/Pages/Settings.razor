@@ -9,6 +9,7 @@
 @inject IHouseholdInviteService InviteService
 @inject ICompanionTokenService CompanionTokenService
 @inject IDeviceCommandService CommandService
+@inject IDeviceOtaService OtaService
 @inject IDeviceMascotService MascotService
 @inject IPairingService PairingService
 @inject ISyncQueueService SyncQueue
@@ -555,6 +556,190 @@
             else
             {
                 <MudGrid Spacing="3">
+                    @* OTA Software-Update Card *@
+                    <MudItem xs="12">
+                        <MudCard Elevation="0" Style="border: 1px solid #2E374A;">
+                            <MudCardHeader>
+                                <CardHeaderAvatar>
+                                    <MudIcon Icon="@Icons.Material.Rounded.SystemUpdateAlt"
+                                             Color="@(_otaStatus?.UpdateAvailable == true ? Color.Primary : Color.Success)" />
+                                </CardHeaderAvatar>
+                                <CardHeaderContent>
+                                    <div class="d-flex flex-wrap align-center justify-space-between gap-2">
+                                        <div>
+                                            <MudText Typo="Typo.h6">Software &amp; OTA-Update</MudText>
+                                            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                                Aktualisiere die Raspberry-Pi-Software von „@_device.Name“ direkt über die Cloud – Alben, Einstellungen und Kacheln bleiben vollständig erhalten.
+                                            </MudText>
+                                        </div>
+                                        @if (_otaStatus is not null)
+                                        {
+                                            @if (_otaStatus.ActiveJobStatus == SyncJobStatus.InProgress)
+                                            {
+                                                <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Filled">
+                                                    Update läuft … @(GetEffectiveOtaPercent()) %
+                                                </MudChip>
+                                            }
+                                            else if (_otaStatus.ActiveJobStatus == SyncJobStatus.Pending)
+                                            {
+                                                <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Filled">
+                                                    Update in Warteschlange
+                                                </MudChip>
+                                            }
+                                            else if (!_otaStatus.BundleAvailable)
+                                            {
+                                                <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined">
+                                                    Kein Pi-Bundle auf Server
+                                                </MudChip>
+                                            }
+                                            else if (_otaStatus.UpdateAvailable)
+                                            {
+                                                <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Filled">
+                                                    @(_otaStatus.IsNewerBuildSameVersion ? "Neuer Build verfügbar" : $"Update auf v{_otaStatus.TargetVersion} verfügbar")
+                                                </MudChip>
+                                            }
+                                            else
+                                            {
+                                                <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined">
+                                                    Aktuell (v@_otaStatus.TargetVersion)
+                                                </MudChip>
+                                            }
+                                        }
+                                    </div>
+                                </CardHeaderContent>
+                            </MudCardHeader>
+                            <MudCardContent>
+                                @if (_otaStatus is not null)
+                                {
+                                    <MudStack Spacing="3">
+                                        <MudGrid Spacing="2">
+                                            <MudItem xs="12" sm="6">
+                                                <div class="pa-3 rounded" style="background: #12151C; border: 1px solid #232A38;">
+                                                    <MudText Typo="Typo.caption" Color="Color.Secondary">Installiert auf „@_device.Name“</MudText>
+                                                    <MudText Typo="Typo.subtitle1" Style="font-weight: 700;">
+                                                        @(string.IsNullOrWhiteSpace(_otaStatus.CurrentVersion) ? "Unbekannt" : $"v{_otaStatus.CurrentVersion}")
+                                                    </MudText>
+                                                    @if (!string.IsNullOrWhiteSpace(_otaStatus.InstalledBundleSha256))
+                                                    {
+                                                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                                            Build: <code>@_otaStatus.InstalledBundleSha256[..Math.Min(12, _otaStatus.InstalledBundleSha256.Length)]</code>
+                                                        </MudText>
+                                                    }
+                                                </div>
+                                            </MudItem>
+                                            <MudItem xs="12" sm="6">
+                                                <div class="pa-3 rounded" style="background: #12151C; border: 1px solid #232A38;">
+                                                    <MudText Typo="Typo.caption" Color="Color.Secondary">Verfügbares Paket auf dem Server</MudText>
+                                                    @if (_otaStatus.BundleAvailable)
+                                                    {
+                                                        <MudText Typo="Typo.subtitle1" Style="font-weight: 700;">
+                                                            v@_otaStatus.TargetVersion
+                                                            <span style="font-weight: 400; font-size: 0.85rem; color: #9CA3AF;">
+                                                                (@QuotaService.FormatBytes(_otaStatus.BundleSizeBytes))
+                                                            </span>
+                                                        </MudText>
+                                                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                                            SHA-256: <code>@_otaStatus.TargetSha256[..Math.Min(12, _otaStatus.TargetSha256.Length)]</code>
+                                                            @if (_otaStatus.BundleBuiltAtUtc.HasValue)
+                                                            {
+                                                                <span> · @_otaStatus.BundleBuiltAtUtc.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</span>
+                                                            }
+                                                        </MudText>
+                                                    }
+                                                    else
+                                                    {
+                                                        <MudText Typo="Typo.body2" Color="Color.Warning">
+                                                            Kein <code>jonibox-pi-bundle.tar.gz</code> im Bundle-Verzeichnis gefunden.
+                                                        </MudText>
+                                                    }
+                                                </div>
+                                            </MudItem>
+                                        </MudGrid>
+
+                                        @if (_otaStatus.ActiveJobStatus is SyncJobStatus.InProgress or SyncJobStatus.Pending)
+                                        {
+                                            var pct = GetEffectiveOtaPercent();
+                                            <div class="pa-3 rounded" style="background: rgba(59, 130, 246, 0.08); border: 1px solid #3B82F6;">
+                                                <div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-2">
+                                                    <MudText Typo="Typo.body2" Style="font-weight: 600;">
+                                                        @GetOtaStageLabel()
+                                                    </MudText>
+                                                    @if (_otaStatus.ActiveJobStatus == SyncJobStatus.Pending && _otaStatus.ActiveJobId.HasValue)
+                                                    {
+                                                        <MudButton Size="Size.Small"
+                                                                   Variant="Variant.Text"
+                                                                   Color="Color.Warning"
+                                                                   Disabled="_busyOta"
+                                                                   OnClick="@(() => CancelPendingOtaAsync(_otaStatus.ActiveJobId.Value))">
+                                                            Abbrechen
+                                                        </MudButton>
+                                                    }
+                                                </div>
+                                                <MudProgressLinear Value="@pct"
+                                                                   Indeterminate="@(_otaStatus.ActiveJobStatus == SyncJobStatus.Pending && pct == 0)"
+                                                                   Color="Color.Primary"
+                                                                   Rounded="true"
+                                                                   Size="Size.Medium" />
+                                            </div>
+                                        }
+
+                                        @if (!string.IsNullOrWhiteSpace(_otaStatus.LastError) && _otaStatus.ActiveJobStatus is null)
+                                        {
+                                            <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true">
+                                                <strong>Letztes OTA-Update fehlgeschlagen:</strong> @_otaStatus.LastError
+                                            </MudAlert>
+                                        }
+                                        else if (_otaStatus.LastCompletedAt.HasValue && _otaStatus.ActiveJobStatus is null)
+                                        {
+                                            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                                Zuletzt per OTA aktualisiert: @_otaStatus.LastCompletedAt.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm")
+                                            </MudText>
+                                        }
+
+                                        @if (_otaStatus.BundleAvailable)
+                                        {
+                                            <div class="d-flex flex-wrap align-center gap-2">
+                                                @if (_otaStatus.UpdateAvailable)
+                                                {
+                                                    <MudButton Variant="Variant.Filled"
+                                                               Color="Color.Primary"
+                                                               StartIcon="@Icons.Material.Rounded.SystemUpdateAlt"
+                                                               Disabled="@(_busyOta || _otaStatus.ActiveJobStatus == SyncJobStatus.InProgress)"
+                                                               OnClick="@(() => StartOtaUpdateAsync(force: false))">
+                                                        @(_device.IsOnline
+                                                            ? $"Jetzt auf v{_otaStatus.TargetVersion} aktualisieren"
+                                                            : $"Update auf v{_otaStatus.TargetVersion} vormerken")
+                                                    </MudButton>
+                                                }
+                                                else
+                                                {
+                                                    <MudButton Variant="Variant.Outlined"
+                                                               Color="Color.Default"
+                                                               StartIcon="@Icons.Material.Rounded.Refresh"
+                                                               Disabled="@(_busyOta || _otaStatus.ActiveJobStatus == SyncJobStatus.InProgress)"
+                                                               OnClick="@(() => StartOtaUpdateAsync(force: true))">
+                                                        Version v@_otaStatus.TargetVersion erneut installieren
+                                                    </MudButton>
+                                                }
+
+                                                @if (_otaStatus.OutdatedDeviceCountInHousehold > 1)
+                                                {
+                                                    <MudButton Variant="Variant.Outlined"
+                                                               Color="Color.Primary"
+                                                               StartIcon="@Icons.Material.Rounded.DoneAll"
+                                                               Disabled="_busyOta"
+                                                               OnClick="StartOtaForAllOutdatedAsync">
+                                                        Alle veralteten Boxen aktualisieren (@_otaStatus.OutdatedDeviceCountInHousehold)
+                                                    </MudButton>
+                                                }
+                                            </div>
+                                        }
+                                    </MudStack>
+                                }
+                            </MudCardContent>
+                        </MudCard>
+                    </MudItem>
+
                     <MudItem xs="12" md="6">
                         <MudCard Elevation="0" Style="border: 1px solid #2E374A;">
                             <MudCardHeader>
@@ -1057,6 +1242,9 @@
     private int _pendingSyncCount;
     private bool _savingConfig;
     private bool _busyDeviceAction;
+    private DeviceOtaStatusDto? _otaStatus;
+    private DeviceSyncProgressEvent? _liveOtaProgress;
+    private bool _busyOta;
 
     private List<MemberInfo> _members = new();
     private IReadOnlyList<HouseholdInvite> _activeInvites = Array.Empty<HouseholdInvite>();
@@ -1131,6 +1319,8 @@
         {
             _loadedDeviceId = null;
             _pendingSyncCount = 0;
+            _otaStatus = null;
+            _liveOtaProgress = null;
             _mascotSlots = Array.Empty<DeviceMascotSlotStatusDto>();
             return;
         }
@@ -1149,6 +1339,11 @@
 
         _mascotSlots = await MascotService.GetDeviceMascotsAsync(scope.HouseholdId, _device.Id);
         _pendingSyncCount = await SyncQueue.GetPendingJobCountAsync(scope.HouseholdId, _device.Id);
+        _otaStatus = await OtaService.GetDeviceOtaStatusAsync(scope.HouseholdId, _device.Id);
+        if (_otaStatus?.ActiveJobId is null || (_liveOtaProgress is not null && _liveOtaProgress.JobId != _otaStatus.ActiveJobId))
+        {
+            _liveOtaProgress = null;
+        }
     }
 
     private async Task OnMascotFileSelectedAsync(string slot, InputFileChangeEventArgs e)
@@ -1272,6 +1467,108 @@
         {
             _busyDeviceAction = false;
         }
+    }
+
+    private async Task StartOtaUpdateAsync(bool force)
+    {
+        if (_device is null || _otaStatus is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        var title = force ? "Software erneut installieren?" : $"Auf v{_otaStatus.TargetVersion} aktualisieren?";
+        var body = _device.IsOnline
+            ? $"Soll das OTA-Update (v{_otaStatus.TargetVersion}, {QuotaService.FormatBytes(_otaStatus.BundleSizeBytes)}) jetzt auf „{_device.Name}“ installiert werden? Die Box prüft die SHA-256-Prüfsumme, aktualisiert die Software atomar und startet den Player danach kurz neu. Alle Alben, Einstellungen und Kacheln bleiben erhalten."
+            : $"„{_device.Name}“ ist aktuell offline. Soll das OTA-Update auf v{_otaStatus.TargetVersion} vorgemerkt werden? Es wird automatisch ausgeführt, sobald die Box wieder online ist.";
+
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            title,
+            body,
+            yesText: _device.IsOnline ? "Update starten" : "Update vormerken",
+            cancelText: "Abbrechen");
+        if (confirmed != true) return;
+
+        _busyOta = true;
+        try
+        {
+            var res = await OtaService.StartOtaUpdateAsync(scope.HouseholdId, _device.Id, force);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Success : Severity.Error);
+            await LoadDataAsync(reloadConfigForm: false);
+        }
+        finally
+        {
+            _busyOta = false;
+        }
+    }
+
+    private async Task StartOtaForAllOutdatedAsync()
+    {
+        if (_otaStatus is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Alle veralteten Boxen aktualisieren?",
+            $"Soll das OTA-Update auf v{_otaStatus.TargetVersion} für alle {_otaStatus.OutdatedDeviceCountInHousehold} veralteten Boxen in diesem Haushalt gestartet werden?",
+            yesText: "Alle aktualisieren",
+            cancelText: "Abbrechen");
+        if (confirmed != true) return;
+
+        _busyOta = true;
+        try
+        {
+            var res = await OtaService.StartOtaUpdateForAllOutdatedAsync(scope.HouseholdId);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Success : Severity.Info);
+            await LoadDataAsync(reloadConfigForm: false);
+        }
+        finally
+        {
+            _busyOta = false;
+        }
+    }
+
+    private async Task CancelPendingOtaAsync(Guid jobId)
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        _busyOta = true;
+        try
+        {
+            var cancelled = await OtaService.CancelPendingOtaUpdateAsync(scope.HouseholdId, _device.Id, jobId);
+            if (cancelled)
+            {
+                Snackbar.Add("Vorgemerktes OTA-Update wurde abgebrochen.", Severity.Info);
+                await LoadDataAsync(reloadConfigForm: false);
+            }
+        }
+        finally
+        {
+            _busyOta = false;
+        }
+    }
+
+    private int GetEffectiveOtaPercent() =>
+        _liveOtaProgress?.Percent ?? _otaStatus?.ActiveJobProgressPercent ?? 0;
+
+    private string GetOtaStageLabel()
+    {
+        if (_liveOtaProgress is not null)
+        {
+            return _liveOtaProgress.Stage switch
+            {
+                "downloading" => $"Lade Update-Paket herunter … {_liveOtaProgress.Percent} %",
+                "extracting" => "Entpacke Update-Paket …",
+                "verifying" => "Prüfe Python-Integrität …",
+                "installing" => "Installiere neue Software atomar …",
+                "restarting" => "Installation abgeschlossen – JukePI startet neu …",
+                _ => $"Update läuft … {_liveOtaProgress.Percent} %"
+            };
+        }
+
+        return _otaStatus?.ActiveJobStatus == SyncJobStatus.Pending
+            ? (_device?.IsOnline == true ? "Update wird an die JukePI übergeben …" : "Wartet darauf, dass die JukePI online kommt …")
+            : $"Update läuft … {_otaStatus?.ActiveJobProgressPercent ?? 0} %";
     }
 
     private async Task RescanLibraryAsync()
@@ -1539,6 +1836,14 @@
 
     private void OnDeviceEvent(DeviceRealtimeEvent realtimeEvent)
     {
+        if (realtimeEvent is DeviceSyncProgressEvent progressEv &&
+            _otaStatus?.ActiveJobId == progressEv.JobId)
+        {
+            _liveOtaProgress = progressEv;
+            _ = InvokeAsync(StateHasChanged);
+            return;
+        }
+
         if (realtimeEvent is DevicePresenceChangedEvent or SyncJobUpdatedEvent or DevicePairedEvent or DeviceUnpairedEvent or DeviceRenamedEvent or DeviceMascotsUpdatedEvent)
         {
             _ = InvokeAsync(async () =>
