@@ -34,6 +34,7 @@ require_path() {
 
 # Verify required runtime sources exist
 require_path "jonibox"
+require_path "jonibox/version.txt"
 require_path "assets"
 require_path "Alarms"
 require_path "scripts/setup_piper.sh"
@@ -70,10 +71,10 @@ for sh_file in "$STAGE_DIR/jonibox-install.sh" "$STAGE_DIR/scripts/setup_piper.s
     chmod 0755 "$sh_file"
 done
 
-# Extract SOFTWARE_VERSION from jonibox/cloud/cloud_client.py
+# Read SOFTWARE_VERSION from jonibox/version.txt
 SOFTWARE_VERSION="unknown"
-if [[ -f "$REPO_ROOT/jonibox/cloud/cloud_client.py" ]]; then
-    extracted="$(grep -E '^SOFTWARE_VERSION' "$REPO_ROOT/jonibox/cloud/cloud_client.py" | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/' || true)"
+if [[ -f "$REPO_ROOT/jonibox/version.txt" ]]; then
+    extracted="$(tr -d '\r\n' < "$REPO_ROOT/jonibox/version.txt" | awk '{$1=$1; print}' || true)"
     if [[ -n "$extracted" ]]; then
         SOFTWARE_VERSION="$extracted"
     fi

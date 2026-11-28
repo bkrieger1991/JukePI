@@ -46,6 +46,18 @@ def _build_tar_gz_bytes(files: dict[str, bytes], extra_members: list[tarfile.Tar
 class TestPiOtaUpdater(unittest.TestCase):
     """Verify secure, atomic, rollback-safe Pi OTA updates and SyncManager orchestration."""
 
+    def test_version_txt_is_single_source_of_truth(self) -> None:
+        import jonibox
+        from jonibox.cloud.cloud_client import SOFTWARE_VERSION
+
+        version_file = os.path.join(os.path.dirname(jonibox.__file__), "version.txt")
+        self.assertTrue(os.path.isfile(version_file))
+        with open(version_file, "r", encoding="utf-8") as handle:
+            expected = handle.read().strip()
+        self.assertTrue(expected)
+        self.assertEqual(jonibox.__version__, expected)
+        self.assertEqual(SOFTWARE_VERSION, expected)
+
     def _seed_live_home(self, home_dir: str) -> None:
         os.makedirs(os.path.join(home_dir, "jonibox"), exist_ok=True)
         os.makedirs(os.path.join(home_dir, "music", "my_album"), exist_ok=True)

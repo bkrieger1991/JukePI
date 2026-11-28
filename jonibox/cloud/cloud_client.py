@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 import websockets
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
+from jonibox import __version__ as SOFTWARE_VERSION
 from jonibox.cloud.credentials import CredentialsStore, DeviceCredentials, get_hardware_id
 from jonibox.cloud.ota_updater import read_installed_bundle_sha256
 from jonibox.cloud.pairing_client import PairingClient, PairingError, PairingState
@@ -30,7 +31,6 @@ from jonibox.config_manager import ConfigManager, resolve_jonibox_home, resolve_
 
 logger = logging.getLogger(__name__)
 
-SOFTWARE_VERSION: str = "3.2.0"
 BACKOFF_SCHEDULE_SECONDS: tuple[float, ...] = (1.0, 2.0, 5.0, 10.0, 30.0, 60.0)
 
 
