@@ -1,0 +1,206 @@
+@using JoniBox.Cloud.Web.Services
+
+<MudDialog>
+    <TitleContent>
+        <div class="d-flex align-center gap-2">
+            <MudIcon Icon="@Icons.Material.Rounded.Alarm" Color="Color.Primary" />
+            <MudText Typo="Typo.h6">@(IsEdit ? "Wecker bearbeiten" : "Neuer Wecker")</MudText>
+        </div>
+    </TitleContent>
+    <DialogContent>
+        <MudStack Spacing="3" Class="pt-1">
+            @if (!string.IsNullOrWhiteSpace(_error))
+            {
+                <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true">@_error</MudAlert>
+            }
+
+            <MudGrid Spacing="2">
+                <MudItem xs="12" sm="5">
+                    <MudTextField @bind-Value="_time"
+                                  Label="Uhrzeit (HH:MM)"
+                                  InputType="InputType.Time"
+                                  Variant="Variant.Outlined"
+                                  Required="true" />
+                </MudItem>
+                <MudItem xs="12" sm="7">
+                    <MudTextField @bind-Value="_label"
+                                  Label="Bezeichnung"
+                                  Placeholder="z. B. Kindergarten, Schule"
+                                  MaxLength="60"
+                                  Variant="Variant.Outlined" />
+                </MudItem>
+            </MudGrid>
+
+            <MudSwitch @bind-Value="_enabled" Color="Color.Primary" Label="Wecker aktiviert" />
+
+            <div>
+                <MudText Typo="Typo.subtitle2" Class="mb-2">Wiederholung (Wochentage)</MudText>
+                <div class="d-flex flex-wrap gap-1 mb-2">
+                    @for (var i = 0; i < WeekdayLabels.Length; i++)
+                    {
+                        var dayIndex = i;
+                        var isSelected = _selectedWeekdays.Contains(dayIndex);
+                        <MudButton Size="Size.Small"
+                                   Variant="@(isSelected ? Variant.Filled : Variant.Outlined)"
+                                   Color="@(isSelected ? Color.Primary : Color.Default)"
+                                   Style="min-width: 44px;"
+                                   OnClick="@(() => ToggleDay(dayIndex))">
+                            @WeekdayLabels[dayIndex]
+                        </MudButton>
+                    }
+                </div>
+                <div class="d-flex flex-wrap gap-1">
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Secondary" OnClick="@(() => SetWeekdays(0, 1, 2, 3, 4))">
+                        Mo–Fr
+                    </MudButton>
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Secondary" OnClick="@(() => SetWeekdays(5, 6))">
+                        Wochenende
+                    </MudButton>
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Secondary" OnClick="@(() => SetWeekdays(0, 1, 2, 3, 4, 5, 6))">
+                        Täglich
+                    </MudButton>
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Secondary" OnClick="@(() => SetWeekdays())">
+                        Einmalig
+                    </MudButton>
+                </div>
+            </div>
+
+            <MudSelect T="string"
+                       @bind-Value="_sound"
+                       Label="Klingelton"
+                       Variant="Variant.Outlined">
+                <MudSelectItem T="string" Value="@string.Empty">Standard-Gong (oder erster lokaler Ton)</MudSelectItem>
+                @foreach (var sound in AvailableSounds)
+                {
+                    <MudSelectItem T="string" Value="@sound.Filename">@sound.DisplayName (@sound.Filename)</MudSelectItem>
+                }
+            </MudSelect>
+
+            <div>
+                <div class="d-flex justify-space-between align-center">
+                    <MudText Typo="Typo.body2">Ziel-Lautstärke</MudText>
+                    <MudText Typo="Typo.body2" Color="Color.Primary"><strong>@_volume %</strong></MudText>
+                </div>
+                <MudSlider T="int" @bind-Value="_volume" Min="5" Max="100" Step="5" Color="Color.Primary" />
+            </div>
+
+            <MudGrid Spacing="2">
+                <MudItem xs="12" sm="4">
+                    <MudNumericField T="int"
+                                     @bind-Value="_fadeInSeconds"
+                                     Label="Einblenden (Sek.)"
+                                     Min="0"
+                                     Max="120"
+                                     Variant="Variant.Outlined" />
+                </MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudNumericField T="int"
+                                     @bind-Value="_snoozeMinutes"
+                                     Label="Schlummern (Min.)"
+                                     Min="1"
+                                     Max="30"
+                                     Variant="Variant.Outlined" />
+                </MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudNumericField T="int"
+                                     @bind-Value="_maxSnoozeCount"
+                                     Label="Max. Schlummern"
+                                     Min="0"
+                                     Max="10"
+                                     Variant="Variant.Outlined" />
+                </MudItem>
+            </MudGrid>
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="Cancel">Abbrechen</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Submit">
+            @(IsEdit ? "Speichern" : "Wecker anlegen")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private static readonly string[] WeekdayLabels = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = null!;
+    [Parameter] public AlarmDto? Existing { get; set; }
+    [Parameter] public IReadOnlyList<AlarmSoundDto> AvailableSounds { get; set; } = Array.Empty<AlarmSoundDto>();
+
+    private bool IsEdit => Existing is not null;
+
+    private string _time = "07:00";
+    private string _label = "Aufstehen";
+    private bool _enabled = true;
+    private HashSet<int> _selectedWeekdays = [0, 1, 2, 3, 4];
+    private string _sound = string.Empty;
+    private int _volume = 60;
+    private int _fadeInSeconds = 30;
+    private int _snoozeMinutes = 5;
+    private int _maxSnoozeCount = 3;
+    private string? _error;
+
+    protected override void OnInitialized()
+    {
+        if (Existing is not null)
+        {
+            _time = Existing.Time;
+            _label = Existing.Label;
+            _enabled = Existing.Enabled;
+            _selectedWeekdays = Existing.Weekdays.ToHashSet();
+            _sound = Existing.Sound;
+            _volume = Existing.Volume;
+            _fadeInSeconds = Existing.FadeInSeconds;
+            _snoozeMinutes = Existing.SnoozeMinutes;
+            _maxSnoozeCount = Existing.MaxSnoozeCount;
+        }
+        else if (AvailableSounds.Count > 0)
+        {
+            _sound = AvailableSounds[0].Filename;
+        }
+    }
+
+    private void ToggleDay(int day)
+    {
+        if (!_selectedWeekdays.Add(day))
+        {
+            _selectedWeekdays.Remove(day);
+        }
+    }
+
+    private void SetWeekdays(params int[] days)
+    {
+        _selectedWeekdays = days.ToHashSet();
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    private void Submit()
+    {
+        _error = null;
+        var cleanTime = (_time ?? string.Empty).Trim();
+        if (cleanTime.Length > 5)
+        {
+            cleanTime = cleanTime[..5];
+        }
+
+        if (!TimeOnly.TryParseExact(cleanTime, "HH:mm", out var parsed))
+        {
+            _error = "Bitte gib eine gültige Uhrzeit im Format HH:MM an.";
+            return;
+        }
+
+        var result = new AlarmInput(
+            Time: parsed.ToString("HH:mm"),
+            Label: string.IsNullOrWhiteSpace(_label) ? "Wecker" : _label.Trim(),
+            Enabled: _enabled,
+            Weekdays: _selectedWeekdays.OrderBy(d => d).ToArray(),
+            Sound: _sound ?? string.Empty,
+            Volume: Math.Clamp(_volume, 5, 100),
+            FadeInSeconds: Math.Clamp(_fadeInSeconds, 0, 120),
+            SnoozeMinutes: Math.Clamp(_snoozeMinutes, 1, 30),
+            MaxSnoozeCount: Math.Clamp(_maxSnoozeCount, 0, 10));
+
+        MudDialog.Close(DialogResult.Ok(result));
+    }
+}

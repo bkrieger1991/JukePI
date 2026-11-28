@@ -6,6 +6,9 @@
 @inject IHouseholdContext HouseholdContext
 @inject IQuotaService Quota
 @inject IPairingService PairingService
+@inject IDeviceCommandService CommandService
+@inject IAlarmService AlarmService
+@inject ISyncQueueService SyncQueue
 @inject IDeviceEventBus EventBus
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
@@ -17,6 +20,10 @@
         <MudText Typo="Typo.h4" Style="font-weight: 700;">Übersicht</MudText>
         <MudText Typo="Typo.body2" Color="Color.Secondary">
             @HouseholdContext.HouseholdName
+            @if (_selectedDevice is not null)
+            {
+                <span> · @_selectedDevice.Name</span>
+            }
         </MudText>
     </div>
     <MudButton Href="/pair"
@@ -27,96 +34,572 @@
     </MudButton>
 </div>
 
-<MudGrid Spacing="3">
-    <MudItem xs="12" md="6">
-        <MudCard Elevation="1" Style="border: 1px solid #2E374A;">
-            <MudCardHeader>
-                <CardHeaderAvatar>
-                    <MudIcon Icon="@Icons.Material.Rounded.Speaker" Color="Color.Primary" />
-                </CardHeaderAvatar>
-                <CardHeaderContent>
-                    <MudText Typo="Typo.h6">Gekoppelte Boxen</MudText>
-                    <MudText Typo="Typo.caption" Color="Color.Secondary">
-                        @_devices.Count Box(en) in diesem Haushalt
+@if (_selectedDevice is null)
+{
+    <MudGrid Spacing="3">
+        <MudItem xs="12" md="7">
+            <MudPaper Class="pa-6" Elevation="1" Style="border: 1px solid #2E374A;">
+                <MudStack Spacing="3">
+                    <div class="d-flex align-center gap-3">
+                        <MudIcon Icon="@Icons.Material.Rounded.Speaker" Size="Size.Large" Color="Color.Primary" />
+                        <div>
+                            <MudText Typo="Typo.h6">Willkommen bei JoniBox Cloud</MudText>
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                                Noch keine JoniBox mit diesem Haushalt gekoppelt.
+                            </MudText>
+                        </div>
+                    </div>
+                    <MudText Typo="Typo.body2" Color="Color.Secondary">
+                        Starte deine JoniBox im WLAN und scanne den QR-Code auf dem Display oder gib den 6-stelligen Code ein.
                     </MudText>
-                </CardHeaderContent>
-            </MudCardHeader>
-            <MudCardContent>
-                @if (_devices.Count == 0)
+                    <div>
+                        <MudButton Href="/pair" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Rounded.AddLink">
+                            Erste JoniBox koppeln
+                        </MudButton>
+                    </div>
+                </MudStack>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="5">
+            <MudCard Elevation="1" Style="border: 1px solid #2E374A;">
+                <MudCardHeader>
+                    <CardHeaderAvatar>
+                        <MudIcon Icon="@Icons.Material.Rounded.CloudDone" Color="Color.Info" />
+                    </CardHeaderAvatar>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">Cloud-Mediathek &amp; Speicher</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@_albumCount Album/Alben gespeichert</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <QuotaBar />
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+    </MudGrid>
+}
+else
+{
+    @* Online / Offline status banner *@
+    @if (_selectedDevice.IsOnline)
+    {
+        <MudAlert Severity="Severity.Success" Variant="Variant.Outlined" Dense="true" Class="mb-4">
+            <div class="d-flex flex-wrap align-center justify-space-between gap-2">
+                <span>
+                    <strong>@_selectedDevice.Name</strong> ist online
+                    @if (!string.IsNullOrWhiteSpace(_selectedDevice.SoftwareVersion))
+                    {
+                        <span> (v@_selectedDevice.SoftwareVersion)</span>
+                    }
+                    @if (_status.UptimeSeconds.HasValue && _status.UptimeSeconds.Value > 0)
+                    {
+                        <span> · Laufzeit @FormatUptime(_status.UptimeSeconds.Value)</span>
+                    }
+                </span>
+                @if (_pendingSyncCount > 0)
                 {
-                    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
-                        Noch keine JoniBox gekoppelt. Starte deine JoniBox und scanne den QR-Code auf dem Display.
-                    </MudAlert>
+                    <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined">
+                        @_pendingSyncCount Sync-Auftrag/Aufträge aktiv
+                    </MudChip>
                 }
-                else
+            </div>
+        </MudAlert>
+    }
+    else
+    {
+        <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mb-4">
+            <div class="d-flex flex-wrap align-center justify-space-between gap-2">
+                <span>
+                    <strong>@_selectedDevice.Name</strong> ist aktuell offline
+                    @if (_selectedDevice.LastSeenAt.HasValue)
+                    {
+                        <span> (zuletzt gesehen: @_selectedDevice.LastSeenAt.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm"))</span>
+                    }
+                    . Wecker, Einstellungen und Hörstatistiken bleiben auch offline abruf- bzw. planbar.
+                </span>
+                @if (_pendingSyncCount > 0)
                 {
-                    <MudStack Spacing="2">
-                        @foreach (var device in _devices)
+                    <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined">
+                        @_pendingSyncCount Änderung(en) in Warteschlange
+                    </MudChip>
+                }
+            </div>
+        </MudAlert>
+    }
+
+    @* Active Alarm Alert Banner *@
+    @if (_status.Alarm is not null && _status.Alarm.State is "ringing" or "snoozed")
+    {
+        <MudAlert Severity="Severity.Warning" Variant="Variant.Filled" Class="mb-4">
+            <div class="d-flex flex-wrap align-center justify-space-between gap-3">
+                <div>
+                    <MudText Typo="Typo.subtitle1" Style="font-weight: 700;">
+                        @(_status.Alarm.State == "ringing" ? "⏰ Wecker klingelt gerade!" : $"💤 Wecker schlummert bis {_status.Alarm.SnoozeUntil}")
+                    </MudText>
+                    <MudText Typo="Typo.body2">@_status.Alarm.Label (@_status.Alarm.Time)</MudText>
+                </div>
+                <MudStack Row="true" Spacing="2">
+                    @if (_status.Alarm.State == "ringing" && _status.Alarm.SnoozeCount < _status.Alarm.MaxSnoozeCount)
+                    {
+                        <MudButton Variant="Variant.Outlined"
+                                   Color="Color.Inherit"
+                                   StartIcon="@Icons.Material.Rounded.Snooze"
+                                   Disabled="_busyCommand"
+                                   OnClick="SnoozeAlarmAsync">
+                            Schlummern
+                        </MudButton>
+                    }
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Dark"
+                               StartIcon="@Icons.Material.Rounded.AlarmOff"
+                               Disabled="_busyCommand"
+                               OnClick="DismissAlarmAsync">
+                        Ausschalten
+                    </MudButton>
+                </MudStack>
+            </div>
+        </MudAlert>
+    }
+
+    <MudGrid Spacing="3">
+        @* Live Player Card *@
+        <MudItem xs="12" lg="7">
+            <MudCard Elevation="1" Style="border: 1px solid #2E374A; height: 100%;">
+                <MudCardHeader>
+                    <CardHeaderAvatar>
+                        <MudIcon Icon="@(_status.IsLive ? Icons.Material.Rounded.Radio : Icons.Material.Rounded.PlayCircle)"
+                                 Color="@(_status.IsPlaying ? Color.Success : Color.Primary)" />
+                    </CardHeaderAvatar>
+                    <CardHeaderContent>
+                        <div class="d-flex align-center gap-2 flex-wrap">
+                            <MudText Typo="Typo.h6">Live-Player</MudText>
+                            <MudChip T="string" Size="Size.Small" Color="@GetScreenModeColor()" Variant="Variant.Outlined">
+                                @GetScreenModeLabel()
+                            </MudChip>
+                            @if (_status.IsLive)
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="@(_status.RadioState == "live" ? Color.Error : Color.Warning)" Variant="Variant.Filled">
+                                    @GetRadioStateLabel()
+                                </MudChip>
+                            }
+                            else if (_status.CurrentAlbum?.Audiobook == true)
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Secondary" Variant="Variant.Outlined">
+                                    Hörbuch
+                                </MudChip>
+                            }
+                        </div>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    @if (!string.IsNullOrWhiteSpace(_status.ErrorMessage))
+                    {
+                        <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true" Class="mb-3">
+                            @_status.ErrorMessage
+                        </MudAlert>
+                    }
+
+                    @if (_status.IsLive && !string.IsNullOrWhiteSpace(_status.StationName))
+                    {
+                        <MudText Typo="Typo.h5" Style="font-weight: 700;">@_status.StationName</MudText>
+                        <MudText Typo="Typo.body1" Color="Color.Secondary" Class="mt-1">
+                            @(!string.IsNullOrWhiteSpace(_status.TrackTitle) ? _status.TrackTitle : "Livestream")
+                        </MudText>
+                        @if (!string.IsNullOrWhiteSpace(_status.TrackAlbum))
                         {
-                            <div class="d-flex align-center justify-space-between pa-2 rounded" style="background: #161A23;">
-                                <div class="d-flex align-center gap-2">
-                                    <MudIcon Icon="@Icons.Material.Rounded.Circle"
-                                             Size="Size.Small"
-                                             Color="@(device.IsOnline ? Color.Success : Color.Default)"
-                                             Style="font-size: 10px;" />
-                                    <div>
-                                        <MudText Typo="Typo.body1">@device.Name</MudText>
-                                        @if (!string.IsNullOrWhiteSpace(device.SoftwareVersion))
-                                        {
-                                            <MudText Typo="Typo.caption" Color="Color.Secondary">v@device.SoftwareVersion</MudText>
-                                        }
-                                    </div>
-                                </div>
-                                <div class="d-flex align-center gap-1">
-                                    <MudChip T="string" Size="Size.Small" Color="@(device.IsOnline ? Color.Success : Color.Default)" Variant="Variant.Outlined">
-                                        @(device.IsOnline ? "Online" : "Offline")
-                                    </MudChip>
-                                    <MudTooltip Text="Box entkoppeln">
-                                        <MudIconButton Icon="@Icons.Material.Rounded.LinkOff"
-                                                       Size="Size.Small"
-                                                       Color="Color.Error"
-                                                       aria-label="Box entkoppeln"
-                                                       OnClick="@(() => ConfirmUnpairAsync(device))" />
-                                    </MudTooltip>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mt-1">
+                                Kachel: @_status.TrackAlbum
+                                @if (_status.StationCount > 1)
+                                {
+                                    <span> · Sender @(_status.StationIndex + 1) / @_status.StationCount</span>
+                                }
+                            </MudText>
+                        }
+                    }
+                    else if (!string.IsNullOrWhiteSpace(_status.TrackTitle) || !string.IsNullOrWhiteSpace(_status.TrackAlbum))
+                    {
+                        <MudText Typo="Typo.h5" Style="font-weight: 700;">
+                            @(!string.IsNullOrWhiteSpace(_status.TrackTitle) ? _status.TrackTitle : _status.TrackAlbum)
+                        </MudText>
+                        <MudText Typo="Typo.body1" Color="Color.Secondary" Class="mt-1">
+                            @(_status.TrackArtist)
+                            @if (!string.IsNullOrWhiteSpace(_status.TrackAlbum) && _status.TrackAlbum != _status.TrackTitle)
+                            {
+                                <span> · @_status.TrackAlbum</span>
+                            }
+                        </MudText>
+                        @if (_status.Duration > 0)
+                        {
+                            var progressPercent = Math.Clamp((_status.TimePos / _status.Duration) * 100.0, 0, 100);
+                            <div class="mt-4">
+                                <MudProgressLinear Value="@progressPercent" Color="Color.Primary" Rounded="true" Size="Size.Medium" />
+                                <div class="d-flex justify-space-between mt-1">
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">@FormatDuration(_status.TimePos)</MudText>
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">Track @(_status.TrackIndex + 1)</MudText>
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">@FormatDuration(_status.Duration)</MudText>
                                 </div>
                             </div>
                         }
-                    </MudStack>
-                }
-            </MudCardContent>
-        </MudCard>
-    </MudItem>
+                    }
+                    else
+                    {
+                        <div class="py-3">
+                            <MudText Typo="Typo.body1" Color="Color.Secondary">
+                                @(_status.IsBedtime
+                                    ? "🌙 Schlafenszeit aktiv – Wiedergabe ist pausiert."
+                                    : "Derzeit liegt keine NFC-Kachel auf der JoniBox.")
+                            </MudText>
+                        </div>
+                    }
 
-    <MudItem xs="12" md="6">
-        <MudCard Elevation="1" Style="border: 1px solid #2E374A;">
-            <MudCardHeader>
-                <CardHeaderAvatar>
-                    <MudIcon Icon="@Icons.Material.Rounded.CloudDone" Color="Color.Info" />
-                </CardHeaderAvatar>
-                <CardHeaderContent>
-                    <MudText Typo="Typo.h6">Cloud-Mediathek &amp; Speicher</MudText>
-                    <MudText Typo="Typo.caption" Color="Color.Secondary">
-                        @_albumCount Album/Alben gespeichert
-                    </MudText>
-                </CardHeaderContent>
-            </MudCardHeader>
-            <MudCardContent>
-                <QuotaBar />
-                @if (_quota is not null)
-                {
-                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-3 d-block">
-                        Freier Speicher: @QuotaService.FormatBytes(_quota.AvailableBytes) von @QuotaService.FormatBytes(_quota.QuotaBytes)
-                    </MudText>
-                }
-            </MudCardContent>
-        </MudCard>
-    </MudItem>
-</MudGrid>
+                    @if (!string.IsNullOrWhiteSpace(_status.LastUnknownTag))
+                    {
+                        <MudDivider Class="my-3" />
+                        <div class="d-flex align-center justify-space-between flex-wrap gap-2">
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                Zuletzt gescannte unbekannte Kachel: <strong>@_status.LastUnknownTag</strong>
+                            </MudText>
+                            <MudButton Href="/library" Size="Size.Small" Variant="Variant.Text" Color="Color.Primary">
+                                In Mediathek zuweisen
+                            </MudButton>
+                        </div>
+                    }
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        @* Volume Slider + Next Alarm *@
+        <MudItem xs="12" lg="5">
+            <MudStack Spacing="3">
+                <MudCard Elevation="1" Style="border: 1px solid #2E374A;">
+                    <MudCardHeader>
+                        <CardHeaderAvatar>
+                            <MudIcon Icon="@Icons.Material.Rounded.VolumeUp" Color="Color.Primary" />
+                        </CardHeaderAvatar>
+                        <CardHeaderContent>
+                            <MudText Typo="Typo.h6">Lautstärke</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                Max. Hardware-Limit: @_status.MaxHardwareLimit % · Effektiv: @Math.Round((_volumeSlider / 100.0) * _status.MaxHardwareLimit, 0) %
+                            </MudText>
+                        </CardHeaderContent>
+                    </MudCardHeader>
+                    <MudCardContent>
+                        <div class="d-flex align-center gap-2">
+                            <MudIconButton Icon="@Icons.Material.Rounded.Remove"
+                                           Size="Size.Small"
+                                           Variant="Variant.Outlined"
+                                           Disabled="@(!_selectedDevice.IsOnline || _busyCommand)"
+                                           aria-label="Leiser"
+                                           OnClick="@(() => StepVolumeAsync(-5))" />
+                            <MudSlider T="int"
+                                       Value="@_volumeSlider"
+                                       ValueChanged="OnVolumeSliderChangedAsync"
+                                       Min="0"
+                                       Max="100"
+                                       Step="1"
+                                       Color="Color.Primary"
+                                       Disabled="@(!_selectedDevice.IsOnline)"
+                                       Class="flex-grow-1" />
+                            <MudIconButton Icon="@Icons.Material.Rounded.Add"
+                                           Size="Size.Small"
+                                           Variant="Variant.Outlined"
+                                           Disabled="@(!_selectedDevice.IsOnline || _busyCommand)"
+                                           aria-label="Lauter"
+                                           OnClick="@(() => StepVolumeAsync(5))" />
+                        </div>
+                        <div class="d-flex justify-space-between align-center mt-1">
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                @(_selectedDevice.IsOnline ? "Änderung wird direkt an die Box gesendet" : "Nur verfügbar wenn die Box online ist")
+                            </MudText>
+                            <MudText Typo="Typo.subtitle2" Color="Color.Primary"><strong>@_volumeSlider %</strong></MudText>
+                        </div>
+                    </MudCardContent>
+                </MudCard>
+
+                <MudCard Elevation="1" Style="border: 1px solid #2E374A;">
+                    <MudCardHeader>
+                        <CardHeaderAvatar>
+                            <MudIcon Icon="@Icons.Material.Rounded.Alarm" Color="Color.Warning" />
+                        </CardHeaderAvatar>
+                        <CardHeaderContent>
+                            <MudText Typo="Typo.h6">Nächster Wecker</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                @_alarms.Count(a => a.Enabled) von @_alarms.Count Wecker(n) aktiv
+                            </MudText>
+                        </CardHeaderContent>
+                        <CardHeaderActions>
+                            <MudButton Href="/alarms" Size="Size.Small" Variant="Variant.Text" Color="Color.Primary">
+                                Verwalten
+                            </MudButton>
+                        </CardHeaderActions>
+                    </MudCardHeader>
+                    <MudCardContent>
+                        @if (_nextAlarm is not null)
+                        {
+                            <div class="d-flex align-center justify-space-between">
+                                <div>
+                                    <MudText Typo="Typo.h5" Style="font-weight: 700;">@_nextAlarm.Time</MudText>
+                                    <MudText Typo="Typo.body2" Color="Color.Secondary">
+                                        @_nextAlarm.Label · @_nextAlarm.RepeatSummary
+                                    </MudText>
+                                </div>
+                                <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined">
+                                    @_nextAlarm.CountdownText
+                                </MudChip>
+                            </div>
+                        }
+                        else
+                        {
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                                Kein aktiver Wecker geplant.
+                            </MudText>
+                        }
+                    </MudCardContent>
+                </MudCard>
+            </MudStack>
+        </MudItem>
+
+        @* WiFi Telemetry Card *@
+        <MudItem xs="12" md="4">
+            <MudCard Elevation="1" Style="border: 1px solid #2E374A; height: 100%;">
+                <MudCardHeader>
+                    <CardHeaderAvatar>
+                        <MudIcon Icon="@Icons.Material.Rounded.Wifi" Color="@(_status.Wifi?.Connected == true ? Color.Success : Color.Default)" />
+                    </CardHeaderAvatar>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">WLAN &amp; Netzwerk</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                            @(!string.IsNullOrWhiteSpace(_status.Wifi?.Ssid) ? _status.Wifi.Ssid : (_selectedDevice.IsOnline ? "Verbunden" : "Nicht verbunden"))
+                        </MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    @if (_status.Wifi?.SignalPercent is int sigPct)
+                    {
+                        <div class="d-flex justify-space-between mb-1">
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">Signalstärke</MudText>
+                            <MudText Typo="Typo.caption">
+                                @sigPct %@(_status.Wifi.SignalDbm.HasValue ? $" ({_status.Wifi.SignalDbm.Value} dBm)" : "")
+                            </MudText>
+                        </div>
+                        <MudProgressLinear Value="@sigPct"
+                                           Color="@(sigPct >= 60 ? Color.Success : (sigPct >= 30 ? Color.Warning : Color.Error))"
+                                           Rounded="true"
+                                           Size="Size.Medium"
+                                           Class="mb-3" />
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mb-2">
+                            Keine WLAN-Signaldaten verfügbar.
+                        </MudText>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_status.Wifi?.IpAddress))
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">
+                            Lokale IP: <strong>@_status.Wifi.IpAddress</strong>
+                        </MudText>
+                    }
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        @* SD Card Storage Card *@
+        <MudItem xs="12" md="4">
+            <MudCard Elevation="1" Style="border: 1px solid #2E374A; height: 100%;">
+                <MudCardHeader>
+                    <CardHeaderAvatar>
+                        <MudIcon Icon="@Icons.Material.Rounded.SdStorage" Color="Color.Info" />
+                    </CardHeaderAvatar>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">SD-Karte (JoniBox)</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">Lokaler Offline-Speicher</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    @if (_selectedDevice.DiskTotalBytes is long totalDisk && totalDisk > 0 && _selectedDevice.DiskFreeBytes is long freeDisk)
+                    {
+                        var usedDisk = Math.Max(0L, totalDisk - freeDisk);
+                        var usedPct = Math.Clamp((double)usedDisk / totalDisk * 100.0, 0, 100);
+                        <div class="d-flex justify-space-between mb-1">
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">Belegt</MudText>
+                            <MudText Typo="Typo.caption">
+                                @QuotaService.FormatBytes(usedDisk) / @QuotaService.FormatBytes(totalDisk)
+                            </MudText>
+                        </div>
+                        <MudProgressLinear Value="@usedPct"
+                                           Color="@(usedPct >= 85 ? Color.Error : (usedPct >= 70 ? Color.Warning : Color.Info))"
+                                           Rounded="true"
+                                           Size="Size.Medium"
+                                           Class="mb-2" />
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                            Frei auf SD-Karte: <strong>@QuotaService.FormatBytes(freeDisk)</strong>
+                        </MudText>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                            Noch keine SD-Speicherdaten gemeldet.
+                        </MudText>
+                    }
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        @* Cloud Quota Card *@
+        <MudItem xs="12" md="4">
+            <MudCard Elevation="1" Style="border: 1px solid #2E374A; height: 100%;">
+                <MudCardHeader>
+                    <CardHeaderAvatar>
+                        <MudIcon Icon="@Icons.Material.Rounded.CloudDone" Color="Color.Primary" />
+                    </CardHeaderAvatar>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">Cloud-Mediathek</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@_albumCount Album/Alben gespeichert</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <QuotaBar />
+                    @if (_quota is not null)
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-2 d-block">
+                            Frei: @QuotaService.FormatBytes(_quota.AvailableBytes) von @QuotaService.FormatBytes(_quota.QuotaBytes)
+                        </MudText>
+                    }
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        @* Listening Statistics Section (Available Offline!) *@
+        <MudItem xs="12">
+            <MudCard Elevation="1" Style="border: 1px solid #2E374A;">
+                <MudCardHeader>
+                    <CardHeaderAvatar>
+                        <MudIcon Icon="@Icons.Material.Rounded.BarChart" Color="Color.Secondary" />
+                    </CardHeaderAvatar>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">Hörstatistiken (@_selectedDevice.Name)</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                            Gespeicherte Hördaten dieser Box – auch offline einsehbar
+                        </MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    @if (_albumStats.Count == 0)
+                    {
+                        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                            Noch keine Hörstatistiken für „@_selectedDevice.Name“ vorhanden. Sobald Alben oder Hörbücher gehört werden, erscheinen hier die Auswertungen.
+                        </MudAlert>
+                    }
+                    else
+                    {
+                        var totalSeconds = _albumStats.Sum(s => s.TotalListenSeconds);
+                        var totalPlays = _albumStats.Sum(s => s.PlayCount);
+                        var totalCompleted = _albumStats.Sum(s => s.CompletedCount);
+                        var maxSeconds = Math.Max(1.0, _albumStats.Max(s => s.TotalListenSeconds));
+
+                        <MudGrid Spacing="2" Class="mb-4">
+                            <MudItem xs="12" sm="4">
+                                <div class="pa-3 rounded" style="background: #161A23; border: 1px solid #232A38;">
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">Gesamthörzeit</MudText>
+                                    <MudText Typo="Typo.h5" Style="font-weight: 700;">@FormatListenTime(totalSeconds)</MudText>
+                                </div>
+                            </MudItem>
+                            <MudItem xs="12" sm="4">
+                                <div class="pa-3 rounded" style="background: #161A23; border: 1px solid #232A38;">
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">Abspielvorgänge</MudText>
+                                    <MudText Typo="Typo.h5" Style="font-weight: 700;">@totalPlays</MudText>
+                                </div>
+                            </MudItem>
+                            <MudItem xs="12" sm="4">
+                                <div class="pa-3 rounded" style="background: #161A23; border: 1px solid #232A38;">
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">Komplett gehört</MudText>
+                                    <MudText Typo="Typo.h5" Style="font-weight: 700;">@totalCompleted×</MudText>
+                                </div>
+                            </MudItem>
+                        </MudGrid>
+
+                        <MudText Typo="Typo.subtitle2" Class="mb-2">Meistgehörte Alben &amp; Hörbücher</MudText>
+                        <MudStack Spacing="2">
+                            @foreach (var item in _albumStats.Take(8))
+                            {
+                                var ratio = Math.Clamp((item.TotalListenSeconds / maxSeconds) * 100.0, 2, 100);
+                                <div class="pa-2 rounded" style="background: #161A23;">
+                                    <div class="d-flex justify-space-between align-center flex-wrap gap-1 mb-1">
+                                        <div>
+                                            <MudText Typo="Typo.body2" Style="font-weight: 600;">@item.Title</MudText>
+                                            <MudText Typo="Typo.caption" Color="Color.Secondary">@item.Artist</MudText>
+                                        </div>
+                                        <div class="d-flex align-center gap-3">
+                                            <MudText Typo="Typo.caption" Color="Color.Secondary">@item.PlayCount× abgespielt</MudText>
+                                            <MudText Typo="Typo.body2" Color="Color.Primary"><strong>@FormatListenTime(item.TotalListenSeconds)</strong></MudText>
+                                        </div>
+                                    </div>
+                                    <MudProgressLinear Value="@ratio" Color="Color.Secondary" Rounded="true" Size="Size.Small" />
+                                </div>
+                            }
+                        </MudStack>
+                    }
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        @* Multi-Box Overview *@
+        @if (_devices.Count > 1)
+        {
+            <MudItem xs="12">
+                <MudCard Elevation="1" Style="border: 1px solid #2E374A;">
+                    <MudCardHeader>
+                        <CardHeaderAvatar>
+                            <MudIcon Icon="@Icons.Material.Rounded.Devices" Color="Color.Primary" />
+                        </CardHeaderAvatar>
+                        <CardHeaderContent>
+                            <MudText Typo="Typo.h6">Alle Boxen im Haushalt (@_devices.Count)</MudText>
+                        </CardHeaderContent>
+                    </MudCardHeader>
+                    <MudCardContent>
+                        <MudStack Spacing="2">
+                            @foreach (var device in _devices)
+                            {
+                                <div class="d-flex align-center justify-space-between pa-2 rounded" style="background: #161A23;">
+                                    <div class="d-flex align-center gap-2">
+                                        <MudIcon Icon="@Icons.Material.Rounded.Circle"
+                                                 Size="Size.Small"
+                                                 Color="@(device.IsOnline ? Color.Success : Color.Default)"
+                                                 Style="font-size: 10px;" />
+                                        <MudText Typo="Typo.body1">@device.Name</MudText>
+                                    </div>
+                                    <div class="d-flex align-center gap-1">
+                                        <MudButton Size="Size.Small"
+                                                   Variant="@(device.Id == _selectedDevice.Id ? Variant.Filled : Variant.Outlined)"
+                                                   Color="Color.Primary"
+                                                   OnClick="@(() => HouseholdContext.SelectDevice(device.Id))">
+                                            @(device.Id == _selectedDevice.Id ? "Ausgewählt" : "Auswählen")
+                                        </MudButton>
+                                    </div>
+                                </div>
+                            }
+                        </MudStack>
+                    </MudCardContent>
+                </MudCard>
+            </MudItem>
+        }
+    </MudGrid>
+}
 
 @code {
     private List<Device> _devices = new();
+    private Device? _selectedDevice;
+    private DeviceStatusDto _status = new();
+    private IReadOnlyList<AlarmDto> _alarms = Array.Empty<AlarmDto>();
+    private NextAlarmDisplay? _nextAlarm;
+    private List<AlbumStatRow> _albumStats = new();
     private int _albumCount;
+    private int _pendingSyncCount;
     private QuotaSnapshot? _quota;
+    private int _volumeSlider = 35;
+    private bool _busyCommand;
+
     private IDisposable? _eventSubscription;
     private Guid? _subscribedHouseholdId;
 
@@ -149,43 +632,252 @@
             .CountAsync(a => a.HouseholdId == scope.HouseholdId);
 
         _quota = await Quota.GetUsageAsync(scope.HouseholdId);
+
+        _selectedDevice = _devices.FirstOrDefault(d => d.Id == HouseholdContext.SelectedDeviceId)
+            ?? _devices.FirstOrDefault();
+
+        if (_selectedDevice is null)
+        {
+            _status = new DeviceStatusDto();
+            _alarms = Array.Empty<AlarmDto>();
+            _nextAlarm = null;
+            _albumStats = new();
+            _pendingSyncCount = 0;
+            return;
+        }
+
+        if (HouseholdContext.SelectedDeviceId != _selectedDevice.Id)
+        {
+            HouseholdContext.SelectDevice(_selectedDevice.Id);
+        }
+
+        _status = DeviceStatusDto.ParseOrDefault(_selectedDevice.ReportedStatusJson);
+        _volumeSlider = Math.Clamp(_status.VirtualVolume, 0, 100);
+        _alarms = await AlarmService.GetAlarmsAsync(scope.HouseholdId, _selectedDevice.Id);
+        _nextAlarm = ComputeNextAlarm(_alarms);
+        _pendingSyncCount = await SyncQueue.GetPendingJobCountAsync(scope.HouseholdId, _selectedDevice.Id);
+
+        var deviceAlbums = await db.DeviceAlbums
+            .AsNoTracking()
+            .Include(da => da.Album)
+            .Where(da => da.DeviceId == _selectedDevice.Id)
+            .ToListAsync();
+
+        _albumStats = deviceAlbums
+            .Select(da =>
+            {
+                var doc = AlbumStatisticsDocumentDto.ParseOrDefault(da.StatsJson);
+                return new AlbumStatRow(
+                    da.AlbumId,
+                    da.Album.Title,
+                    da.Album.Artist,
+                    doc.AlbumStats.PlayCount,
+                    doc.AlbumStats.CompletedCount,
+                    doc.AlbumStats.TotalListenSeconds,
+                    doc.AlbumStats.LastPlayedAt);
+            })
+            .Where(r => r.PlayCount > 0 || r.TotalListenSeconds > 0)
+            .OrderByDescending(r => r.TotalListenSeconds)
+            .ThenByDescending(r => r.PlayCount)
+            .ToList();
     }
 
-    private async Task ConfirmUnpairAsync(Device device)
+    private async Task OnVolumeSliderChangedAsync(int newValue)
     {
-        var confirmed = await DialogService.ShowMessageBoxAsync(
-            "JoniBox entkoppeln?",
-            $"Möchtest du „{device.Name}“ wirklich entkoppeln? Die Box trennt sofort die Verbindung und zeigt wieder den Kopplungsbildschirm an.",
-            yesText: "Entkoppeln",
-            cancelText: "Abbrechen");
+        _volumeSlider = Math.Clamp(newValue, 0, 100);
+        await SendVolumeAsync(_volumeSlider);
+    }
 
-        if (confirmed != true)
-        {
-            return;
-        }
+    private async Task StepVolumeAsync(int delta)
+    {
+        _volumeSlider = Math.Clamp(_volumeSlider + delta, 0, 100);
+        await SendVolumeAsync(_volumeSlider);
+    }
 
+    private async Task SendVolumeAsync(int value)
+    {
+        if (_selectedDevice is null || !_selectedDevice.IsOnline) return;
         var scope = await HouseholdContext.ResolveAsync();
-        if (scope is null)
+        if (scope is null) return;
+
+        _busyCommand = true;
+        try
         {
-            return;
+            var res = await CommandService.SetVolumeAsync(scope.HouseholdId, _selectedDevice.Id, value);
+            if (!res.Succeeded)
+            {
+                Snackbar.Add(res.Message, Severity.Error);
+            }
+        }
+        finally
+        {
+            _busyCommand = false;
+        }
+    }
+
+    private async Task SnoozeAlarmAsync()
+    {
+        if (_selectedDevice is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        _busyCommand = true;
+        try
+        {
+            var res = await CommandService.AlarmSnoozeAsync(scope.HouseholdId, _selectedDevice.Id);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Info : Severity.Error);
+        }
+        finally
+        {
+            _busyCommand = false;
+        }
+    }
+
+    private async Task DismissAlarmAsync()
+    {
+        if (_selectedDevice is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        _busyCommand = true;
+        try
+        {
+            var res = await CommandService.AlarmDismissAsync(scope.HouseholdId, _selectedDevice.Id);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Info : Severity.Error);
+        }
+        finally
+        {
+            _busyCommand = false;
+        }
+    }
+
+    private string GetScreenModeLabel() => _status.ScreenMode switch
+    {
+        "playing" => _status.IsPlaying ? "Spielt ab" : "Pausiert",
+        "tag_removed_grace" => "Kachel entfernt (Pausiert)",
+        "bedtime" => "Schlafenszeit",
+        "unknown_tag" => "Unbekannte Kachel",
+        "error" => "Fehler",
+        "pairing" => "Kopplungsmodus",
+        _ => _status.IsSleeping ? "Ruhezustand" : "Bereit"
+    };
+
+    private Color GetScreenModeColor() => _status.ScreenMode switch
+    {
+        "playing" when _status.IsPlaying => Color.Success,
+        "playing" => Color.Warning,
+        "bedtime" => Color.Secondary,
+        "error" => Color.Error,
+        "unknown_tag" => Color.Warning,
+        _ => Color.Default
+    };
+
+    private string GetRadioStateLabel() => _status.RadioState switch
+    {
+        "live" => "LIVE",
+        "connecting" => "Verbinde …",
+        "buffering" => "Puffert …",
+        "error" => "Stream-Fehler",
+        "paused" => "Pausiert",
+        _ => "Webradio"
+    };
+
+    private static string FormatDuration(double seconds)
+    {
+        var ts = TimeSpan.FromSeconds(Math.Max(0, seconds));
+        return ts.TotalHours >= 1
+            ? $"{(int)ts.TotalHours}:{ts.Minutes:D2}:{ts.Seconds:D2}"
+            : $"{ts.Minutes:D2}:{ts.Seconds:D2}";
+    }
+
+    private static string FormatListenTime(double seconds)
+    {
+        var ts = TimeSpan.FromSeconds(Math.Max(0, seconds));
+        if (ts.TotalHours >= 1)
+        {
+            return $"{(int)ts.TotalHours} Std. {ts.Minutes} Min.";
+        }
+        if (ts.TotalMinutes >= 1)
+        {
+            return $"{(int)Math.Round(ts.TotalMinutes)} Min.";
+        }
+        return $"{(int)Math.Round(ts.TotalSeconds)} Sek.";
+    }
+
+    private static string FormatUptime(long uptimeSeconds)
+    {
+        var ts = TimeSpan.FromSeconds(Math.Max(0, uptimeSeconds));
+        if (ts.TotalDays >= 1)
+        {
+            return $"{(int)ts.TotalDays} T. {ts.Hours} Std.";
+        }
+        if (ts.TotalHours >= 1)
+        {
+            return $"{(int)ts.TotalHours} Std. {ts.Minutes} Min.";
+        }
+        return $"{Math.Max(1, ts.Minutes)} Min.";
+    }
+
+    private static NextAlarmDisplay? ComputeNextAlarm(IReadOnlyList<AlarmDto> alarms)
+    {
+        var now = DateTime.Now;
+        AlarmDto? best = null;
+        DateTime? bestDt = null;
+
+        foreach (var alarm in alarms)
+        {
+            if (!alarm.Enabled || !TimeOnly.TryParseExact(alarm.Time, "HH:mm", out var time))
+            {
+                continue;
+            }
+
+            DateTime? candidate = null;
+            if (alarm.Weekdays.Length == 0)
+            {
+                var dt = now.Date.Add(time.ToTimeSpan());
+                if (dt <= now) dt = dt.AddDays(1);
+                candidate = dt;
+            }
+            else
+            {
+                var allowed = alarm.Weekdays.ToHashSet();
+                for (var offset = 0; offset <= 7; offset++)
+                {
+                    var dt = now.Date.AddDays(offset).Add(time.ToTimeSpan());
+                    var pyWeekday = ((int)dt.DayOfWeek + 6) % 7; // Monday=0 .. Sunday=6
+                    if (allowed.Contains(pyWeekday) && dt > now)
+                    {
+                        candidate = dt;
+                        break;
+                    }
+                }
+            }
+
+            if (candidate.HasValue && (!bestDt.HasValue || candidate.Value < bestDt.Value))
+            {
+                bestDt = candidate.Value;
+                best = alarm;
+            }
         }
 
-        var removed = await PairingService.UnpairDeviceAsync(scope.HouseholdId, device.Id);
-        if (removed)
+        if (best is null || !bestDt.HasValue)
         {
-            HouseholdContext.NotifyStateChanged();
-            await LoadDataAsync();
-            Snackbar.Add($"JoniBox „{device.Name}“ wurde entkoppelt.", Severity.Info);
+            return null;
         }
+
+        var diff = bestDt.Value - now;
+        var countdown = diff.TotalHours >= 24
+            ? $"in {(int)diff.TotalDays} T. {diff.Hours} Std."
+            : diff.TotalHours >= 1
+                ? $"in {(int)diff.TotalHours} Std. {diff.Minutes} Min."
+                : $"in {Math.Max(1, (int)Math.Ceiling(diff.TotalMinutes))} Min.";
+
+        return new NextAlarmDisplay(best.Time, best.Label, best.RepeatSummaryDe, countdown);
     }
 
     private void ResetEventSubscription(Guid? householdId)
     {
-        if (_subscribedHouseholdId == householdId)
-        {
-            return;
-        }
-
+        if (_subscribedHouseholdId == householdId) return;
         _eventSubscription?.Dispose();
         _eventSubscription = null;
         _subscribedHouseholdId = householdId;
@@ -198,7 +890,16 @@
 
     private void OnDeviceEvent(DeviceRealtimeEvent realtimeEvent)
     {
-        if (realtimeEvent is DevicePresenceChangedEvent or DevicePairedEvent or DeviceUnpairedEvent)
+        if (realtimeEvent is DevicePresenceChangedEvent
+            or DeviceStatusUpdatedEvent
+            or DeviceTelemetryUpdatedEvent
+            or DeviceStatisticsUpdatedEvent
+            or DeviceAlarmsUpdatedEvent
+            or SyncJobUpdatedEvent
+            or DevicePairedEvent
+            or DeviceUnpairedEvent
+            or DeviceRenamedEvent
+            or UnknownTagScannedEvent)
         {
             _ = InvokeAsync(async () =>
             {
@@ -222,4 +923,15 @@
         HouseholdContext.StateChanged -= OnContextChanged;
         _eventSubscription?.Dispose();
     }
+
+    private sealed record NextAlarmDisplay(string Time, string Label, string RepeatSummary, string CountdownText);
+
+    private sealed record AlbumStatRow(
+        Guid AlbumId,
+        string Title,
+        string Artist,
+        int PlayCount,
+        int CompletedCount,
+        double TotalListenSeconds,
+        string? LastPlayedAt);
 }

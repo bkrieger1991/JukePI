@@ -350,6 +350,86 @@ public sealed class PhaseC3ServicesAndSyncTests : IClassFixture<WebAppIntegratio
         await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "Done", CancellationToken.None);
     }
 
+    [Fact]
+    public async Task PhaseC3Pages_DashboardAlarmsAndSettings_RenderCleanlyWithDeviceData()
+    {
+        var sub = $"kc|c3-ui-{Guid.NewGuid():N}";
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var user = new User { OidcSub = sub, Email = "ui@test.de", DisplayName = "Mama UI" };
+            var hh = new Household { Name = "UI Test Haushalt" };
+            db.AddRange(user, hh);
+            db.HouseholdMembers.Add(new HouseholdMember { Household = hh, User = user, Role = HouseholdRole.Owner });
+            var device = new Device
+            {
+                Household = hh,
+                Name = "Kinderzimmer",
+                HardwareId = "rpi-ui-1",
+                TokenHash = TokenCrypto.Sha256Hex($"jb_dev_ui_{Guid.NewGuid():N}"),
+                IsOnline = false,
+                SoftwareVersion = "3.0.2",
+                DiskFreeBytes = 10_000_000_000L,
+                DiskTotalBytes = 32_000_000_000L,
+                AlarmSoundsJson = "[{\"id\":\"bell.mp3\",\"name\":\"Glocke\",\"filename\":\"bell.mp3\"}]",
+                ReportedStatusJson = "{\"screen_mode\":\"idle\",\"virtual_volume\":42,\"max_hardware_limit\":60,\"wifi\":{\"connected\":true,\"ssid\":\"Heimnetz\",\"signal_percent\":80}}"
+            };
+            var album = new Album
+            {
+                Household = hh,
+                FolderSlug = "pumuckl-ui",
+                Title = "Meister Eder und sein Pumuckl",
+                Artist = "BR",
+                Audiobook = true
+            };
+            db.AddRange(device, album);
+            db.Alarms.Add(new Alarm
+            {
+                Device = device,
+                Time = "07:00",
+                Label = "Aufstehen",
+                Enabled = true,
+                WeekdaysJson = "[0,1,2,3,4]",
+                Sound = "bell.mp3",
+                Volume = 60
+            });
+            db.DeviceAlbums.Add(new DeviceAlbum
+            {
+                Device = device,
+                Album = album,
+                TagId = "445566",
+                StatsJson = "{\"album_stats\":{\"play_count\":5,\"completed_count\":3,\"total_listen_seconds\":2400}}"
+            });
+            await db.SaveChangesAsync();
+        }
+
+        using var client = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        client.DefaultRequestHeaders.Add("X-Test-User-Sub", sub);
+        client.DefaultRequestHeaders.Add("X-Test-User-Name", "Mama UI");
+
+        var dashResp = await client.GetAsync("/");
+        Assert.Equal(HttpStatusCode.OK, dashResp.StatusCode);
+        var dashHtml = await dashResp.Content.ReadAsStringAsync();
+        Assert.Contains("Live-Player", dashHtml);
+        Assert.Contains("Kinderzimmer", dashHtml);
+        Assert.Contains("Heimnetz", dashHtml);
+        Assert.Contains("Meister Eder und sein Pumuckl", dashHtml);
+
+        var alarmsResp = await client.GetAsync("/alarms");
+        Assert.Equal(HttpStatusCode.OK, alarmsResp.StatusCode);
+        var alarmsHtml = await alarmsResp.Content.ReadAsStringAsync();
+        Assert.Contains("07:00", alarmsHtml);
+        Assert.Contains("Aufstehen", alarmsHtml);
+        Assert.Contains("Glocke", alarmsHtml);
+
+        var settingsResp = await client.GetAsync("/settings");
+        Assert.Equal(HttpStatusCode.OK, settingsResp.StatusCode);
+        var settingsHtml = await settingsResp.Content.ReadAsStringAsync();
+        Assert.Contains("JoniBox-Konfiguration", settingsHtml);
+        Assert.Contains("Schlafenszeit", settingsHtml);
+        Assert.Contains("ReplayGain", settingsHtml);
+    }
+
     private static async Task SendJsonAsync(WebSocket ws, object payload)
     {
         var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload));

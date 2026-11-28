@@ -132,7 +132,7 @@ else
                 }
             });
         }
-        else if (realtimeEvent is DevicePairedEvent or DeviceUnpairedEvent)
+        else if (realtimeEvent is DevicePairedEvent or DeviceUnpairedEvent or DeviceRenamedEvent)
         {
             _ = InvokeAsync(async () =>
             {
