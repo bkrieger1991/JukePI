@@ -125,6 +125,22 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Trigger Dokploy deployment webhook
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          DOKPLOY_DEPLOY_URI: ${{ secrets.DOKPLOY_DEPLOY_URI }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${DOKPLOY_DEPLOY_URI}" ]]; then
+            echo "::warning::Secret DOKPLOY_DEPLOY_URI is not set; skipping Dokploy webhook."
+            exit 0
+          fi
+          curl -fsSL -X POST "${DOKPLOY_DEPLOY_URI}" \
+            -H "Content-Type: application/json" \
+            -d "{\"ref\":\"${GITHUB_REF}\",\"sha\":\"${GITHUB_SHA}\"}"
+          echo "Dokploy deployment webhook triggered."
+
   # ---------------------------------------------------------------------------
   # 2. Desktop Media Importer (Windows WPF): Tests + Self-Contained ZIP Package
   # ---------------------------------------------------------------------------

@@ -275,6 +275,7 @@ app.MapDeviceMascotEndpoints();
 app.MapUploadEndpoints();
 app.MapImporterEndpoints();
 app.MapBackupEndpoints();
+app.MapStaticAssets();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 
