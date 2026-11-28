@@ -35,6 +35,7 @@ Jeder KI-Agent, der diese Erweiterung umsetzt, **muss** folgende verbindliche En
    - Das Provisioning-Token (`jb_prov_...`) ist **zeitlich begrenzt (Standard: 60 Min.)**, **einmalig einlösbar** und wird in der Datenbank ausschließlich als **SHA-256-Hash** gespeichert.
    - Tokens werden **niemals in URL-Query-Parametern** übertragen (kein Leak in Caddy-/Reverse-Proxy-Logs), sondern ausschließlich im HTTP-Header `Authorization: Bearer jb_prov_...`.
    - Das endgültige `device_token` (`jb_dev_...`) wird erst beim finalen `POST /api/setup/claim` erzeugt und direkt mit `chmod 0600` in `device_credentials.json` gespeichert. Danach ist das `jb_prov_...`-Token aus dem kopierten Befehl sofort serverseitig verbraucht und dauerhaft wertlos.
+7. Regelmäßige commits im conventional commit style, bspw. mit "feat: <message>".
 
 ---
 
@@ -549,7 +550,7 @@ Unterstützte CLI-Flags von `scripts/bootstrap-pi.sh`:
 
 Die Umsetzung erfolgt in **4 klar abgegrenzten Phasen**. Nach jeder Phase werden alle relevanten Builds & Tests ausgeführt und der Status auf `[DONE]` gesetzt.
 
-### Phase S1: Cloud-Datenmodell, `ProvisioningService` & Cleanup `[PLANNED]`
+### Phase S1: Cloud-Datenmodell, `ProvisioningService` & Cleanup `[DONE]`
 - **Aufgaben:**
   1. `SetupOptions` in `cloud/src/JoniBox.Cloud.Web/Options/CloudOptions.cs` anlegen und in `Program.cs` registrieren.
   2. `DeviceProvisioningToken` in `Data/Entities/DeviceEntities.cs` ergänzen, in `AppDbContext.cs` konfigurieren und EF-Core-Migration `AddDeviceProvisioningTokens` erstellen.
