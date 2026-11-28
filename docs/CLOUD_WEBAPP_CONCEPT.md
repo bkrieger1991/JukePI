@@ -586,7 +586,7 @@ JoniBox/
   2. `Library.razor` + `AlbumEditorDialog.razor` + `TrackListEditor.razor` + `NfcTagDialog.razor`: 5-GiB-Quota-Balken, Sortierung nach Größe, Filter (`Alle`, `Auf dieser Box`, `Ohne Kachel`, `Alben`, `Hörbücher`, `Radio`), Live-Sync-%-Balken, Box-Zuweisungen, Web NFC + Echtzeit-**`⚡ Zuletzt gescannte Kachel übernehmen`**.
 - **Exit Criteria:** Alben synchronisieren verlustfrei inkl. Range-Resume nach WLAN-Abbruch; Metadaten/Cover/NFC-Tags aktualisieren sich in < 1 s ohne Audio-Re-Download; Multi-Box-Zuweisung und 5-GiB-Quota funktionieren exakt.
 
-### Phase C6: Lokaler Chunked Browser-Upload, Webradio-Pflege & VPS-Entschlackung `[PLANNED]`
+### Phase C6: Lokaler Chunked Browser-Upload, Webradio-Pflege & VPS-Entschlackung `[DONE]`
 - **Aufgaben (Cloud – NUR lokaler Upload & Webradio, KEIN Online-Download!):**
   1. **VPS-Entschlackung (Rev. 2 Cleanup nach C1):**
      - `yt-dlp`, `deno` und `python3` aus `cloud/Dockerfile` sowie `pot-provider` aus `cloud/docker-compose.yml` entfernen.
