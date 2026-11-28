@@ -60,7 +60,7 @@ jobs:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
       - name: Run Cloud WebApp unit tests
-        run: dotnet test cloud/JukePI.Cloud.sln -c Release
+        run: dotnet test test/JukePI.WebApp.Test/JukePI.WebApp.Test.csproj -c Release
 
       - name: Prepare GHCR image name and dispatch tags
         id: prep
@@ -117,7 +117,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: cloud/Dockerfile
+          file: Dockerfile
           platforms: linux/amd64
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
@@ -190,7 +190,7 @@ jobs:
 
       - name: Run Desktop Importer unit tests
         shell: pwsh
-        run: dotnet test desktop-v2/JukePI.Importer.sln -c Release
+        run: dotnet test test/JukePI.DesktopImporter.Test/JukePI.DesktopImporter.Test.csproj -c Release
 
       - name: Publish WPF app (win-x64, self-contained)
         shell: pwsh
@@ -200,7 +200,7 @@ jobs:
           $publishDir = "dist/JukePIMediaImporter"
           if (Test-Path $publishDir) { Remove-Item -Recurse -Force $publishDir }
 
-          dotnet publish desktop-v2/src/JukePI.Importer.Wpf/JukePI.Importer.Wpf.csproj `
+          dotnet publish src/JukePI.DesktopImporter/JukePI.DesktopImporter.csproj `
             -c Release `
             -r win-x64 `
             --self-contained true `
@@ -211,8 +211,8 @@ jobs:
             -o $publishDir
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          if (Test-Path "desktop-v2/README.md") {
-            Copy-Item "desktop-v2/README.md" (Join-Path $publishDir "README.md") -Force
+          if (Test-Path "src/JukePI.DesktopImporter/README.md") {
+            Copy-Item "src/JukePI.DesktopImporter/README.md" (Join-Path $publishDir "README.md") -Force
           }
 
       - name: Bundle external media tools (yt-dlp, ffmpeg, ffprobe, deno)

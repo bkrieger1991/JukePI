@@ -1,0 +1,289 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:JukePI.Pi.UI.ViewModels"
+             x:Class="JukePI.Pi.UI.Views.PlayerView"
+             x:DataType="vm:MainViewModel"
+             Width="800" Height="480"
+             Background="{Binding AmbientWindowBrush}">
+    <Grid ColumnDefinitions="386,*" Margin="24,22,24,18">
+        <!-- Left column: Album cover with dual-layer ambient glow + track list button -->
+        <StackPanel Grid.Column="0"
+                    HorizontalAlignment="Left"
+                    Spacing="14">
+            <Panel Width="346" Height="346">
+                <!-- Outer & inner glow frames -->
+                <Border Margin="-6"
+                        CornerRadius="26"
+                        Background="{Binding AmbientGlowOuterBrush}" />
+                <Border Margin="-2"
+                        CornerRadius="21"
+                        Background="{Binding AmbientGlowInnerBrush}" />
+
+                <!-- Cover card -->
+                <Border Width="340" Height="340"
+                        CornerRadius="18"
+                        ClipToBounds="True"
+                        BorderBrush="{Binding AmbientCoverBorderBrush}"
+                        BorderThickness="2"
+                        Background="#161A23"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center">
+                    <Panel>
+                        <Image Source="{Binding CoverBitmap}"
+                               IsVisible="{Binding HasCoverImage}"
+                               Stretch="UniformToFill" />
+
+                        <!-- Fallback when no cover image -->
+                        <Panel IsVisible="{Binding !HasCoverImage}">
+                            <!-- Radio concentric circle fallback -->
+                            <StackPanel IsVisible="{Binding IsRadioMode}"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        Spacing="12">
+                                <TextBlock Text="📻"
+                                           FontSize="84"
+                                           HorizontalAlignment="Center" />
+                                <TextBlock Text="WEBRADIO"
+                                           FontSize="22"
+                                           FontWeight="Bold"
+                                           LetterSpacing="3"
+                                           Foreground="{Binding AmbientAccentBrush}"
+                                           HorizontalAlignment="Center" />
+                            </StackPanel>
+
+                            <!-- Album missing cover fallback -->
+                            <StackPanel IsVisible="{Binding !IsRadioMode}"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        Spacing="12">
+                                <TextBlock Text="💿"
+                                           FontSize="76"
+                                           HorizontalAlignment="Center" />
+                                <TextBlock Text="Kein Cover"
+                                           FontSize="20"
+                                           FontWeight="SemiBold"
+                                           Foreground="#7E8CA4"
+                                           HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </Panel>
+                    </Panel>
+                </Border>
+            </Panel>
+
+            <!-- Track/Chapter/Station List button -->
+            <Button Classes="touch-btn"
+                    Width="340" Height="56"
+                    HorizontalAlignment="Center"
+                    IsVisible="{Binding CanOpenTrackList}"
+                    Background="{Binding AmbientCardBrush}"
+                    BorderBrush="#3D4B63"
+                    BorderThickness="1.5"
+                    Foreground="#EEF4FF"
+                    FontSize="18"
+                    Content="{Binding TrackListButtonText}"
+                    Command="{Binding OpenTrackListCommand}" />
+        </StackPanel>
+
+        <!-- Right column: Metadata, badge, progress, transport, volume -->
+        <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto,Auto,Auto" Margin="14,2,0,0">
+            <!-- Metadata + status badge -->
+            <StackPanel Grid.Row="0" Spacing="5">
+                <TextBlock Text="{Binding TrackArtistDisplay}"
+                           FontSize="16"
+                           FontWeight="Bold"
+                           Foreground="{Binding AmbientAccentBrush}"
+                           TextTrimming="CharacterEllipsis"
+                           MaxLines="1" />
+
+                <TextBlock Text="{Binding TrackTitleDisplay}"
+                           FontSize="26"
+                           FontWeight="Bold"
+                           Foreground="#FFFFFF"
+                           TextWrapping="Wrap"
+                           TextTrimming="CharacterEllipsis"
+                           MaxLines="2" />
+
+                <TextBlock Text="{Binding AlbumSubtitleDisplay}"
+                           FontSize="15"
+                           Foreground="#9BA8C0"
+                           TextTrimming="CharacterEllipsis"
+                           MaxLines="1" />
+
+                <Border HorizontalAlignment="Left"
+                        Margin="0,4,0,0"
+                        Padding="12,5"
+                        CornerRadius="12"
+                        Background="{Binding AmbientCardBrush}"
+                        BorderBrush="#2E384B"
+                        BorderThickness="1">
+                    <TextBlock Text="{Binding StatusBadgeText}"
+                               FontSize="13"
+                               FontWeight="Bold"
+                               Foreground="{Binding StatusBadgeBrush}" />
+                </Border>
+            </StackPanel>
+
+            <!-- Radio Error Panel or Spacer -->
+            <Panel Grid.Row="1" VerticalAlignment="Center">
+                <Border IsVisible="{Binding HasRadioError}"
+                        Background="#332025"
+                        BorderBrush="#FF6E5F"
+                        BorderThickness="1.5"
+                        CornerRadius="14"
+                        Padding="12,10">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="{Binding RadioErrorDisplay}"
+                                   Foreground="#FFD4CE"
+                                   FontSize="14"
+                                   TextWrapping="Wrap"
+                                   MaxLines="2" />
+                        <Button Classes="touch-btn"
+                                Height="44"
+                                HorizontalAlignment="Left"
+                                Padding="18,0"
+                                Background="#008CFF"
+                                Foreground="#FFFFFF"
+                                FontSize="15"
+                                Content="↻  Nochmal versuchen"
+                                Command="{Binding RetryRadioCommand}" />
+                    </StackPanel>
+                </Border>
+            </Panel>
+
+            <!-- Interactive Progress Bar (Tracks/Audiobooks) or Live indicator bar (Radio) -->
+            <Panel Grid.Row="2" Margin="0,0,0,8">
+                <StackPanel IsVisible="{Binding !IsRadioMode}" Spacing="2">
+                    <Border x:Name="ScrubHitBox"
+                            Height="34"
+                            Background="Transparent"
+                            Cursor="Hand"
+                            PointerPressed="OnScrubPointerPressed"
+                            PointerMoved="OnScrubPointerMoved"
+                            PointerReleased="OnScrubPointerReleased"
+                            PointerCaptureLost="OnScrubPointerCaptureLost">
+                        <Grid VerticalAlignment="Center">
+                            <Border Height="8"
+                                    CornerRadius="4"
+                                    Background="#2B3446" />
+                            <Border x:Name="ScrubFillBar"
+                                    Height="8"
+                                    HorizontalAlignment="Left"
+                                    Width="0"
+                                    CornerRadius="4"
+                                    Background="{Binding AmbientAccentBrush}" />
+                            <Ellipse x:Name="ScrubThumb"
+                                     Width="18" Height="18"
+                                     HorizontalAlignment="Left"
+                                     Margin="-9,0,0,0"
+                                     Fill="#FFFFFF"
+                                     Stroke="{Binding AmbientAccentBrush}"
+                                     StrokeThickness="3" />
+                        </Grid>
+                    </Border>
+
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                        <TextBlock Grid.Column="0"
+                                   Text="{Binding ElapsedTimeText}"
+                                   FontSize="14"
+                                   FontWeight="SemiBold"
+                                   Foreground="#C8D7E6" />
+                        <TextBlock Grid.Column="2"
+                                   Text="{Binding TotalTimeText}"
+                                   FontSize="14"
+                                   FontWeight="SemiBold"
+                                   Foreground="#9BA8C0" />
+                    </Grid>
+                </StackPanel>
+
+                <!-- Radio thin live accent bar -->
+                <Border IsVisible="{Binding IsRadioMode}"
+                        Height="6"
+                        CornerRadius="3"
+                        Margin="0,14,0,10"
+                        Background="#2B3446">
+                    <Border CornerRadius="3"
+                            Background="{Binding AmbientAccentBrush}"
+                            Opacity="0.85" />
+                </Border>
+            </Panel>
+
+            <!-- Transport buttons -->
+            <StackPanel Grid.Row="3"
+                        Orientation="Horizontal"
+                        HorizontalAlignment="Center"
+                        Spacing="20"
+                        Margin="0,0,0,12">
+                <Button Classes="touch-btn"
+                        Width="80" Height="80"
+                        CornerRadius="40"
+                        Background="#252D3D"
+                        BorderBrush="#3C4962"
+                        BorderThickness="1.5"
+                        Foreground="#FFFFFF"
+                        FontSize="26"
+                        Content="⏮"
+                        Command="{Binding PrevTrackCommand}" />
+
+                <Button Classes="touch-btn"
+                        Width="104" Height="88"
+                        CornerRadius="44"
+                        Background="#008CFF"
+                        Foreground="#FFFFFF"
+                        FontSize="32"
+                        Content="{Binding PlayPauseIcon}"
+                        Command="{Binding TogglePlayPauseCommand}" />
+
+                <Button Classes="touch-btn"
+                        Width="80" Height="80"
+                        CornerRadius="40"
+                        Background="#252D3D"
+                        BorderBrush="#3C4962"
+                        BorderThickness="1.5"
+                        Foreground="#FFFFFF"
+                        FontSize="26"
+                        Content="⏭"
+                        Command="{Binding NextTrackCommand}" />
+            </StackPanel>
+
+            <!-- Volume bar -->
+            <StackPanel Grid.Row="4"
+                        Orientation="Horizontal"
+                        HorizontalAlignment="Center"
+                        Spacing="14">
+                <Button Classes="touch-btn"
+                        Width="78" Height="56"
+                        Background="#222938"
+                        BorderBrush="#37435A"
+                        BorderThickness="1.5"
+                        Foreground="#FFFFFF"
+                        FontSize="28"
+                        Content="−"
+                        Command="{Binding VolumeDownCommand}" />
+
+                <Border MinWidth="136" Height="56"
+                        CornerRadius="14"
+                        Background="{Binding AmbientCardBrush}"
+                        BorderBrush="#2E384B"
+                        BorderThickness="1.5"
+                        Padding="16,0">
+                    <TextBlock Text="{Binding VolumeDisplayText}"
+                               FontSize="18"
+                               FontWeight="Bold"
+                               Foreground="#E6EEFA"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center" />
+                </Border>
+
+                <Button Classes="touch-btn"
+                        Width="78" Height="56"
+                        Background="#222938"
+                        BorderBrush="#37435A"
+                        BorderThickness="1.5"
+                        Foreground="#FFFFFF"
+                        FontSize="28"
+                        Content="+"
+                        Command="{Binding VolumeUpCommand}" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</UserControl>

@@ -1,0 +1,628 @@
+@implements IDisposable
+@using JukePI.WebApp.Data.Entities
+@using JukePI.WebApp.Realtime
+@using JukePI.WebApp.Services
+@inject IDeviceMediaImportService ImportService
+@inject IDeviceCommandService CommandService
+@inject IDeviceEventBus EventBus
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <TitleContent>
+        <div class="d-flex flex-wrap align-center justify-space-between gap-2">
+            <div class="d-flex align-center gap-2">
+                <MudIcon Icon="@Icons.Material.Rounded.MoveToInbox" Color="Color.Primary" />
+                <div>
+                    <MudText Typo="Typo.h6">Medien von Box importieren</MudText>
+                    <div class="d-flex align-center gap-2">
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@DeviceName</MudText>
+                        @if (_summary is not null)
+                        {
+                            <MudChip T="string"
+                                     Size="Size.Small"
+                                     Color="@(_summary.DeviceIsOnline ? Color.Success : Color.Default)"
+                                     Variant="Variant.Outlined"
+                                     Style="height: 20px; font-size: 0.7rem;">
+                                @(_summary.DeviceIsOnline ? "Online" : "Offline")
+                            </MudChip>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <MudButton Variant="Variant.Outlined"
+                       Color="Color.Default"
+                       Size="Size.Small"
+                       StartIcon="@Icons.Material.Rounded.Refresh"
+                       Disabled="@(_rescanning || _summary?.DeviceIsOnline != true)"
+                       OnClick="RescanBoxAsync">
+                @(_rescanning ? "Scanne …" : "Box neu scannen")
+            </MudButton>
+        </div>
+    </TitleContent>
+
+    <DialogContent>
+        <MudStack Spacing="3" Class="pt-1">
+            @if (_loading)
+            {
+                <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+            }
+            else if (_summary is null)
+            {
+                <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true">
+                    Die ausgewählte JukePI wurde nicht gefunden.
+                </MudAlert>
+            }
+            else
+            {
+                @if (!_summary.DeviceIsOnline)
+                {
+                    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                        <strong>@_summary.DeviceName</strong> ist aktuell offline. Ausgewählte Medien werden in die Warteschlange gestellt und automatisch importiert, sobald die Box wieder verbunden ist.
+                    </MudAlert>
+                }
+
+                @if (!string.IsNullOrWhiteSpace(_error))
+                {
+                    <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true">@_error</MudAlert>
+                }
+
+                @if (_warnings.Count > 0)
+                {
+                    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true">
+                        <MudStack Spacing="1">
+                            @foreach (var warning in _warnings)
+                            {
+                                <MudText Typo="Typo.caption">@warning</MudText>
+                            }
+                        </MudStack>
+                    </MudAlert>
+                }
+
+                @* Quota & Selection Summary *@
+                <MudPaper Class="pa-3" Elevation="0" Style="border: 1px solid #2E374A; background: #1B202B;">
+                    <div class="d-flex flex-wrap align-center justify-space-between gap-2">
+                        <div>
+                            <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">
+                                @_summary.ImportableItems.Count importierbare Medien auf der Box
+                            </MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                @BuildCategorySummary(_summary.ImportableItems)
+                                @if (_summary.AlreadySyncedCount > 0)
+                                {
+                                    <span> · @_summary.AlreadySyncedCount bereits in Mediathek</span>
+                                }
+                            </MudText>
+                        </div>
+                        <div style="text-align: right;">
+                            <MudText Typo="Typo.caption" Color="Color.Secondary" Style="display: block;">
+                                Freier Cloud-Speicher: <strong>@QuotaService.FormatBytes(_summary.Quota.AvailableBytes)</strong>
+                                von @QuotaService.FormatBytes(_summary.Quota.QuotaBytes)
+                            </MudText>
+                            @if (_selectedFolders.Count > 0)
+                            {
+                                <MudText Typo="Typo.caption" Color="@(ExceedsQuota ? Color.Error : Color.Primary)">
+                                    Auswahl (@_selectedFolders.Count): <strong>@QuotaService.FormatBytes(SelectedRequiredBytes)</strong>
+                                </MudText>
+                            }
+                        </div>
+                    </div>
+                </MudPaper>
+
+                @if (ExceedsQuota)
+                {
+                    <MudAlert Severity="Severity.Error" Variant="Variant.Filled" Dense="true">
+                        Die gewählte Auswahl benötigt @QuotaService.FormatBytes(SelectedRequiredBytes), aber es sind nur noch @QuotaService.FormatBytes(_summary.Quota.AvailableBytes) Cloud-Speicher frei. Bitte wähle weniger Alben aus.
+                    </MudAlert>
+                }
+
+                @if (_summary.ImportableItems.Count == 0)
+                {
+                    <MudPaper Class="pa-5" Elevation="0" Style="border: 1px solid #2E374A; background: #1B202B;">
+                        <MudStack AlignItems="AlignItems.Center" Spacing="2">
+                            <MudIcon Icon="@Icons.Material.Rounded.CheckCircleOutline" Size="Size.Large" Color="Color.Success" />
+                            <MudText Typo="Typo.subtitle1" Style="font-weight: 600;">
+                                Alle Medien dieser Box sind bereits in deiner Mediathek
+                            </MudText>
+                            <MudText Typo="Typo.body2" Color="Color.Secondary" Align="Align.Center">
+                                @if (_summary.TotalLocalCount == 0)
+                                {
+                                    <span>Diese Box hat bisher keine lokalen Alben gemeldet. Tippe auf „Box neu scannen“, wenn die Box online ist.</span>
+                                }
+                                else
+                                {
+                                    <span>Alle @_summary.TotalLocalCount lokalen Medien auf „@_summary.DeviceName“ sind bereits mit diesem Haushalt verknüpft.</span>
+                                }
+                            </MudText>
+                        </MudStack>
+                    </MudPaper>
+                }
+                else
+                {
+                    @* Filter & Options Bar *@
+                    <MudStack Spacing="2">
+                        <div class="d-flex flex-wrap align-center justify-space-between gap-2">
+                            <MudTextField T="string"
+                                          @bind-Value="_searchText"
+                                          Placeholder="Nach Titel, Interpret oder Kachel-ID filtern …"
+                                          Variant="Variant.Outlined"
+                                          Margin="Margin.Dense"
+                                          Immediate="true"
+                                          Clearable="true"
+                                          Adornment="Adornment.Start"
+                                          AdornmentIcon="@Icons.Material.Rounded.Search"
+                                          Style="min-width: 240px; flex: 1;" />
+
+                            <div class="d-flex flex-wrap gap-1">
+                                @foreach (var f in _typeFilters)
+                                {
+                                    var selected = _activeTypeFilter == f.Key;
+                                    <MudChip T="string"
+                                             Size="Size.Small"
+                                             Color="@(selected ? Color.Primary : Color.Default)"
+                                             Variant="@(selected ? Variant.Filled : Variant.Outlined)"
+                                             OnClick="@(() => _activeTypeFilter = f.Key)">
+                                        @f.Label
+                                    </MudChip>
+                                }
+                            </div>
+                        </div>
+
+                        <div class="d-flex flex-wrap align-center justify-space-between gap-2">
+                            <MudSwitch T="bool"
+                                       @bind-Value="_importTagIds"
+                                       Color="Color.Info"
+                                       Label="NFC-Kachel-Zuweisungen von der Box übernehmen" />
+
+                            @{
+                                var visibleSelectable = GetVisibleItems().Where(IsSelectable).ToList();
+                            }
+                            <div class="d-flex gap-1">
+                                <MudButton Size="Size.Small"
+                                           Variant="Variant.Text"
+                                           Color="Color.Primary"
+                                           Disabled="@(visibleSelectable.Count == 0)"
+                                           OnClick="@(() => SelectAllVisible(visibleSelectable))">
+                                    Alle auswählen (@visibleSelectable.Count)
+                                </MudButton>
+                                <MudButton Size="Size.Small"
+                                           Variant="Variant.Text"
+                                           Color="Color.Default"
+                                           Disabled="@(_selectedFolders.Count == 0)"
+                                           OnClick="ClearSelection">
+                                    Auswahl aufheben
+                                </MudButton>
+                            </div>
+                        </div>
+                    </MudStack>
+
+                    @* Scrollable Item List *@
+                    <div style="max-height: 380px; overflow-y: auto; padding-right: 4px;">
+                        <MudStack Spacing="2">
+                            @foreach (var item in GetVisibleItems())
+                            {
+                                var selectable = IsSelectable(item);
+                                var isChecked = selectable && _selectedFolders.Contains(item.Folder);
+                                var liveEv = item.ActiveJobId.HasValue && _liveProgress.TryGetValue(item.ActiveJobId.Value, out var lp)
+                                    ? lp
+                                    : null;
+                                var effectivePct = liveEv?.Percent ?? item.ProgressPercent;
+
+                                <MudPaper Class="pa-3"
+                                          Elevation="0"
+                                          Style="@($"border: 1px solid {(isChecked ? "#60A5FA" : "#2E374A")}; background: #1B202B;")">
+                                    <div class="d-flex align-start gap-2">
+                                        <MudCheckBox T="bool"
+                                                     Value="isChecked"
+                                                     ValueChanged="@(v => ToggleFolder(item.Folder, v))"
+                                                     Disabled="@(!selectable || _busy)"
+                                                     Color="Color.Primary"
+                                                     Dense="true"
+                                                     Class="mt-n1" />
+
+                                        <MudIcon Icon="@GetItemIcon(item)"
+                                                 Color="@GetTypeColor(item)"
+                                                 Class="mt-1" />
+
+                                        <div style="min-width: 0; flex: 1;">
+                                            <div class="d-flex flex-wrap align-center justify-space-between gap-2">
+                                                <div style="min-width: 0;">
+                                                    <MudText Typo="Typo.subtitle2" Style="font-weight: 600; line-height: 1.25;">
+                                                        @item.Title
+                                                    </MudText>
+                                                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                                        @item.Artist
+                                                    </MudText>
+                                                </div>
+
+                                                <div class="d-flex align-center gap-1">
+                                                    <MudChip T="string"
+                                                             Size="Size.Small"
+                                                             Color="@GetStatusColor(item.Status)"
+                                                             Variant="@(item.Status is BoxImportableItemStatus.Importing or BoxImportableItemStatus.Queued ? Variant.Filled : Variant.Outlined)">
+                                                        @GetStatusLabel(item.Status, effectivePct)
+                                                    </MudChip>
+
+                                                    @if (item.Status == BoxImportableItemStatus.Queued && item.ActiveJobId.HasValue)
+                                                    {
+                                                        <MudTooltip Text="Wartenden Import abbrechen">
+                                                            <MudIconButton Icon="@Icons.Material.Rounded.Cancel"
+                                                                           Size="Size.Small"
+                                                                           Color="Color.Default"
+                                                                           OnClick="@(() => CancelQueuedJobAsync(item.ActiveJobId.Value))" />
+                                                        </MudTooltip>
+                                                    }
+                                                </div>
+                                            </div>
+
+                                            <div class="d-flex flex-wrap gap-1 mt-2">
+                                                <MudChip T="string" Size="Size.Small" Color="@GetTypeColor(item)" Variant="Variant.Outlined">
+                                                    @GetTypeLabel(item)
+                                                </MudChip>
+                                                @if (item.MediaType == AlbumMediaType.Radio)
+                                                {
+                                                    <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Outlined">
+                                                        @Math.Max(1, item.StationCount) Sender
+                                                    </MudChip>
+                                                }
+                                                else
+                                                {
+                                                    <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Outlined">
+                                                        @item.TrackCount Titel
+                                                    </MudChip>
+                                                }
+                                                <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Outlined">
+                                                    @if (item.Status == BoxImportableItemStatus.AlreadyInCloudRelinkable)
+                                                    {
+                                                        <span>0 B Upload</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <span>@QuotaService.FormatBytes(item.TotalBytes)</span>
+                                                    }
+                                                </MudChip>
+                                                @if (!string.IsNullOrWhiteSpace(item.TagId))
+                                                {
+                                                    <MudChip T="string"
+                                                             Size="Size.Small"
+                                                             Color="Color.Info"
+                                                             Variant="Variant.Outlined"
+                                                             Icon="@Icons.Material.Rounded.Nfc">
+                                                        @item.TagId
+                                                    </MudChip>
+                                                }
+                                            </div>
+
+                                            @if (item.Status is BoxImportableItemStatus.Importing or BoxImportableItemStatus.Queued)
+                                            {
+                                                <MudProgressLinear Value="@effectivePct"
+                                                                   Indeterminate="@(item.Status == BoxImportableItemStatus.Queued && effectivePct == 0)"
+                                                                   Color="Color.Primary"
+                                                                   Rounded="true"
+                                                                   Size="Size.Small"
+                                                                   Class="mt-2" />
+                                                @if (liveEv is not null && !string.IsNullOrWhiteSpace(liveEv.CurrentFile))
+                                                {
+                                                    <MudText Typo="Typo.caption" Color="Color.Secondary" Style="display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                                                        @liveEv.CurrentFile (@liveEv.CompletedFiles/@liveEv.TotalFiles)
+                                                    </MudText>
+                                                }
+                                            }
+
+                                            @if (item.Status == BoxImportableItemStatus.Failed && !string.IsNullOrWhiteSpace(item.LastError))
+                                            {
+                                                <MudText Typo="Typo.caption" Color="Color.Error" Class="mt-1 d-block">
+                                                    @item.LastError
+                                                </MudText>
+                                            }
+                                        </div>
+                                    </div>
+                                </MudPaper>
+                            }
+                        </MudStack>
+                    </div>
+                }
+            }
+        </MudStack>
+    </DialogContent>
+
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="Close">Schließen</MudButton>
+        @if (_summary is not null && _summary.ImportableItems.Count > 0)
+        {
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       StartIcon="@Icons.Material.Rounded.CloudUpload"
+                       Disabled="@(_busy || _selectedFolders.Count == 0 || ExceedsQuota)"
+                       OnClick="StartImportAsync">
+                @if (_busy)
+                {
+                    <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+                }
+                Ausgewählte importieren (@_selectedFolders.Count)
+            </MudButton>
+        }
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter] public Guid HouseholdId { get; set; }
+    [Parameter] public Guid DeviceId { get; set; }
+    [Parameter] public string DeviceName { get; set; } = "JukePI";
+
+    private static readonly (string Key, string Label)[] _typeFilters =
+    [
+        ("all", "Alle"),
+        ("albums", "Alben"),
+        ("audiobooks", "Hörbücher"),
+        ("radio", "Webradios")
+    ];
+
+    private bool _loading = true;
+    private bool _busy;
+    private bool _rescanning;
+    private bool _initialSelectionDone;
+    private bool _importTagIds = true;
+    private string _searchText = string.Empty;
+    private string _activeTypeFilter = "all";
+    private string? _error;
+    private List<string> _warnings = new();
+
+    private BoxImportSummaryDto? _summary;
+    private readonly HashSet<string> _selectedFolders = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<Guid, DeviceSyncProgressEvent> _liveProgress = new();
+    private IDisposable? _eventSubscription;
+
+    private long SelectedRequiredBytes => _summary is null
+        ? 0L
+        : _summary.ImportableItems
+            .Where(i => _selectedFolders.Contains(i.Folder) && IsSelectable(i))
+            .Sum(i => i.RequiredCloudBytes);
+
+    private bool ExceedsQuota => _summary is not null && SelectedRequiredBytes > _summary.Quota.AvailableBytes;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _eventSubscription = EventBus.Subscribe(HouseholdId, OnRealtimeEvent);
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        _summary = await ImportService.GetImportableMediaForDeviceAsync(HouseholdId, DeviceId);
+        if (_summary is not null)
+        {
+            var selectableFolders = _summary.ImportableItems
+                .Where(IsSelectable)
+                .Select(i => i.Folder)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            _selectedFolders.RemoveWhere(f => !selectableFolders.Contains(f));
+
+            if (!_initialSelectionDone)
+            {
+                _initialSelectionDone = true;
+                // Auto-select all items if they fit into available cloud quota; otherwise let user pick.
+                var allRequired = _summary.ImportableItems
+                    .Where(IsSelectable)
+                    .Sum(i => i.RequiredCloudBytes);
+                if (allRequired <= _summary.Quota.AvailableBytes)
+                {
+                    foreach (var folder in selectableFolders)
+                    {
+                        _selectedFolders.Add(folder);
+                    }
+                }
+            }
+        }
+
+        _loading = false;
+    }
+
+    private void OnRealtimeEvent(DeviceRealtimeEvent realtimeEvent)
+    {
+        if (realtimeEvent.DeviceId != Guid.Empty && realtimeEvent.DeviceId != DeviceId)
+        {
+            return;
+        }
+
+        if (realtimeEvent is DeviceSyncProgressEvent progressEv)
+        {
+            _liveProgress[progressEv.JobId] = progressEv;
+            _ = InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        if (realtimeEvent is SyncJobUpdatedEvent or LibraryUpdatedEvent or DeviceLibraryInventoryUpdatedEvent or DevicePresenceChangedEvent)
+        {
+            if (realtimeEvent is SyncJobUpdatedEvent jobEv &&
+                jobEv.Status is SyncJobStatus.Completed or SyncJobStatus.Failed or SyncJobStatus.Cancelled)
+            {
+                _liveProgress.Remove(jobEv.JobId);
+            }
+
+            _ = InvokeAsync(async () =>
+            {
+                await ReloadAsync();
+                StateHasChanged();
+            });
+        }
+    }
+
+    private List<BoxImportableItemDto> GetVisibleItems()
+    {
+        if (_summary is null)
+        {
+            return new List<BoxImportableItemDto>();
+        }
+
+        IEnumerable<BoxImportableItemDto> query = _summary.ImportableItems;
+
+        if (!string.IsNullOrWhiteSpace(_searchText))
+        {
+            var term = _searchText.Trim();
+            query = query.Where(i =>
+                i.Title.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                i.Artist.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                i.TagId.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                i.Folder.Contains(term, StringComparison.OrdinalIgnoreCase));
+        }
+
+        query = _activeTypeFilter switch
+        {
+            "albums" => query.Where(i => i.MediaType == AlbumMediaType.Album && !i.Audiobook),
+            "audiobooks" => query.Where(i => i.MediaType == AlbumMediaType.Album && i.Audiobook),
+            "radio" => query.Where(i => i.MediaType == AlbumMediaType.Radio),
+            _ => query
+        };
+
+        return query.ToList();
+    }
+
+    private static bool IsSelectable(BoxImportableItemDto item) =>
+        item.Status is BoxImportableItemStatus.Available
+            or BoxImportableItemStatus.AlreadyInCloudRelinkable
+            or BoxImportableItemStatus.Failed;
+
+    private void ToggleFolder(string folder, bool selected)
+    {
+        if (selected)
+        {
+            _selectedFolders.Add(folder);
+        }
+        else
+        {
+            _selectedFolders.Remove(folder);
+        }
+    }
+
+    private void SelectAllVisible(List<BoxImportableItemDto> visibleSelectable)
+    {
+        foreach (var item in visibleSelectable)
+        {
+            _selectedFolders.Add(item.Folder);
+        }
+    }
+
+    private void ClearSelection()
+    {
+        _selectedFolders.Clear();
+    }
+
+    private async Task RescanBoxAsync()
+    {
+        _rescanning = true;
+        _error = null;
+        try
+        {
+            var res = await CommandService.RescanLibraryAsync(HouseholdId, DeviceId);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Info : Severity.Warning);
+            await ReloadAsync();
+        }
+        finally
+        {
+            _rescanning = false;
+        }
+    }
+
+    private async Task StartImportAsync()
+    {
+        if (_selectedFolders.Count == 0 || ExceedsQuota)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        _warnings.Clear();
+        try
+        {
+            var foldersToImport = _selectedFolders.ToList();
+            var result = await ImportService.StartImportFromDeviceAsync(
+                HouseholdId,
+                DeviceId,
+                foldersToImport,
+                importTagIds: _importTagIds);
+
+            if (!result.Succeeded)
+            {
+                _error = result.Message;
+                return;
+            }
+
+            _warnings = result.Warnings.ToList();
+            _selectedFolders.Clear();
+            Snackbar.Add(result.Message, Severity.Success);
+            await ReloadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task CancelQueuedJobAsync(Guid jobId)
+    {
+        var cancelled = await ImportService.CancelPendingImportJobAsync(HouseholdId, DeviceId, jobId);
+        if (cancelled)
+        {
+            Snackbar.Add("Wartender Import wurde abgebrochen.", Severity.Info);
+            await ReloadAsync();
+        }
+    }
+
+    private void Close() => MudDialog.Close(DialogResult.Ok(true));
+
+    private static string BuildCategorySummary(IReadOnlyList<BoxImportableItemDto> items)
+    {
+        var albums = items.Count(i => i.MediaType == AlbumMediaType.Album && !i.Audiobook);
+        var audiobooks = items.Count(i => i.MediaType == AlbumMediaType.Album && i.Audiobook);
+        var radios = items.Count(i => i.MediaType == AlbumMediaType.Radio);
+
+        var parts = new List<string>();
+        if (albums > 0) parts.Add(albums == 1 ? "1 Album" : $"{albums} Alben");
+        if (audiobooks > 0) parts.Add(audiobooks == 1 ? "1 Hörbuch" : $"{audiobooks} Hörbücher");
+        if (radios > 0) parts.Add(radios == 1 ? "1 Webradio" : $"{radios} Webradios");
+        return parts.Count > 0 ? string.Join(" · ", parts) : "Keine offenen Medien";
+    }
+
+    private static string GetItemIcon(BoxImportableItemDto item) =>
+        item.MediaType == AlbumMediaType.Radio
+            ? Icons.Material.Rounded.Radio
+            : (item.Audiobook ? Icons.Material.Rounded.MenuBook : Icons.Material.Rounded.Album);
+
+    private static string GetTypeLabel(BoxImportableItemDto item) =>
+        item.MediaType == AlbumMediaType.Radio
+            ? "Webradio"
+            : (item.Audiobook ? "Hörbuch" : "Album");
+
+    private static Color GetTypeColor(BoxImportableItemDto item) =>
+        item.MediaType == AlbumMediaType.Radio
+            ? Color.Info
+            : (item.Audiobook ? Color.Secondary : Color.Primary);
+
+    private static Color GetStatusColor(BoxImportableItemStatus status) => status switch
+    {
+        BoxImportableItemStatus.Importing => Color.Primary,
+        BoxImportableItemStatus.Queued => Color.Warning,
+        BoxImportableItemStatus.AlreadyInCloudRelinkable => Color.Info,
+        BoxImportableItemStatus.Failed => Color.Error,
+        _ => Color.Default
+    };
+
+    private static string GetStatusLabel(BoxImportableItemStatus status, int percent) => status switch
+    {
+        BoxImportableItemStatus.Importing => $"Importiert … {percent} %",
+        BoxImportableItemStatus.Queued => "In Warteschlange",
+        BoxImportableItemStatus.AlreadyInCloudRelinkable => "In Cloud vorhanden",
+        BoxImportableItemStatus.Failed => "Fehlgeschlagen",
+        _ => "Neu von Box"
+    };
+
+    public void Dispose()
+    {
+        _eventSubscription?.Dispose();
+    }
+}

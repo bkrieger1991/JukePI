@@ -1,0 +1,474 @@
+using System.Diagnostics;
+using System.Net.Http.Headers;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using JukePI.Pi.Core;
+using JukePI.Shared.Protocol;
+
+namespace JukePI.Pi.Cloud;
+
+/// <summary>
+/// Dispatches Cloud -> Pi COMMAND envelopes onto JukePI subsystems and returns ACK envelopes.
+/// </summary>
+public sealed partial class CommandHandler
+{
+    private static readonly Dictionary<string, string> ContentTypeToExtension = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["audio/webm"] = ".webm",
+        ["video/webm"] = ".webm",
+        ["audio/ogg"] = ".ogg",
+        ["application/ogg"] = ".ogg",
+        ["audio/mp4"] = ".m4a",
+        ["audio/m4a"] = ".m4a",
+        ["audio/x-m4a"] = ".m4a",
+        ["audio/aac"] = ".m4a",
+        ["audio/mpeg"] = ".mp3",
+        ["audio/mp3"] = ".mp3",
+        ["audio/wav"] = ".wav",
+        ["audio/x-wav"] = ".wav",
+        ["audio/wave"] = ".wav"
+    };
+
+    [GeneratedRegex(@"filename=""?([^"";\r\n]+)""?", RegexOptions.IgnoreCase)]
+    private static partial Regex ContentDispositionFilenameRegex();
+
+    private readonly Action<string[]> _systemExecutor;
+    private readonly Func<HttpClient> _httpClientFactory;
+    private readonly int _systemActionDelayMs;
+
+    public ConfigManager ConfigManager { get; }
+    public LibraryScanner LibraryScanner { get; }
+    public StateMachine StateMachine { get; }
+    public AlarmManager AlarmManager { get; }
+    public AnnouncementManager AnnouncementManager { get; }
+    public CredentialsStore? CredentialsStore { get; }
+    public Action? SyncWakeupCallback { get; set; }
+    public Action<string, object?>? EventSender { get; set; }
+
+    public CommandHandler(
+        ConfigManager configManager,
+        LibraryScanner libraryScanner,
+        StateMachine stateMachine,
+        AlarmManager alarmManager,
+        AnnouncementManager? announcementManager = null,
+        CredentialsStore? credentialsStore = null,
+        Action? syncWakeupCallback = null,
+        Action<string, object?>? eventSender = null,
+        Action<string[]>? systemExecutor = null,
+        Func<HttpClient>? httpClientFactory = null,
+        int systemActionDelayMs = 750)
+    {
+        ConfigManager = configManager;
+        LibraryScanner = libraryScanner;
+        StateMachine = stateMachine;
+        AlarmManager = alarmManager;
+        AnnouncementManager = announcementManager ?? stateMachine.AnnouncementManager;
+        CredentialsStore = credentialsStore;
+        SyncWakeupCallback = syncWakeupCallback;
+        EventSender = eventSender;
+        _systemExecutor = systemExecutor ?? DefaultSystemExecutor;
+        _httpClientFactory = httpClientFactory ?? (() => new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
+        {
+            Timeout = TimeSpan.FromSeconds(20)
+        });
+        _systemActionDelayMs = Math.Max(0, systemActionDelayMs);
+    }
+
+    public DeviceEnvelope HandleCommand(DeviceEnvelope command)
+    {
+        var action = (command.Action ?? string.Empty).Trim().ToUpperInvariant();
+        var payload = command.Payload.ValueKind == JsonValueKind.Object ? command.Payload : default;
+
+        try
+        {
+            object? result = action switch
+            {
+                DeviceActions.SetVolume => HandleSetVolume(payload),
+                DeviceActions.ApplyConfig => ApplyConfigPayload(payload),
+                DeviceActions.ApplyAlarms => ApplyAlarmsPayload(payload),
+                DeviceActions.AlarmTest => HandleAlarmTest(payload),
+                DeviceActions.AlarmSnooze => new { snoozed = StateMachine.SnoozeAlarm() },
+                DeviceActions.AlarmDismiss => new { dismissed = StateMachine.DismissAlarm() },
+                DeviceActions.AnnounceTts => HandleAnnounceTts(payload),
+                DeviceActions.AnnounceAudio => HandleAnnounceAudioAsync(payload).GetAwaiter().GetResult(),
+                DeviceActions.AnnounceDismiss => new { dismissed = StateMachine.DismissAnnouncement() },
+                DeviceActions.RescanLibrary => HandleRescanLibrary(),
+                DeviceActions.ResetAlbumProgress => ResetAlbumProgressPayload(payload),
+                DeviceActions.ResetAlbumStats => ResetAlbumStatsPayload(payload),
+                DeviceActions.SyncWakeup => HandleSyncWakeup(),
+                DeviceActions.SystemReboot => ScheduleSystemCommand(["sudo", "-n", "reboot"], "reboot"),
+                DeviceActions.SystemRestartPlayer => ScheduleSystemCommand(["sudo", "-n", "systemctl", "restart", "jukepi.service"], "restart_player"),
+                DeviceActions.SystemShutdown => ScheduleSystemCommand(["sudo", "-n", "shutdown", "-h", "now"], "shutdown"),
+                _ => null
+            };
+
+            if (result is null && action is not (
+                DeviceActions.SetVolume or DeviceActions.ApplyConfig or DeviceActions.ApplyAlarms or
+                DeviceActions.AlarmTest or DeviceActions.AlarmSnooze or DeviceActions.AlarmDismiss or
+                DeviceActions.AnnounceTts or DeviceActions.AnnounceAudio or DeviceActions.AnnounceDismiss or
+                DeviceActions.RescanLibrary or DeviceActions.ResetAlbumProgress or DeviceActions.ResetAlbumStats or
+                DeviceActions.SyncWakeup or DeviceActions.SystemReboot or DeviceActions.SystemRestartPlayer or
+                DeviceActions.SystemShutdown))
+            {
+                return DeviceEnvelope.CreateAck(command.Id, action, ok: false, error: $"Unsupported command action: {action}");
+            }
+
+            if (action is DeviceActions.AlarmSnooze or DeviceActions.AlarmDismiss or DeviceActions.AnnounceDismiss)
+                EmitStatusSnapshot();
+
+            return DeviceEnvelope.CreateAck(command.Id, action, ok: true, payload: result);
+        }
+        catch (Exception ex)
+        {
+            return DeviceEnvelope.CreateAck(command.Id, action, ok: false, error: ex.Message);
+        }
+    }
+
+    private void EmitStatusSnapshot()
+    {
+        try { EventSender?.Invoke(DeviceActions.StatusSnapshot, StateMachine.GetStatusSnapshot()); } catch { }
+    }
+
+    private object HandleSetVolume(JsonElement payload)
+    {
+        if (payload.ValueKind != JsonValueKind.Object || !payload.TryGetProperty("virtual_volume", out var volEl) || volEl.ValueKind != JsonValueKind.Number)
+            throw new ArgumentException("Missing required field: virtual_volume");
+
+        var virtualVolume = Math.Clamp(volEl.GetDouble(), 0.0, 100.0);
+        var realVolume = StateMachine.SetVirtualVolume(virtualVolume, persist: true);
+        EmitStatusSnapshot();
+        return new { virtual_volume = (int)Math.Round(virtualVolume), real_volume = realVolume };
+    }
+
+    public object ApplyConfigPayload(JsonElement payload)
+    {
+        if (payload.ValueKind != JsonValueKind.Object)
+            throw new ArgumentException("Config payload must be a JSON object.");
+
+        var rawConfig = payload.TryGetProperty("config", out var nested) && nested.ValueKind == JsonValueKind.Object
+            ? nested
+            : payload;
+
+        var merged = JsonNode.Parse(rawConfig.GetRawText()) as JsonObject
+            ?? throw new ArgumentException("Config payload must be a JSON object.");
+
+        if (payload.TryGetProperty("version", out var verEl) && merged["version"] is null)
+            merged["version"] = JsonNode.Parse(verEl.GetRawText());
+
+        if (merged["cloud"] is JsonObject cloudObj)
+        {
+            var serverUrl = cloudObj["server_url"]?.ToString()?.Trim();
+            if (string.IsNullOrEmpty(serverUrl))
+                cloudObj.Remove("server_url");
+        }
+
+        double? explicitVolume = null;
+        if (merged["volume"] is JsonObject volObj && volObj["current_virtual_volume"] is JsonValue jv && jv.TryGetValue<double>(out var dv))
+            explicitVolume = dv;
+
+        var updated = ConfigManager.Update(merged);
+        StateMachine.ApplyConfigChanges(explicitVolume);
+        EmitStatusSnapshot();
+        return new { version = updated.Version, device_name = updated.DeviceName };
+    }
+
+    public object ApplyAlarmsPayload(JsonElement payload)
+    {
+        if (payload.ValueKind != JsonValueKind.Object || !payload.TryGetProperty("alarms", out var alarmsEl) || alarmsEl.ValueKind != JsonValueKind.Array)
+            throw new ArgumentException("Missing required list field: alarms");
+
+        var replaced = AlarmManager.ReplaceAlarms(alarmsEl);
+        EmitStatusSnapshot();
+        return new { count = replaced.Count };
+    }
+
+    private object HandleAlarmTest(JsonElement payload)
+    {
+        var alarmId = GetStr(payload, "alarm_id") ?? string.Empty;
+        if (string.IsNullOrEmpty(alarmId))
+            throw new ArgumentException("Missing required field: alarm_id");
+
+        var alarmStatus = StateMachine.TriggerAlarmTest(alarmId);
+        EmitStatusSnapshot();
+        return new { alarm = alarmStatus };
+    }
+
+    private object HandleAnnounceTts(JsonElement payload)
+    {
+        var cfg = ConfigManager.GetConfig();
+        if (!cfg.Announcement.Enabled)
+            throw new UnauthorizedAccessException("Durchsagen sind in den Einstellungen deaktiviert.");
+
+        var text = GetStr(payload, "text") ?? string.Empty;
+        var icon = GetStr(payload, "icon") ?? AnnouncementManager.DefaultTtsIcon;
+        var presetId = GetStr(payload, "preset_id");
+        var resumePlayback = GetBool(payload, "resume_playback", true);
+
+        var prepared = AnnouncementManager.PrepareTtsAnnouncement(
+            text: text,
+            icon: icon,
+            chimeEnabled: cfg.Announcement.ChimeEnabled,
+            presetId: presetId,
+            ttsEngine: cfg.Announcement.TtsEngine,
+            piperModel: cfg.Announcement.PiperModel,
+            piperLengthScale: cfg.Announcement.PiperLengthScale);
+
+        try
+        {
+            var status = StateMachine.TriggerAnnouncement(
+                prepared.Text,
+                prepared.Icon,
+                prepared.AudioFiles,
+                resumePlayback,
+                prepared.CleanupPaths);
+            EmitStatusSnapshot();
+            return new { announcement = status, tts_backend = prepared.TtsBackend, source = prepared.Source };
+        }
+        catch
+        {
+            AnnouncementManager.CleanupFiles(prepared.CleanupPaths);
+            throw;
+        }
+    }
+
+    private async Task<object> HandleAnnounceAudioAsync(JsonElement payload)
+    {
+        var cfg = ConfigManager.GetConfig();
+        if (!cfg.Announcement.Enabled)
+            throw new UnauthorizedAccessException("Durchsagen sind in den Einstellungen deaktiviert.");
+
+        var blobId = GetStr(payload, "blob_id") ?? string.Empty;
+        var downloadUrl = GetStr(payload, "download_url") ?? string.Empty;
+        if (string.IsNullOrEmpty(downloadUrl) && !string.IsNullOrEmpty(blobId))
+            downloadUrl = $"/api/device/ephemeral/{blobId}";
+        if (string.IsNullOrEmpty(downloadUrl))
+            throw new ArgumentException("Fehlende Download-URL für die Sprachnachricht.");
+
+        var creds = CredentialsStore?.Load();
+        var serverUrl = !string.IsNullOrEmpty(creds?.ServerUrl) ? creds.ServerUrl : (cfg.Cloud.ServerUrl ?? string.Empty);
+        var fullUrl = ResolveSameOriginUrl(downloadUrl, serverUrl);
+
+        using var client = _httpClientFactory();
+        using var req = new HttpRequestMessage(HttpMethod.Get, fullUrl);
+        if (!string.IsNullOrEmpty(creds?.DeviceToken))
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", creds.DeviceToken);
+
+        using var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead);
+        resp.EnsureSuccessStatusCode();
+
+        await using var stream = await resp.Content.ReadAsStreamAsync();
+        using var ms = new MemoryStream();
+        var buf = new byte[65536];
+        int read;
+        while ((read = await stream.ReadAsync(buf)) > 0)
+        {
+            if (ms.Length + read > AnnouncementManager.MaxAudioUploadBytes)
+                throw new ArgumentException("Audiodatei ist zu groß (maximal 10 MB erlaubt).");
+            ms.Write(buf, 0, read);
+        }
+
+        var contentDisposition = resp.Content.Headers.ContentDisposition?.ToString();
+        var contentType = resp.Content.Headers.ContentType?.MediaType;
+        var filename = InferAudioFilename(GetStr(payload, "filename"), contentDisposition, contentType, blobId);
+        var text = GetStr(payload, "text");
+        var icon = GetStr(payload, "icon") ?? AnnouncementManager.DefaultVoiceIcon;
+        var resumePlayback = GetBool(payload, "resume_playback", true);
+
+        var prepared = AnnouncementManager.PrepareAudioAnnouncement(
+            filename,
+            ms.ToArray(),
+            text,
+            icon,
+            cfg.Announcement.ChimeEnabled);
+
+        try
+        {
+            var status = StateMachine.TriggerAnnouncement(
+                prepared.Text,
+                prepared.Icon,
+                prepared.AudioFiles,
+                resumePlayback,
+                prepared.CleanupPaths);
+            EmitStatusSnapshot();
+            return new { announcement = status, blob_id = blobId };
+        }
+        catch
+        {
+            AnnouncementManager.CleanupFiles(prepared.CleanupPaths);
+            throw;
+        }
+    }
+
+    private object HandleRescanLibrary()
+    {
+        var albums = LibraryScanner.Scan();
+        StateMachine.OnLibraryRescanned();
+        EmitStatusSnapshot();
+        var installed = LibraryScanner.BuildInstalledAlbumsInventory();
+        try { EventSender?.Invoke(DeviceActions.LocalLibraryInventory, new { installed_albums = installed }); } catch { }
+        return new { assigned_album_count = albums.Count, installed_album_count = installed.Count };
+    }
+
+    public object ResetAlbumProgressPayload(JsonElement payload)
+    {
+        var albumId = GetStr(payload, "album_id") ?? string.Empty;
+        if (string.IsNullOrEmpty(albumId))
+            throw new ArgumentException("Missing required field: album_id");
+
+        var album = LibraryScanner.FindAlbum(albumId);
+        if (album is null)
+            return new { album_id = albumId, found = false };
+
+        LibraryScanner.ResetAudiobookProgress(album);
+        StateMachine.ResetAlbumProgress(album.Path);
+        EmitStatusSnapshot();
+        return new { album_id = albumId, found = true };
+    }
+
+    public object ResetAlbumStatsPayload(JsonElement payload)
+    {
+        var albumId = GetStr(payload, "album_id") ?? string.Empty;
+        if (string.IsNullOrEmpty(albumId))
+            throw new ArgumentException("Missing required field: album_id");
+
+        var album = LibraryScanner.FindAlbum(albumId);
+        if (album is null)
+            return new { album_id = albumId, found = false };
+
+        StateMachine.StatisticsManager.ResetAlbumStatistics(album);
+        var fresh = StateMachine.StatisticsManager.GetAlbumStatistics(album);
+        EventSender?.Invoke(DeviceActions.StatisticsDelta, new
+        {
+            albums = new[]
+            {
+                new
+                {
+                    album_id = string.IsNullOrEmpty(album.AlbumId) ? albumId : album.AlbumId,
+                    tag_id = album.TagId,
+                    titel = album.Titel,
+                    interpret = album.Interpret,
+                    album_stats = fresh.AlbumStats,
+                    tracks = fresh.Tracks
+                }
+            }
+        });
+        return new { album_id = albumId, found = true };
+    }
+
+    private object HandleSyncWakeup()
+    {
+        SyncWakeupCallback?.Invoke();
+        return new { scheduled = SyncWakeupCallback is not null };
+    }
+
+    private object ScheduleSystemCommand(string[] args, string actionName)
+    {
+        if (_systemActionDelayMs <= 0)
+        {
+            _systemExecutor(args);
+        }
+        else
+        {
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(_systemActionDelayMs);
+                _systemExecutor(args);
+            });
+        }
+        return new { scheduled = actionName };
+    }
+
+    private static void DefaultSystemExecutor(string[] args)
+    {
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows) || args.Length == 0)
+            return;
+
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = args[0],
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            };
+            for (var i = 1; i < args.Length; i++)
+                psi.ArgumentList.Add(args[i]);
+            Process.Start(psi);
+        }
+        catch { }
+    }
+
+    public static string ResolveSameOriginUrl(string downloadUrl, string serverUrl)
+    {
+        var raw = (downloadUrl ?? string.Empty).Trim();
+        var baseUrl = (serverUrl ?? string.Empty).Trim().TrimEnd('/');
+        if (string.IsNullOrEmpty(raw))
+            throw new ArgumentException("Missing required field: download_url");
+
+        if (raw.StartsWith('/'))
+        {
+            if (string.IsNullOrEmpty(baseUrl))
+                throw new InvalidOperationException("Cloud server URL is not configured.");
+            return $"{baseUrl}{raw}";
+        }
+
+        if (!Uri.TryCreate(raw, UriKind.Absolute, out var parsed) ||
+            (parsed.Scheme is not "http" and not "https"))
+        {
+            throw new ArgumentException("Invalid download_url scheme.");
+        }
+
+        if (!string.IsNullOrEmpty(baseUrl) && Uri.TryCreate(baseUrl, UriKind.Absolute, out var baseParsed))
+        {
+            if (!string.Equals(parsed.Authority, baseParsed.Authority, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Refusing to send device credentials to a different host.");
+        }
+
+        return raw;
+    }
+
+    private static string InferAudioFilename(string? payloadFilename, string? contentDisposition, string? contentType, string blobId)
+    {
+        var candidates = new List<string>();
+        if (!string.IsNullOrWhiteSpace(payloadFilename))
+            candidates.Add(Path.GetFileName(payloadFilename.Trim()));
+        if (!string.IsNullOrWhiteSpace(contentDisposition))
+        {
+            var m = ContentDispositionFilenameRegex().Match(contentDisposition);
+            if (m.Success) candidates.Add(Path.GetFileName(m.Groups[1].Value.Trim()));
+        }
+
+        foreach (var c in candidates)
+        {
+            if (AnnouncementManager.AllowedAudioExtensions.Contains(Path.GetExtension(c)))
+                return c;
+        }
+
+        var mime = (contentType ?? string.Empty).Split(';')[0].Trim();
+        if (ContentTypeToExtension.TryGetValue(mime, out var ext))
+        {
+            var safeId = new string(blobId.Where(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_').ToArray());
+            if (string.IsNullOrEmpty(safeId)) safeId = "voice";
+            return $"announce_{safeId}{ext}";
+        }
+
+        return candidates.Count > 0 ? candidates[0] : "voice.webm";
+    }
+
+    private static string? GetStr(JsonElement el, string key)
+        => el.ValueKind == JsonValueKind.Object && el.TryGetProperty(key, out var p) && p.ValueKind == JsonValueKind.String
+            ? p.GetString()?.Trim()
+            : null;
+
+    private static bool GetBool(JsonElement el, string key, bool fallback)
+    {
+        if (el.ValueKind != JsonValueKind.Object || !el.TryGetProperty(key, out var p)) return fallback;
+        if (p.ValueKind == JsonValueKind.True) return true;
+        if (p.ValueKind == JsonValueKind.False) return false;
+        return fallback;
+    }
+}

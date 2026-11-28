@@ -1,0 +1,110 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:JukePI.Pi.UI.ViewModels"
+             x:Class="JukePI.Pi.UI.Views.IdleView"
+             x:DataType="vm:MainViewModel"
+             Width="800" Height="480"
+             Background="#10141A">
+    <Panel>
+        <!-- Widescreen mascot (800x480 cover background + translucent pill caption) -->
+        <Panel IsVisible="{Binding IsMascotWidescreen}">
+            <Image Source="{Binding MascotBitmap}"
+                   Stretch="UniformToFill"
+                   Width="800" Height="480" />
+            <Border VerticalAlignment="Bottom"
+                    HorizontalAlignment="Center"
+                    Margin="0,0,0,22"
+                    Padding="24,10"
+                    CornerRadius="20"
+                    Background="#C010141A"
+                    BorderBrush="#40FFFFFF"
+                    BorderThickness="1">
+                <TextBlock Text="{Binding IdleCaptionText}"
+                           Foreground="{Binding IdleCaptionBrush}"
+                           FontSize="24"
+                           FontWeight="Bold" />
+            </Border>
+        </Panel>
+
+        <!-- Square/Portrait mascot or Fallback Card -->
+        <Panel IsVisible="{Binding !IsMascotWidescreen}">
+            <!-- Square mascot -->
+            <StackPanel IsVisible="{Binding HasMascotImage}"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Spacing="26">
+                <Border Width="250" Height="250"
+                        CornerRadius="26"
+                        ClipToBounds="True"
+                        BorderBrush="#2E374A"
+                        BorderThickness="2"
+                        Background="#161A23"
+                        HorizontalAlignment="Center">
+                    <Image Source="{Binding MascotBitmap}" Stretch="UniformToFill" />
+                </Border>
+                <TextBlock Text="{Binding IdleCaptionText}"
+                           Foreground="{Binding IdleCaptionBrush}"
+                           FontSize="26"
+                           FontWeight="Bold"
+                           HorizontalAlignment="Center" />
+            </StackPanel>
+
+            <!-- Fallback when no mascot file exists on disk -->
+            <Panel IsVisible="{Binding !HasMascotImage}">
+                <!-- Standard Idle fallback -->
+                <Border IsVisible="{Binding !IsBedtimeMode}"
+                        Width="580" Height="280"
+                        CornerRadius="24"
+                        Background="#161A23"
+                        BorderBrush="#2E374A"
+                        BorderThickness="2"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Padding="32">
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="16">
+                        <TextBlock Text="🎵"
+                                   FontSize="64"
+                                   HorizontalAlignment="Center" />
+                        <TextBlock Text="{Binding IdleFallbackTitle}"
+                                   FontSize="36"
+                                   FontWeight="Bold"
+                                   Foreground="#EBF2FF"
+                                   HorizontalAlignment="Center" />
+                        <TextBlock Text="{Binding IdleCaptionText}"
+                                   FontSize="22"
+                                   FontWeight="SemiBold"
+                                   Foreground="{Binding IdleCaptionBrush}"
+                                   HorizontalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Bedtime fallback -->
+                <Border IsVisible="{Binding IsBedtimeMode}"
+                        Width="580" Height="280"
+                        CornerRadius="24"
+                        Background="#121520"
+                        BorderBrush="#384468"
+                        BorderThickness="2"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Padding="32">
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="16">
+                        <TextBlock Text="🌙  ✨"
+                                   FontSize="64"
+                                   HorizontalAlignment="Center" />
+                        <TextBlock Text="Schlafenszeit"
+                                   FontSize="36"
+                                   FontWeight="Bold"
+                                   Foreground="#FFD76E"
+                                   HorizontalAlignment="Center" />
+                        <TextBlock Text="Gute Nacht! Zeit zum Schlafen."
+                                   FontSize="22"
+                                   FontWeight="SemiBold"
+                                   Foreground="#B9C5DC"
+                                   HorizontalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+            </Panel>
+        </Panel>
+    </Panel>
+</UserControl>

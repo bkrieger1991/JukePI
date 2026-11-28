@@ -1,0 +1,280 @@
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace JukePI.Pi.Core;
+
+public static class PiVersion
+{
+    public const string FallbackVersion = "3.2.0";
+
+    public static string Current { get; } = ReadVersion();
+
+    private static string ReadVersion()
+    {
+        var candidates = new[]
+        {
+            Path.Combine(AppContext.BaseDirectory, "version.txt"),
+            Path.Combine(PiPaths.FindRepoRoot() ?? AppContext.BaseDirectory, "jukepi", "version.txt")
+        };
+
+        foreach (var path in candidates)
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    var text = File.ReadAllText(path, Encoding.UTF8).Trim();
+                    if (!string.IsNullOrEmpty(text))
+                        return text;
+                }
+            }
+            catch
+            {
+                // Ignore read errors and fall back
+            }
+        }
+
+        return FallbackVersion;
+    }
+}
+
+public static class PiPaths
+{
+    public static readonly string[] ValidTtsEngines = ["auto", "piper", "pico2wave", "espeak-ng", "chime_only"];
+    public const string DefaultPiperModelPath = "assets/piper/de_DE-thorsten-medium.onnx";
+
+    public static string? FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        for (var i = 0; i < 8 && dir is not null; i++)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "JukePI.sln")) ||
+                Directory.Exists(Path.Combine(dir.FullName, "jukepi")))
+            {
+                return dir.FullName;
+            }
+            dir = dir.Parent;
+        }
+
+        var cwd = new DirectoryInfo(Environment.CurrentDirectory);
+        for (var i = 0; i < 5 && cwd is not null; i++)
+        {
+            if (File.Exists(Path.Combine(cwd.FullName, "JukePI.sln")) ||
+                Directory.Exists(Path.Combine(cwd.FullName, "jukepi")))
+            {
+                return cwd.FullName;
+            }
+            cwd = cwd.Parent;
+        }
+
+        return null;
+    }
+
+    public static string ResolveAppDir()
+    {
+        var envApp = (Environment.GetEnvironmentVariable("JUKEPI_APP_DIR") ?? string.Empty).Trim();
+        if (!string.IsNullOrEmpty(envApp))
+            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(envApp));
+
+        return Path.TrimEndingDirectorySeparator(Path.GetFullPath(AppContext.BaseDirectory));
+    }
+
+    public static string ResolveAssetsDir()
+    {
+        var envAssets = (Environment.GetEnvironmentVariable("JUKEPI_ASSETS_DIR") ?? string.Empty).Trim();
+        if (!string.IsNullOrEmpty(envAssets))
+            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(envAssets));
+
+        return Path.Combine(ResolveAppDir(), "assets");
+    }
+
+    public static string ResolveJukePiHome()
+    {
+        var envHome = (Environment.GetEnvironmentVariable("JUKEPI_HOME") ?? string.Empty).Trim();
+        if (!string.IsNullOrEmpty(envHome))
+            return envHome;
+
+        var repoRoot = FindRepoRoot();
+        if (!string.IsNullOrEmpty(repoRoot))
+        {
+            if (File.Exists(Path.Combine(repoRoot, "device_credentials.json")) ||
+                Directory.Exists(Path.Combine(repoRoot, "music")))
+            {
+                return repoRoot;
+            }
+        }
+
+        const string piHome = "/home/jukepi";
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && Directory.Exists(piHome))
+            return piHome;
+
+        return repoRoot ?? ResolveAppDir();
+    }
+
+    public static string ResolveConfigPath()
+    {
+        var env = Environment.GetEnvironmentVariable("JUKEPI_CONFIG_PATH");
+        return !string.IsNullOrWhiteSpace(env) ? env.Trim() : Path.Combine(ResolveAppDir(), "config.json");
+    }
+
+    public static string ResolveMusicDir()
+    {
+        var env = Environment.GetEnvironmentVariable("JUKEPI_MUSIC_DIR");
+        if (!string.IsNullOrWhiteSpace(env))
+            return env.Trim();
+
+        var homeMusic = Path.Combine(ResolveJukePiHome(), "music");
+        if (Directory.Exists(homeMusic))
+            return homeMusic;
+
+        const string piMusic = "/home/jukepi/music";
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && Directory.Exists(piMusic))
+            return piMusic;
+
+        return homeMusic;
+    }
+
+    public static string ResolveMpvSocket()
+    {
+        var env = Environment.GetEnvironmentVariable("JUKEPI_MPV_SOCKET");
+        if (!string.IsNullOrWhiteSpace(env))
+            return env.Trim();
+
+        return RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+            ? Path.Combine(Path.GetTempPath(), $"jukepi-mpvsocket-{Environment.ProcessId}")
+            : "/tmp/mpvsocket";
+    }
+
+    public static string ResolveAlarmsDir()
+    {
+        var env = Environment.GetEnvironmentVariable("JUKEPI_ALARMS_DIR");
+        return !string.IsNullOrWhiteSpace(env) ? env.Trim() : Path.Combine(ResolveJukePiHome(), "Alarms");
+    }
+
+    public static string ResolveAlarmsFile()
+    {
+        var env = Environment.GetEnvironmentVariable("JUKEPI_ALARMS_FILE");
+        return !string.IsNullOrWhiteSpace(env) ? env.Trim() : Path.Combine(ResolveJukePiHome(), "alarms.json");
+    }
+
+    public static string ResolveCredentialsPath()
+    {
+        var env = Environment.GetEnvironmentVariable("JUKEPI_CREDENTIALS_PATH");
+        return !string.IsNullOrWhiteSpace(env) ? env.Trim() : Path.Combine(ResolveJukePiHome(), "device_credentials.json");
+    }
+
+    public static string ResolvePiperDir()
+    {
+        var env = Environment.GetEnvironmentVariable("JUKEPI_PIPER_DIR");
+        return !string.IsNullOrWhiteSpace(env) ? env.Trim() : Path.Combine(ResolveAssetsDir(), "piper");
+    }
+
+    public static IReadOnlyList<string> ResolveDayMascotPaths() => ResolveAssetPaths("idle_mascot_day.jpg");
+
+    public static IReadOnlyList<string> ResolveEveningMascotPaths() =>
+        ResolveAssetPaths("idle_mascot_evening.jpg")
+            .Concat(ResolveAssetPaths("idle_mascot.jpg"))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+    public static IReadOnlyList<string> ResolveBedtimeMascotPaths() => ResolveAssetPaths("bedtime_mascot.jpg");
+
+    public static string? ResolveSplashPath()
+    {
+        var assetsDir = ResolveAssetsDir();
+        var repo = FindRepoRoot();
+        var candidates = new List<string>
+        {
+            Path.Combine(assetsDir, "jukepi_splash_800x480.png"),
+            Path.Combine(assetsDir, "jukepi_splash.png")
+        };
+        if (!string.IsNullOrEmpty(repo))
+        {
+            candidates.Add(Path.Combine(repo, "assets", "jukepi_splash_800x480.png"));
+            candidates.Add(Path.Combine(repo, "assets", "jukepi_splash.png"));
+        }
+
+        return candidates.FirstOrDefault(File.Exists);
+    }
+
+    private static IReadOnlyList<string> ResolveAssetPaths(string filename)
+    {
+        var assetsDir = ResolveAssetsDir();
+        var repo = FindRepoRoot();
+        var list = new List<string>
+        {
+            Path.Combine(assetsDir, filename)
+        };
+        if (!string.IsNullOrEmpty(repo))
+        {
+            list.Add(Path.Combine(repo, "assets", filename));
+        }
+
+        return list.Distinct(StringComparer.Ordinal).ToList();
+    }
+
+    public static bool WriteTextAtomic(string targetPath, string content, UnixFileMode? posixMode = null)
+    {
+        var fullPath = Path.GetFullPath(targetPath);
+        var dir = Path.GetDirectoryName(fullPath) ?? ".";
+        Directory.CreateDirectory(dir);
+        var tmpPath = Path.Combine(dir, $".{Path.GetFileName(fullPath)}.{Guid.NewGuid():N}.tmp");
+
+        try
+        {
+            using (var fs = new FileStream(tmpPath, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                if (posixMode.HasValue && !RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+                {
+                    File.SetUnixFileMode(tmpPath, posixMode.Value);
+                }
+                var bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(content);
+                fs.Write(bytes, 0, bytes.Length);
+                fs.Flush(flushToDisk: true);
+            }
+
+            File.Move(tmpPath, fullPath, overwrite: true);
+            if (posixMode.HasValue && !RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            {
+                File.SetUnixFileMode(fullPath, posixMode.Value);
+            }
+            return true;
+        }
+        catch
+        {
+            try
+            {
+                if (File.Exists(tmpPath)) File.Delete(tmpPath);
+            }
+            catch
+            {
+                // Ignore cleanup error
+            }
+            return false;
+        }
+    }
+
+    public static void CopyFileAtomic(string sourcePath, string targetPath)
+    {
+        var fullTarget = Path.GetFullPath(targetPath);
+        var dir = Path.GetDirectoryName(fullTarget) ?? ".";
+        Directory.CreateDirectory(dir);
+        var tmpPath = Path.Combine(dir, $".{Path.GetFileName(fullTarget)}.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            File.Copy(sourcePath, tmpPath, overwrite: true);
+            File.Move(tmpPath, fullTarget, overwrite: true);
+        }
+        finally
+        {
+            try
+            {
+                if (File.Exists(tmpPath)) File.Delete(tmpPath);
+            }
+            catch
+            {
+                // Ignore cleanup error
+            }
+        }
+    }
+}

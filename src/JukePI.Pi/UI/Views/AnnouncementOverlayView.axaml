@@ -1,0 +1,63 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:JukePI.Pi.UI.ViewModels"
+             x:Class="JukePI.Pi.UI.Views.AnnouncementOverlayView"
+             x:DataType="vm:MainViewModel"
+             Width="800" Height="480"
+             Background="#C8080A10">
+    <Border Width="700"
+            MaxHeight="416"
+            Background="#1A2332"
+            BorderBrush="#FFA834"
+            BorderThickness="2.5"
+            CornerRadius="24"
+            Padding="32,26"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center">
+        <StackPanel Spacing="16" HorizontalAlignment="Center">
+            <Border Background="#36281A"
+                    BorderBrush="#FFA834"
+                    BorderThickness="1"
+                    CornerRadius="14"
+                    Padding="18,6"
+                    HorizontalAlignment="Center">
+                <TextBlock Text="📢 Durchsage von Mama &amp; Papa"
+                           FontSize="16"
+                           FontWeight="Bold"
+                           Foreground="#FFB84D" />
+            </Border>
+
+            <TextBlock Text="{Binding AnnouncementIcon}"
+                       FontSize="54"
+                       HorizontalAlignment="Center" />
+
+            <TextBlock Text="{Binding AnnouncementText}"
+                       FontSize="28"
+                       FontWeight="Bold"
+                       Foreground="#FFFFFF"
+                       TextWrapping="Wrap"
+                       TextAlignment="Center"
+                       MaxWidth="620"
+                       MaxLines="4"
+                       TextTrimming="CharacterEllipsis"
+                       HorizontalAlignment="Center" />
+
+            <TextBlock Text="🔊 Durchsage läuft …"
+                       IsVisible="{Binding IsAnnouncementAudioPlaying}"
+                       FontSize="16"
+                       FontWeight="SemiBold"
+                       Foreground="#FFB84D"
+                       HorizontalAlignment="Center" />
+
+            <Button Classes="touch-btn"
+                    Width="300" Height="64"
+                    Margin="0,6,0,0"
+                    HorizontalAlignment="Center"
+                    Background="#26A560"
+                    Foreground="#FFFFFF"
+                    FontSize="22"
+                    Content="✓  Verstanden"
+                    Command="{Binding DismissAnnouncementCommand}" />
+        </StackPanel>
+    </Border>
+</UserControl>

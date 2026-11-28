@@ -1,12 +1,13 @@
 .git/
 .venv/
 .vs/
-desktop-v2/
+src/JukePI.DesktopImporter/
+src/JukePI.DesktopImporter.Core/
 docs/
 tests/
-cloud/tests/
-cloud/data/
-cloud/pi-bundle/
+test/
+data/
+pi-bundle/
 **/.local-data/
 **/dpkeys/
 **/storage/
@@ -22,11 +23,9 @@ cloud/pi-bundle/
 *.log
 .env
 .env.*
-cloud/.env
-cloud/.env.*
-!cloud/.env.example
-cloud/src/JukePI.Cloud.Web/appsettings.Development.json
-cloud/src/JukePI.Cloud.Web/appsettings.Local.json
+!.env.example
+src/JukePI.WebApp/appsettings.Development.json
+src/JukePI.WebApp/appsettings.Local.json
 # Exclude local sample album directories, keep mascot images in music/
 music/*
 !music/*.jpg

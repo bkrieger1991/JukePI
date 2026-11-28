@@ -1,0 +1,27 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:JukePI.Pi.UI.ViewModels"
+        xmlns:views="using:JukePI.Pi.UI.Views"
+        x:Class="JukePI.Pi.UI.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Width="800"
+        Height="480"
+        CanResize="False"
+        Background="#10141A"
+        Title="JukePI">
+    <Viewbox Stretch="Uniform">
+        <Panel Width="800" Height="480">
+            <!-- Base screen layer -->
+            <views:IdleView IsVisible="{Binding IsIdleVisible}" />
+            <views:PlayerView IsVisible="{Binding IsPlayerVisible}" />
+            <views:UnknownTagView IsVisible="{Binding IsUnknownTagVisible}" />
+            <views:ErrorView IsVisible="{Binding IsErrorVisible}" />
+            <views:PairingView IsVisible="{Binding IsPairingVisible}" />
+
+            <!-- Modal overlay layers -->
+            <views:TrackListOverlayView IsVisible="{Binding IsTrackListVisible}" />
+            <views:AnnouncementOverlayView IsVisible="{Binding IsAnnouncementVisible}" />
+            <views:AlarmOverlayView IsVisible="{Binding IsAlarmVisible}" />
+        </Panel>
+    </Viewbox>
+</Window>

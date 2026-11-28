@@ -1,0 +1,36 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:JukePI.Pi.UI.ViewModels"
+             x:Class="JukePI.Pi.UI.Views.ErrorView"
+             x:DataType="vm:MainViewModel"
+             Width="800" Height="480"
+             Background="#10141A">
+    <Border Width="640" Height="300"
+            Background="#241C26"
+            BorderBrush="#FF6E5F"
+            BorderThickness="2"
+            CornerRadius="22"
+            Padding="32"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center">
+        <StackPanel VerticalAlignment="Center"
+                    HorizontalAlignment="Center"
+                    Spacing="14">
+            <TextBlock Text="🎵 🩹"
+                       FontSize="52"
+                       HorizontalAlignment="Center" />
+            <TextBlock Text="Hoppla! Etwas stimmt nicht."
+                       FontSize="30"
+                       FontWeight="Bold"
+                       Foreground="#FFC36E"
+                       HorizontalAlignment="Center" />
+            <TextBlock Text="{Binding ErrorDetailText}"
+                       FontSize="20"
+                       Foreground="#F0DCE4"
+                       TextWrapping="Wrap"
+                       TextAlignment="Center"
+                       MaxWidth="560"
+                       HorizontalAlignment="Center" />
+        </StackPanel>
+    </Border>
+</UserControl>

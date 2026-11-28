@@ -58,13 +58,6 @@ cp "$REPO_ROOT/requirements.txt" "$STAGE_DIR/requirements.txt"
 cp "$REPO_ROOT/jukepi-install.sh" "$STAGE_DIR/jukepi-install.sh"
 cp "$REPO_ROOT/config.json" "$STAGE_DIR/config.json"
 
-# Copy mascot images from music/ (excluding any local album folders)
-for mascot in idle_mascot_day.jpg idle_mascot_evening.jpg bedtime_mascot.jpg; do
-    if [[ -f "$REPO_ROOT/music/$mascot" ]]; then
-        cp "$REPO_ROOT/music/$mascot" "$STAGE_DIR/music/$mascot"
-    fi
-done
-
 # Normalize LF line endings and executable permissions for shell scripts inside the bundle
 for sh_file in "$STAGE_DIR/jukepi-install.sh" "$STAGE_DIR/scripts/setup_piper.sh"; do
     normalize_lf "$sh_file"

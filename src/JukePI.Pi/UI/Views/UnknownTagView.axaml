@@ -1,0 +1,42 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:JukePI.Pi.UI.ViewModels"
+             x:Class="JukePI.Pi.UI.Views.UnknownTagView"
+             x:DataType="vm:MainViewModel"
+             Width="800" Height="480"
+             Background="#10141A">
+    <Border Width="640" Height="290"
+            Background="#1C222E"
+            BorderBrush="#3A455C"
+            BorderThickness="2"
+            CornerRadius="22"
+            Padding="32"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center">
+        <StackPanel VerticalAlignment="Center"
+                    HorizontalAlignment="Center"
+                    Spacing="18">
+            <TextBlock Text="Neuer NFC-Chip!"
+                       FontSize="34"
+                       FontWeight="Bold"
+                       Foreground="#FFD232"
+                       HorizontalAlignment="Center" />
+            <TextBlock Text="Kopiere diese ID in deine album.json:"
+                       FontSize="20"
+                       Foreground="#C8D7E6"
+                       HorizontalAlignment="Center" />
+            <Border Background="#12151C"
+                    BorderBrush="#00C8FF"
+                    BorderThickness="2"
+                    CornerRadius="14"
+                    Padding="28,14"
+                    HorizontalAlignment="Center">
+                <TextBlock Text="{Binding UnknownTagId}"
+                           FontSize="34"
+                           FontWeight="Bold"
+                           Foreground="#00C8FF"
+                           HorizontalAlignment="Center" />
+            </Border>
+        </StackPanel>
+    </Border>
+</UserControl>

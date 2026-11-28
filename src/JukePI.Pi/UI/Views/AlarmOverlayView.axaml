@@ -1,0 +1,85 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:JukePI.Pi.UI.ViewModels"
+             x:Class="JukePI.Pi.UI.Views.AlarmOverlayView"
+             x:DataType="vm:MainViewModel"
+             Width="800" Height="480"
+             Background="#D20B0907">
+    <Border Width="720"
+            Height="420"
+            Background="#2A1D12"
+            BorderBrush="#FFB840"
+            BorderThickness="2.5"
+            CornerRadius="26"
+            Padding="32,24"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center">
+        <Grid RowDefinitions="Auto,Auto,Auto,*,Auto">
+            <!-- Badge -->
+            <Border Grid.Row="0"
+                    HorizontalAlignment="Center"
+                    Background="#473018"
+                    BorderBrush="#FFB840"
+                    BorderThickness="1"
+                    CornerRadius="14"
+                    Padding="18,6">
+                <TextBlock Text="{Binding AlarmBadgeText}"
+                           FontSize="17"
+                           FontWeight="Bold"
+                           Foreground="#FFD47A" />
+            </Border>
+
+            <!-- Big digital clock -->
+            <TextBlock Grid.Row="1"
+                       Text="{Binding AlarmClockText}"
+                       FontSize="76"
+                       FontWeight="Bold"
+                       Foreground="#FFFFFF"
+                       HorizontalAlignment="Center"
+                       Margin="0,8,0,2" />
+
+            <!-- Subtitle + optional chime notice -->
+            <StackPanel Grid.Row="2" Spacing="4" HorizontalAlignment="Center">
+                <TextBlock Text="{Binding AlarmSubtitleText}"
+                           FontSize="22"
+                           FontWeight="SemiBold"
+                           Foreground="#FFE2A8"
+                           HorizontalAlignment="Center" />
+                <TextBlock Text="🔔 Sanfter Weck-Gong aktiv"
+                           IsVisible="{Binding AlarmUsingChimeFallback}"
+                           FontSize="15"
+                           Foreground="#D2B48C"
+                           HorizontalAlignment="Center" />
+            </StackPanel>
+
+            <Panel Grid.Row="3" />
+
+            <!-- Large touch buttons (>= 92px high) -->
+            <StackPanel Grid.Row="4"
+                        Orientation="Horizontal"
+                        HorizontalAlignment="Center"
+                        Spacing="20">
+                <Button Classes="touch-btn"
+                        MinWidth="290"
+                        Height="96"
+                        Padding="24,0"
+                        Background="#2A9E5C"
+                        Foreground="#FFFFFF"
+                        FontSize="24"
+                        Content="☀️  Aufstehen / Aus"
+                        Command="{Binding DismissAlarmCommand}" />
+
+                <Button Classes="touch-btn"
+                        IsVisible="{Binding AlarmCanSnooze}"
+                        MinWidth="260"
+                        Height="96"
+                        Padding="24,0"
+                        Background="#3E567E"
+                        Foreground="#FFFFFF"
+                        FontSize="24"
+                        Content="{Binding AlarmSnoozeButtonText}"
+                        Command="{Binding SnoozeAlarmCommand}" />
+            </StackPanel>
+        </Grid>
+    </Border>
+</UserControl>

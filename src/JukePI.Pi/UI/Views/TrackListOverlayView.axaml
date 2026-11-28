@@ -1,0 +1,142 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:JukePI.Pi.UI.ViewModels"
+             x:Class="JukePI.Pi.UI.Views.TrackListOverlayView"
+             x:DataType="vm:MainViewModel"
+             Width="800" Height="480"
+             Background="#E60C1018">
+    <Grid RowDefinitions="76,*" Margin="18,14,18,16">
+        <!-- Header -->
+        <Grid Grid.Row="0" ColumnDefinitions="56,*,Auto" Margin="0,0,0,10">
+            <Border Grid.Column="0"
+                    Width="48" Height="48"
+                    CornerRadius="10"
+                    ClipToBounds="True"
+                    Background="#1C222E"
+                    BorderBrush="#364259"
+                    BorderThickness="1"
+                    VerticalAlignment="Center">
+                <Panel>
+                    <Image Source="{Binding CoverBitmap}"
+                           IsVisible="{Binding HasCoverImage}"
+                           Stretch="UniformToFill" />
+                    <TextBlock Text="🎵"
+                               IsVisible="{Binding !HasCoverImage}"
+                               FontSize="22"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center" />
+                </Panel>
+            </Border>
+
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,12,0" Spacing="2">
+                <TextBlock Text="{Binding TrackListAlbumTitle}"
+                           FontSize="22"
+                           FontWeight="Bold"
+                           Foreground="#FFFFFF"
+                           TextTrimming="CharacterEllipsis"
+                           MaxLines="1" />
+                <TextBlock Text="{Binding TrackListSubtitle}"
+                           FontSize="15"
+                           Foreground="#9BA8C0"
+                           TextTrimming="CharacterEllipsis"
+                           MaxLines="1" />
+            </StackPanel>
+
+            <Button Grid.Column="2"
+                    Classes="touch-btn"
+                    Width="136" Height="58"
+                    Background="#252D3D"
+                    BorderBrush="#3C4962"
+                    BorderThickness="1.5"
+                    Foreground="#FFFFFF"
+                    FontSize="18"
+                    Content="✕  Zurück"
+                    Command="{Binding CloseTrackListCommand}" />
+        </Grid>
+
+        <!-- Scrollable track/station list + page up/down touch rail -->
+        <Grid Grid.Row="1" ColumnDefinitions="*,74">
+            <ScrollViewer x:Name="TrackScroller"
+                          Grid.Column="0"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl ItemsSource="{Binding TrackListItems}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:TrackListItemViewModel">
+                            <Button Height="60"
+                                    Margin="0,0,10,8"
+                                    Padding="16,0"
+                                    CornerRadius="14"
+                                    HorizontalAlignment="Stretch"
+                                    HorizontalContentAlignment="Stretch"
+                                    VerticalContentAlignment="Center"
+                                    Background="{Binding RowBackground}"
+                                    BorderBrush="{Binding RowBorder}"
+                                    BorderThickness="1.5"
+                                    Command="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).SelectTrackCommand}"
+                                    CommandParameter="{Binding Index}">
+                                <Grid ColumnDefinitions="Auto,*,Auto">
+                                    <TextBlock Grid.Column="0"
+                                               Text="{Binding PrefixIcon}"
+                                               FontSize="17"
+                                               FontWeight="Bold"
+                                               Foreground="#70AEFF"
+                                               VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1"
+                                                Orientation="Horizontal"
+                                                Spacing="10"
+                                                VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding NumberLabel}"
+                                                   FontSize="17"
+                                                   FontWeight="Bold"
+                                                   Foreground="#7E8CA4"
+                                                   VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding Title}"
+                                                   FontSize="19"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{Binding TitleBrush}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   MaxLines="1"
+                                                   MaxWidth="440"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="2"
+                                               Text="{Binding DurationLabel}"
+                                               FontSize="15"
+                                               Foreground="#9BA8C0"
+                                               Margin="12,0,0,0"
+                                               VerticalAlignment="Center" />
+                                </Grid>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+
+            <!-- Touch Page Up / Down Buttons -->
+            <StackPanel Grid.Column="1"
+                        VerticalAlignment="Center"
+                        HorizontalAlignment="Right"
+                        Spacing="20">
+                <Button Classes="touch-btn"
+                        Width="64" Height="64"
+                        Background="#222938"
+                        BorderBrush="#3C4962"
+                        BorderThickness="1.5"
+                        Foreground="#FFFFFF"
+                        FontSize="24"
+                        Content="▲"
+                        Click="OnPageUpClick" />
+                <Button Classes="touch-btn"
+                        Width="64" Height="64"
+                        Background="#222938"
+                        BorderBrush="#3C4962"
+                        BorderThickness="1.5"
+                        Foreground="#FFFFFF"
+                        FontSize="24"
+                        Content="▼"
+                        Click="OnPageDownClick" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</UserControl>

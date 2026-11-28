@@ -1,0 +1,918 @@
+@page "/library"
+@attribute [Authorize]
+@implements IDisposable
+@using JukePI.WebApp.Components.Dialogs
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject IHouseholdContext HouseholdContext
+@inject ILibraryService LibraryService
+@inject IDeviceMediaImportService DeviceImportService
+@inject IDeviceCommandService CommandService
+@inject IDeviceEventBus EventBus
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Mediathek – JukePI</PageTitle>
+
+<div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-4">
+    <div>
+        <MudText Typo="Typo.h4" Style="font-weight: 700;">Cloud-Mediathek</MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary">
+            Verwalte Alben, Hörbücher, Webradio-Kacheln, NFC-Zuweisungen und die Synchronisation auf deine Boxen.
+            @if (_selectedDevice is not null)
+            {
+                <span> · Aktive Box: <strong>@_selectedDevice.Name</strong></span>
+            }
+        </MudText>
+    </div>
+    <div class="d-flex flex-wrap align-center gap-2">
+        @if (_selectedDevice is not null)
+        {
+            var importCount = _boxImportSummary?.ImportableItems.Count ?? 0;
+            <MudButton Variant="@(importCount > 0 ? Variant.Outlined : Variant.Text)"
+                       Color="@(importCount > 0 ? Color.Secondary : Color.Default)"
+                       StartIcon="@Icons.Material.Rounded.MoveToInbox"
+                       OnClick="OpenBoxImportDialogAsync">
+                @(importCount > 0 ? $"Von Box importieren ({importCount})" : "Von Box importieren")
+            </MudButton>
+        }
+        <MudButton Href="/upload"
+                   Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Rounded.CloudUpload">
+            Hochladen &amp; Radio
+        </MudButton>
+    </div>
+</div>
+
+@* 5-GiB Cloud Quota Bar *@
+<MudPaper Class="pa-4 mb-4" Elevation="1" Style="border: 1px solid #2E374A;">
+    <QuotaBar />
+</MudPaper>
+
+@* Discovery & Live Progress Banner for local media on the selected Box *@
+@if (_selectedDevice is not null && _boxImportSummary is not null && _boxImportSummary.ImportableItems.Count > 0)
+{
+    var activeImport = _boxImportSummary.ImportableItems
+        .FirstOrDefault(i => i.Status == BoxImportableItemStatus.Importing)
+        ?? _boxImportSummary.ImportableItems.FirstOrDefault(i => i.Status == BoxImportableItemStatus.Queued);
+
+    if (activeImport is not null)
+    {
+        var liveEv = activeImport.ActiveJobId.HasValue && _liveImportProgress.TryGetValue(activeImport.ActiveJobId.Value, out var lp)
+            ? lp
+            : null;
+        var pct = liveEv?.Percent ?? activeImport.ProgressPercent;
+
+        <MudPaper Class="pa-4 mb-4" Elevation="1" Style="border: 1px solid #3B82F6; background: rgba(59, 130, 246, 0.08);">
+            <MudStack Spacing="2">
+                <div class="d-flex flex-wrap align-center justify-space-between gap-2">
+                    <div class="d-flex align-center gap-2">
+                        <MudIcon Icon="@Icons.Material.Rounded.MoveToInbox" Color="Color.Primary" />
+                        <div>
+                            <MudText Typo="Typo.subtitle2" Style="font-weight: 700;">
+                                Import von „@_selectedDevice.Name“ läuft (@_boxImportSummary.ActiveJobCount ausstehend)
+                            </MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                Aktuell: <strong>@activeImport.Title</strong>
+                                @if (liveEv is not null && !string.IsNullOrWhiteSpace(liveEv.CurrentFile))
+                                {
+                                    <span> · @liveEv.CurrentFile (@liveEv.CompletedFiles/@liveEv.TotalFiles)</span>
+                                }
+                            </MudText>
+                        </div>
+                    </div>
+                    <MudButton Size="Size.Small"
+                               Variant="Variant.Outlined"
+                               Color="Color.Primary"
+                               OnClick="OpenBoxImportDialogAsync">
+                        Import-Details
+                    </MudButton>
+                </div>
+                <MudProgressLinear Value="@pct"
+                                   Indeterminate="@(activeImport.Status == BoxImportableItemStatus.Queued && pct == 0)"
+                                   Color="Color.Primary"
+                                   Rounded="true"
+                                   Size="Size.Small" />
+            </MudStack>
+        </MudPaper>
+    }
+    else
+    {
+        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="mb-4">
+            <div class="d-flex flex-wrap align-center justify-space-between gap-2">
+                <div>
+                    <MudText Typo="Typo.subtitle2" Style="font-weight: 700;">
+                        @_boxImportSummary.ImportableItems.Count Medien auf „@_selectedDevice.Name“ zum Import verfügbar
+                    </MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                        @BuildImportableBreakdown(_boxImportSummary.ImportableItems) – noch nicht in dieser Cloud-Mediathek gespeichert.
+                    </MudText>
+                </div>
+                <MudButton Size="Size.Small"
+                           Variant="Variant.Filled"
+                           Color="Color.Secondary"
+                           StartIcon="@Icons.Material.Rounded.MoveToInbox"
+                           OnClick="OpenBoxImportDialogAsync">
+                    Medien von Box importieren
+                </MudButton>
+            </div>
+        </MudAlert>
+    }
+}
+
+@* Live Unknown Tag Banner when a tile was recently tapped on the selected Pi *@
+@if (_selectedDevice is not null && !string.IsNullOrWhiteSpace(_lastUnknownTag))
+{
+    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" Class="mb-4">
+        <div class="d-flex flex-wrap align-center justify-space-between gap-2">
+            <span>
+                ⚡ Zuletzt gescannte unbekannte NFC-Kachel auf <strong>@_selectedDevice.Name</strong>:
+                <strong>@_lastUnknownTag</strong>
+            </span>
+            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                Tippe bei einem Album auf „NFC-Kachel“, um sie direkt zu übernehmen.
+            </MudText>
+        </div>
+    </MudAlert>
+}
+
+@* Filter & Sort Toolbar *@
+<MudPaper Class="pa-4 mb-4" Elevation="1" Style="border: 1px solid #2E374A;">
+    <MudStack Spacing="3">
+        <MudGrid Spacing="2" Class="align-center">
+            <MudItem xs="12" md="7">
+                <MudTextField T="string"
+                              @bind-Value="_searchText"
+                              Placeholder="Nach Titel, Interpret oder NFC-Kachel-ID suchen …"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Immediate="true"
+                              Clearable="true"
+                              Adornment="Adornment.Start"
+                              AdornmentIcon="@Icons.Material.Rounded.Search" />
+            </MudItem>
+            <MudItem xs="12" md="5">
+                <MudSelect T="string"
+                           @bind-Value="_sortBy"
+                           Label="Sortierung"
+                           Variant="Variant.Outlined"
+                           Margin="Margin.Dense">
+                    <MudSelectItem Value="@("newest")">Neueste zuerst</MudSelectItem>
+                    <MudSelectItem Value="@("size_desc")">Größe (größte zuerst)</MudSelectItem>
+                    <MudSelectItem Value="@("size_asc")">Größe (kleinste zuerst)</MudSelectItem>
+                    <MudSelectItem Value="@("title_asc")">Titel (A–Z)</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+        </MudGrid>
+
+        <div class="d-flex flex-wrap gap-2">
+            @foreach (var filter in _filterOptions)
+            {
+                var isSelected = _activeFilter == filter.Key;
+                <MudChip T="string"
+                         Color="@(isSelected ? Color.Primary : Color.Default)"
+                         Variant="@(isSelected ? Variant.Filled : Variant.Outlined)"
+                         OnClick="@(() => _activeFilter = filter.Key)">
+                    @filter.Label
+                </MudChip>
+            }
+        </div>
+    </MudStack>
+</MudPaper>
+
+@if (_loading)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-4" />
+}
+else if (_albums.Count == 0)
+{
+    <MudPaper Class="pa-6" Elevation="1" Style="border: 1px solid #2E374A;">
+        <MudStack AlignItems="AlignItems.Center" Spacing="2">
+            <MudIcon Icon="@Icons.Material.Rounded.LibraryMusic" Size="Size.Large" Color="Color.Primary" />
+            <MudText Typo="Typo.h6">Deine Cloud-Mediathek ist noch leer</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary" Align="Align.Center">
+                Lade lokale MP3-/M4B-Alben hoch, lege Webradio-Kacheln an oder importiere vorhandene Medien direkt von deiner gekoppelten Box.
+            </MudText>
+            <div class="d-flex flex-wrap justify-center gap-2 mt-2">
+                @if (_selectedDevice is not null && _boxImportSummary is not null && _boxImportSummary.ImportableItems.Count > 0)
+                {
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Secondary"
+                               StartIcon="@Icons.Material.Rounded.MoveToInbox"
+                               OnClick="OpenBoxImportDialogAsync">
+                        @_boxImportSummary.ImportableItems.Count Medien von „@_selectedDevice.Name“ importieren
+                    </MudButton>
+                }
+                <MudButton Href="/upload"
+                           Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           StartIcon="@Icons.Material.Rounded.CloudUpload">
+                    Erstes Album anlegen
+                </MudButton>
+            </div>
+        </MudStack>
+    </MudPaper>
+}
+else
+{
+    var visibleAlbums = GetFilteredAndSortedAlbums();
+    if (visibleAlbums.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+            Keine Alben passen zum gewählten Filter oder Suchbegriff.
+        </MudAlert>
+    }
+    else
+    {
+        <MudGrid Spacing="3">
+            @foreach (var album in visibleAlbums)
+            {
+                var selectedAssignment = _selectedDevice is null
+                    ? null
+                    : album.Assignments.FirstOrDefault(a => a.DeviceId == _selectedDevice.Id);
+                var liveProgress = _selectedDevice is not null &&
+                    _liveProgress.TryGetValue((_selectedDevice.Id, album.AlbumId), out var lp)
+                    ? lp
+                    : null;
+
+                <MudItem xs="12" md="6" lg="4">
+                    <MudCard Elevation="1" Style="border: 1px solid #2E374A; height: 100%; display: flex; flex-direction: column;">
+                        <MudCardContent Class="flex-grow-1">
+                            <div class="d-flex gap-3">
+                                @* Cover Art Thumbnail *@
+                                <div style="width: 84px; height: 84px; border-radius: 10px; overflow: hidden; border: 1px solid #2E374A; background: #1B202B; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+                                    @if (album.HasCover)
+                                    {
+                                        <img src="@($"/api/media/covers/{album.AlbumId:D}?v={album.MetaVersion}")"
+                                             alt="@album.Title"
+                                             loading="lazy"
+                                             style="width: 100%; height: 100%; object-fit: cover;" />
+                                    }
+                                    else
+                                    {
+                                        <MudIcon Icon="@GetAlbumIcon(album)" Size="Size.Large" Color="Color.Secondary" />
+                                    }
+                                </div>
+
+                                <div style="min-width: 0; flex: 1;">
+                                    <MudText Typo="Typo.subtitle1" Style="font-weight: 700; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;">
+                                        @album.Title
+                                    </MudText>
+                                    <MudText Typo="Typo.body2" Color="Color.Secondary" Style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                                        @album.Artist
+                                    </MudText>
+
+                                    <div class="d-flex flex-wrap gap-1 mt-2">
+                                        <MudChip T="string" Size="Size.Small" Color="@GetTypeColor(album)" Variant="Variant.Outlined">
+                                            @GetTypeLabel(album)
+                                        </MudChip>
+                                        <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Outlined">
+                                            @QuotaService.FormatBytes(album.TotalBytes)
+                                        </MudChip>
+                                        @if (album.MediaType == AlbumMediaType.Radio)
+                                        {
+                                            <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Outlined">
+                                                @Math.Max(1, album.Stations.Count) Sender
+                                            </MudChip>
+                                        }
+                                        else if (album.Tracks.Count > 0)
+                                        {
+                                            <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Outlined">
+                                                @album.Tracks.Count Titel
+                                            </MudChip>
+                                        }
+                                    </div>
+                                </div>
+                            </div>
+
+                            @* Selected Device Sync & NFC Tag Section *@
+                            @if (_selectedDevice is not null)
+                            {
+                                <MudDivider Class="my-3" />
+
+                                @if (selectedAssignment is not null)
+                                {
+                                    var effectiveStatus = liveProgress is not null
+                                        ? DeviceAlbumSyncStatus.Syncing
+                                        : selectedAssignment.SyncStatus;
+                                    var effectivePercent = liveProgress?.Percent ?? selectedAssignment.SyncProgressPercent;
+
+                                    <div class="d-flex align-center justify-space-between flex-wrap gap-1 mb-2">
+                                        <MudChip T="string"
+                                                 Size="Size.Small"
+                                                 Color="@GetSyncColor(effectiveStatus)"
+                                                 Variant="Variant.Filled">
+                                            @GetSyncLabel(effectiveStatus, effectivePercent)
+                                        </MudChip>
+
+                                        @if (!string.IsNullOrWhiteSpace(selectedAssignment.TagId))
+                                        {
+                                            <MudChip T="string"
+                                                     Size="Size.Small"
+                                                     Color="Color.Info"
+                                                     Variant="Variant.Outlined"
+                                                     Icon="@Icons.Material.Rounded.Nfc"
+                                                     OnClick="@(() => OpenNfcDialogAsync(album, selectedAssignment))">
+                                                @selectedAssignment.TagId
+                                            </MudChip>
+                                        }
+                                        else
+                                        {
+                                            <MudChip T="string"
+                                                     Size="Size.Small"
+                                                     Color="Color.Warning"
+                                                     Variant="Variant.Outlined"
+                                                     Icon="@Icons.Material.Rounded.Nfc"
+                                                     OnClick="@(() => OpenNfcDialogAsync(album, selectedAssignment))">
+                                                Ohne Kachel
+                                            </MudChip>
+                                        }
+                                    </div>
+
+                                    @if (effectiveStatus is DeviceAlbumSyncStatus.Syncing or DeviceAlbumSyncStatus.Pending)
+                                    {
+                                        <MudProgressLinear Value="@effectivePercent"
+                                                           Indeterminate="@(effectiveStatus == DeviceAlbumSyncStatus.Pending && effectivePercent == 0)"
+                                                           Color="Color.Primary"
+                                                           Rounded="true"
+                                                           Size="Size.Small"
+                                                           Class="mb-1" />
+                                        @if (liveProgress is not null && !string.IsNullOrWhiteSpace(liveProgress.CurrentFile))
+                                        {
+                                            <MudText Typo="Typo.caption" Color="Color.Secondary" Style="display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                                                @liveProgress.CurrentFile (@liveProgress.CompletedFiles/@liveProgress.TotalFiles)
+                                            </MudText>
+                                        }
+                                    }
+
+                                    @if (effectiveStatus == DeviceAlbumSyncStatus.Error && !string.IsNullOrWhiteSpace(selectedAssignment.LastError))
+                                    {
+                                        <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true" Class="mt-2">
+                                            <div class="d-flex align-center justify-space-between gap-2">
+                                                <span>@selectedAssignment.LastError</span>
+                                                <MudButton Size="Size.Small"
+                                                           Variant="Variant.Text"
+                                                           Color="Color.Error"
+                                                           OnClick="@(() => RetrySyncAsync(album.AlbumId))">
+                                                    Wiederholen
+                                                </MudButton>
+                                            </div>
+                                        </MudAlert>
+                                    }
+                                }
+                                else
+                                {
+                                    <div class="d-flex align-center justify-space-between gap-2">
+                                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                            Nur in der Cloud gespeichert
+                                        </MudText>
+                                        <MudButton Size="Size.Small"
+                                                   Variant="Variant.Outlined"
+                                                   Color="Color.Primary"
+                                                   StartIcon="@Icons.Material.Rounded.Sync"
+                                                   Disabled="_busy"
+                                                   OnClick="@(() => AssignToSelectedBoxAsync(album.AlbumId))">
+                                            Auf Box synchronisieren
+                                        </MudButton>
+                                    </div>
+                                }
+                            }
+
+                            @* Multi-Box Summary Chips when household has > 1 device *@
+                            @if (_devices.Count > 1)
+                            {
+                                <div class="d-flex flex-wrap gap-1 mt-2">
+                                    @foreach (var dev in _devices)
+                                    {
+                                        var assignedOnDev = album.Assignments.Any(a =>
+                                            a.DeviceId == dev.Id && a.SyncStatus != DeviceAlbumSyncStatus.PendingDelete);
+                                        <MudChip T="string"
+                                                 Size="Size.Small"
+                                                 Variant="@(assignedOnDev ? Variant.Filled : Variant.Outlined)"
+                                                 Color="@(assignedOnDev ? Color.Success : Color.Default)"
+                                                 OnClick="@(() => ToggleBoxAssignmentAsync(album, dev, assignedOnDev))">
+                                            @dev.Name
+                                        </MudChip>
+                                    }
+                                </div>
+                            }
+                        </MudCardContent>
+
+                        <MudDivider />
+
+                        <MudCardActions Class="px-3 py-2 justify-space-between">
+                            <div class="d-flex gap-1">
+                                <MudButton Size="Size.Small"
+                                           Variant="Variant.Text"
+                                           Color="Color.Primary"
+                                           StartIcon="@Icons.Material.Rounded.Edit"
+                                           OnClick="@(() => OpenEditorDialogAsync(album))">
+                                    Bearbeiten
+                                </MudButton>
+                                @if (_selectedDevice is not null)
+                                {
+                                    <MudButton Size="Size.Small"
+                                               Variant="Variant.Text"
+                                               Color="Color.Info"
+                                               StartIcon="@Icons.Material.Rounded.Nfc"
+                                               OnClick="@(() => OpenNfcDialogAsync(album, selectedAssignment))">
+                                        Kachel
+                                    </MudButton>
+                                }
+                            </div>
+
+                            <MudMenu Icon="@Icons.Material.Rounded.MoreVert" Size="Size.Small" Dense="true" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                                @if (album.Audiobook && _selectedDevice is not null && selectedAssignment is not null)
+                                {
+                                    <MudMenuItem Icon="@Icons.Material.Rounded.Replay"
+                                                 OnClick="@(() => ResetAudiobookProgressAsync(album.AlbumId))">
+                                        Hörbuch-Fortschritt zurücksetzen
+                                    </MudMenuItem>
+                                }
+                                @if (_selectedDevice is not null && selectedAssignment is not null && selectedAssignment.SyncStatus != DeviceAlbumSyncStatus.PendingDelete)
+                                {
+                                    <MudMenuItem Icon="@Icons.Material.Rounded.RemoveCircleOutline"
+                                                 OnClick="@(() => RemoveFromSelectedBoxAsync(album))">
+                                        Von „@_selectedDevice.Name“ entfernen
+                                    </MudMenuItem>
+                                }
+                                else if (_selectedDevice is not null)
+                                {
+                                    <MudMenuItem Icon="@Icons.Material.Rounded.Sync"
+                                                 OnClick="@(() => AssignToSelectedBoxAsync(album.AlbumId))">
+                                        Auf „@_selectedDevice.Name“ synchronisieren
+                                    </MudMenuItem>
+                                }
+                                <MudDivider />
+                                <MudMenuItem Icon="@Icons.Material.Rounded.DeleteForever"
+                                             IconColor="Color.Error"
+                                             OnClick="@(() => DeleteFromCloudAsync(album))">
+                                    <span style="color: #FCA5A5;">Endgültig aus Cloud löschen</span>
+                                </MudMenuItem>
+                            </MudMenu>
+                        </MudCardActions>
+                    </MudCard>
+                </MudItem>
+            }
+        </MudGrid>
+    }
+}
+
+@code {
+    private static readonly (string Key, string Label)[] _filterOptions =
+    [
+        ("all", "Alle"),
+        ("on_box", "Auf dieser Box"),
+        ("no_tag", "Ohne Kachel"),
+        ("albums", "Alben"),
+        ("audiobooks", "Hörbücher"),
+        ("radio", "Radio")
+    ];
+
+    private bool _loading = true;
+    private bool _busy;
+    private List<Device> _devices = new();
+    private Device? _selectedDevice;
+    private string? _lastUnknownTag;
+    private IReadOnlyList<LibraryAlbumItemDto> _albums = Array.Empty<LibraryAlbumItemDto>();
+    private BoxImportSummaryDto? _boxImportSummary;
+
+    private string _searchText = string.Empty;
+    private string _activeFilter = "all";
+    private string _sortBy = "newest";
+
+    private readonly Dictionary<(Guid DeviceId, Guid AlbumId), DeviceSyncProgressEvent> _liveProgress = new();
+    private readonly Dictionary<Guid, DeviceSyncProgressEvent> _liveImportProgress = new();
+    private IDisposable? _eventSubscription;
+    private Guid? _subscribedHouseholdId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        HouseholdContext.StateChanged += OnContextChanged;
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null)
+        {
+            _devices = new();
+            _selectedDevice = null;
+            _albums = Array.Empty<LibraryAlbumItemDto>();
+            _loading = false;
+            return;
+        }
+
+        if (_subscribedHouseholdId != scope.HouseholdId || _eventSubscription is null)
+        {
+            _eventSubscription?.Dispose();
+            _subscribedHouseholdId = scope.HouseholdId;
+            _eventSubscription = EventBus.Subscribe(scope.HouseholdId, OnRealtimeEvent);
+        }
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var rawDevices = await db.Devices
+            .AsNoTracking()
+            .Where(d => d.HouseholdId == scope.HouseholdId)
+            .ToListAsync();
+        _devices = rawDevices.OrderBy(d => d.CreatedAt).ToList();
+
+        var preferredId = HouseholdContext.SelectedDeviceId;
+        _selectedDevice = _devices.FirstOrDefault(d => d.Id == preferredId) ?? _devices.FirstOrDefault();
+        if (_selectedDevice is not null && HouseholdContext.SelectedDeviceId != _selectedDevice.Id)
+        {
+            HouseholdContext.SelectDevice(_selectedDevice.Id);
+        }
+
+        _lastUnknownTag = _selectedDevice is null
+            ? null
+            : DeviceStatusDto.ParseOrDefault(_selectedDevice.ReportedStatusJson).LastUnknownTag;
+
+        _albums = await LibraryService.GetHouseholdLibraryAsync(scope.HouseholdId);
+        _boxImportSummary = _selectedDevice is null
+            ? null
+            : await DeviceImportService.GetImportableMediaForDeviceAsync(scope.HouseholdId, _selectedDevice.Id);
+        _loading = false;
+    }
+
+    private void OnContextChanged()
+    {
+        _ = InvokeAsync(async () =>
+        {
+            await ReloadAsync();
+            StateHasChanged();
+        });
+    }
+
+    private void OnRealtimeEvent(DeviceRealtimeEvent realtimeEvent)
+    {
+        if (realtimeEvent is DeviceSyncProgressEvent progressEv)
+        {
+            if (progressEv.AlbumId.HasValue)
+            {
+                _liveProgress[(progressEv.DeviceId, progressEv.AlbumId.Value)] = progressEv;
+            }
+            else
+            {
+                _liveImportProgress[progressEv.JobId] = progressEv;
+            }
+            _ = InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        if (realtimeEvent is UnknownTagScannedEvent tagEv &&
+            _selectedDevice is not null &&
+            tagEv.DeviceId == _selectedDevice.Id)
+        {
+            _lastUnknownTag = tagEv.TagId;
+            _ = InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        if (realtimeEvent is LibraryUpdatedEvent libEv)
+        {
+            if (libEv.AlbumId.HasValue)
+            {
+                _liveProgress.Remove((libEv.DeviceId, libEv.AlbumId.Value));
+            }
+            _ = InvokeAsync(async () =>
+            {
+                await ReloadAsync();
+                StateHasChanged();
+            });
+            return;
+        }
+
+        if (realtimeEvent is SyncJobUpdatedEvent jobEv)
+        {
+            if (jobEv.Status is SyncJobStatus.Completed or SyncJobStatus.Failed or SyncJobStatus.Cancelled)
+            {
+                _liveImportProgress.Remove(jobEv.JobId);
+            }
+            _ = InvokeAsync(async () =>
+            {
+                await ReloadAsync();
+                StateHasChanged();
+            });
+            return;
+        }
+
+        if (realtimeEvent is DevicePresenceChangedEvent or DevicePairedEvent or DeviceUnpairedEvent or DeviceRenamedEvent or DeviceLibraryInventoryUpdatedEvent)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                await ReloadAsync();
+                StateHasChanged();
+            });
+        }
+    }
+
+    private List<LibraryAlbumItemDto> GetFilteredAndSortedAlbums()
+    {
+        IEnumerable<LibraryAlbumItemDto> query = _albums;
+
+        if (!string.IsNullOrWhiteSpace(_searchText))
+        {
+            var term = _searchText.Trim();
+            query = query.Where(a =>
+                a.Title.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                a.Artist.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                a.Assignments.Any(asgn => asgn.TagId.Contains(term, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        query = _activeFilter switch
+        {
+            "on_box" when _selectedDevice is not null => query.Where(a =>
+                a.Assignments.Any(asgn => asgn.DeviceId == _selectedDevice.Id && asgn.SyncStatus != DeviceAlbumSyncStatus.PendingDelete)),
+            "no_tag" when _selectedDevice is not null => query.Where(a =>
+                !a.Assignments.Any(asgn => asgn.DeviceId == _selectedDevice.Id && !string.IsNullOrWhiteSpace(asgn.TagId))),
+            "no_tag" => query.Where(a => a.Assignments.All(asgn => string.IsNullOrWhiteSpace(asgn.TagId))),
+            "albums" => query.Where(a => a.MediaType == AlbumMediaType.Album && !a.Audiobook),
+            "audiobooks" => query.Where(a => a.MediaType == AlbumMediaType.Album && a.Audiobook),
+            "radio" => query.Where(a => a.MediaType == AlbumMediaType.Radio),
+            _ => query
+        };
+
+        query = _sortBy switch
+        {
+            "size_desc" => query.OrderByDescending(a => a.TotalBytes).ThenBy(a => a.Title, StringComparer.OrdinalIgnoreCase),
+            "size_asc" => query.OrderBy(a => a.TotalBytes).ThenBy(a => a.Title, StringComparer.OrdinalIgnoreCase),
+            "title_asc" => query.OrderBy(a => a.Title, StringComparer.OrdinalIgnoreCase),
+            _ => query.OrderByDescending(a => a.CreatedAt)
+        };
+
+        return query.ToList();
+    }
+
+    private async Task OpenBoxImportDialogAsync()
+    {
+        if (!HouseholdContext.HouseholdId.HasValue || _selectedDevice is null)
+        {
+            return;
+        }
+
+        var parameters = new DialogParameters<BoxMediaImportDialog>
+        {
+            { x => x.HouseholdId, HouseholdContext.HouseholdId.Value },
+            { x => x.DeviceId, _selectedDevice.Id },
+            { x => x.DeviceName, _selectedDevice.Name }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseButton = true };
+        var dialog = await DialogService.ShowAsync<BoxMediaImportDialog>("Medien von Box importieren", parameters, options);
+        await dialog.Result;
+        await ReloadAsync();
+    }
+
+    private static string BuildImportableBreakdown(IReadOnlyList<BoxImportableItemDto> items)
+    {
+        var albums = items.Count(i => i.MediaType == AlbumMediaType.Album && !i.Audiobook);
+        var audiobooks = items.Count(i => i.MediaType == AlbumMediaType.Album && i.Audiobook);
+        var radios = items.Count(i => i.MediaType == AlbumMediaType.Radio);
+
+        var parts = new List<string>();
+        if (albums > 0) parts.Add(albums == 1 ? "1 Album" : $"{albums} Alben");
+        if (audiobooks > 0) parts.Add(audiobooks == 1 ? "1 Hörbuch" : $"{audiobooks} Hörbücher");
+        if (radios > 0) parts.Add(radios == 1 ? "1 Webradio" : $"{radios} Webradios");
+        return string.Join(", ", parts);
+    }
+
+    private async Task OpenEditorDialogAsync(LibraryAlbumItemDto album)
+    {
+        if (!HouseholdContext.HouseholdId.HasValue)
+        {
+            return;
+        }
+
+        var parameters = new DialogParameters<AlbumEditorDialog>
+        {
+            { x => x.HouseholdId, HouseholdContext.HouseholdId.Value },
+            { x => x.Album, album }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseButton = true };
+        var dialog = await DialogService.ShowAsync<AlbumEditorDialog>("Album bearbeiten", parameters, options);
+        var result = await dialog.Result;
+        if (result is not null && !result.Canceled)
+        {
+            if (result.Data is string msg)
+            {
+                Snackbar.Add(msg, Severity.Success);
+            }
+            await ReloadAsync();
+        }
+    }
+
+    private async Task OpenNfcDialogAsync(LibraryAlbumItemDto album, DeviceAlbumAssignmentDto? assignment)
+    {
+        if (!HouseholdContext.HouseholdId.HasValue || _selectedDevice is null)
+        {
+            return;
+        }
+
+        var parameters = new DialogParameters<NfcTagDialog>
+        {
+            { x => x.HouseholdId, HouseholdContext.HouseholdId.Value },
+            { x => x.DeviceId, _selectedDevice.Id },
+            { x => x.DeviceName, _selectedDevice.Name },
+            { x => x.AlbumId, album.AlbumId },
+            { x => x.AlbumTitle, album.Title },
+            { x => x.CurrentTagId, assignment?.TagId ?? string.Empty },
+            { x => x.InitialLastUnknownTag, _lastUnknownTag }
+        };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true };
+        var dialog = await DialogService.ShowAsync<NfcTagDialog>("NFC-Kachel zuweisen", parameters, options);
+        var result = await dialog.Result;
+        if (result is not null && !result.Canceled)
+        {
+            if (result.Data is string msg)
+            {
+                Snackbar.Add(msg, Severity.Success);
+            }
+            await ReloadAsync();
+        }
+    }
+
+    private async Task AssignToSelectedBoxAsync(Guid albumId)
+    {
+        if (!HouseholdContext.HouseholdId.HasValue || _selectedDevice is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var res = await LibraryService.AssignAlbumToDeviceAsync(
+                HouseholdContext.HouseholdId.Value,
+                albumId,
+                _selectedDevice.Id);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Success : Severity.Error);
+            await ReloadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ToggleBoxAssignmentAsync(LibraryAlbumItemDto album, Device device, bool currentlyAssigned)
+    {
+        if (!HouseholdContext.HouseholdId.HasValue)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var res = currentlyAssigned
+                ? await LibraryService.RemoveAlbumFromDeviceAsync(HouseholdContext.HouseholdId.Value, album.AlbumId, device.Id)
+                : await LibraryService.AssignAlbumToDeviceAsync(HouseholdContext.HouseholdId.Value, album.AlbumId, device.Id);
+
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Info : Severity.Error);
+            await ReloadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task RemoveFromSelectedBoxAsync(LibraryAlbumItemDto album)
+    {
+        if (!HouseholdContext.HouseholdId.HasValue || _selectedDevice is null)
+        {
+            return;
+        }
+
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Von JukePI entfernen",
+            $"Möchtest du „{album.Title}“ von „{_selectedDevice.Name}“ entfernen? Das Album bleibt in deiner Cloud-Mediathek erhalten und kann jederzeit wieder synchronisiert werden.",
+            yesText: "Von Box entfernen",
+            cancelText: "Abbrechen");
+
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var res = await LibraryService.RemoveAlbumFromDeviceAsync(
+                HouseholdContext.HouseholdId.Value,
+                album.AlbumId,
+                _selectedDevice.Id);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Info : Severity.Error);
+            await ReloadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task DeleteFromCloudAsync(LibraryAlbumItemDto album)
+    {
+        if (!HouseholdContext.HouseholdId.HasValue)
+        {
+            return;
+        }
+
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Endgültig aus Cloud löschen",
+            $"Möchtest du „{album.Title}“ ({QuotaService.FormatBytes(album.TotalBytes)}) endgültig aus der Cloud-Mediathek und von allen verknüpften JukePIs löschen? Der Cloud-Speicherplatz wird sofort freigegeben.",
+            yesText: "Endgültig löschen",
+            cancelText: "Abbrechen");
+
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var res = await LibraryService.DeleteAlbumFromCloudAsync(
+                HouseholdContext.HouseholdId.Value,
+                album.AlbumId);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Warning : Severity.Error);
+            await ReloadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task RetrySyncAsync(Guid albumId)
+    {
+        if (!HouseholdContext.HouseholdId.HasValue || _selectedDevice is null)
+        {
+            return;
+        }
+
+        var res = await LibraryService.RetryDeviceSyncAsync(
+            HouseholdContext.HouseholdId.Value,
+            _selectedDevice.Id,
+            albumId);
+        Snackbar.Add(res.Message, res.Succeeded ? Severity.Info : Severity.Error);
+        await ReloadAsync();
+    }
+
+    private async Task ResetAudiobookProgressAsync(Guid albumId)
+    {
+        if (!HouseholdContext.HouseholdId.HasValue || _selectedDevice is null)
+        {
+            return;
+        }
+
+        var res = await CommandService.ResetAlbumProgressAsync(
+            HouseholdContext.HouseholdId.Value,
+            _selectedDevice.Id,
+            albumId);
+        Snackbar.Add(res.Message, res.Succeeded ? Severity.Success : Severity.Error);
+    }
+
+    private static string GetAlbumIcon(LibraryAlbumItemDto album) =>
+        album.MediaType == AlbumMediaType.Radio
+            ? Icons.Material.Rounded.Radio
+            : (album.Audiobook ? Icons.Material.Rounded.MenuBook : Icons.Material.Rounded.Album);
+
+    private static string GetTypeLabel(LibraryAlbumItemDto album) =>
+        album.MediaType == AlbumMediaType.Radio
+            ? "Webradio"
+            : (album.Audiobook ? "Hörbuch" : "Album");
+
+    private static Color GetTypeColor(LibraryAlbumItemDto album) =>
+        album.MediaType == AlbumMediaType.Radio
+            ? Color.Info
+            : (album.Audiobook ? Color.Secondary : Color.Primary);
+
+    private static Color GetSyncColor(DeviceAlbumSyncStatus status) => status switch
+    {
+        DeviceAlbumSyncStatus.Synced => Color.Success,
+        DeviceAlbumSyncStatus.Syncing => Color.Info,
+        DeviceAlbumSyncStatus.Pending => Color.Warning,
+        DeviceAlbumSyncStatus.PendingDelete => Color.Default,
+        DeviceAlbumSyncStatus.Error => Color.Error,
+        _ => Color.Default
+    };
+
+    private static string GetSyncLabel(DeviceAlbumSyncStatus status, int percent) => status switch
+    {
+        DeviceAlbumSyncStatus.Synced => "Synchronisiert",
+        DeviceAlbumSyncStatus.Syncing => $"Synchronisiert … {percent} %",
+        DeviceAlbumSyncStatus.Pending => "Wartet auf Sync",
+        DeviceAlbumSyncStatus.PendingDelete => "Wird entfernt …",
+        DeviceAlbumSyncStatus.Error => "Sync-Fehler",
+        _ => "Unbekannt"
+    };
+
+    public void Dispose()
+    {
+        HouseholdContext.StateChanged -= OnContextChanged;
+        _eventSubscription?.Dispose();
+    }
+}

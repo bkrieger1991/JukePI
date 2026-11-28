@@ -1,0 +1,765 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using JukePI.Pi.Cloud;
+using JukePI.Pi.Core;
+using QRCoder;
+
+namespace JukePI.Pi.UI.ViewModels;
+
+public sealed partial class TrackListItemViewModel : ObservableObject
+{
+    public int Index { get; init; }
+    public string NumberLabel { get; init; } = string.Empty;
+    public string Title { get; init; } = string.Empty;
+    public string DurationLabel { get; init; } = string.Empty;
+    public bool IsCurrent { get; init; }
+    public string PrefixIcon => IsCurrent ? "▶ " : "   ";
+    public IBrush RowBackground => IsCurrent
+        ? new SolidColorBrush(Color.FromArgb(225, 24, 54, 88))
+        : new SolidColorBrush(Color.FromArgb(165, 22, 26, 35));
+    public IBrush RowBorder => IsCurrent
+        ? new SolidColorBrush(Color.FromRgb(43, 125, 233))
+        : new SolidColorBrush(Color.FromRgb(42, 48, 62));
+    public IBrush TitleBrush => IsCurrent ? Brushes.White : new SolidColorBrush(Color.FromRgb(220, 228, 240));
+}
+
+public sealed partial class MainViewModel : ObservableObject, IDisposable
+{
+    private const double AmbientTransitionSeconds = 0.35;
+
+    private readonly StateMachine _stateMachine;
+    private readonly CloudClient? _cloudClient;
+    private readonly RfidService? _rfidService;
+    private readonly DispatcherTimer? _timer;
+    private readonly Stopwatch _ambientClock = new();
+
+    private string? _loadedCoverPath;
+    private string? _loadedMascotKey;
+    private string? _loadedQrUrl;
+    private bool _mascotsDirty = true;
+
+    private AmbientPalette _animFromPalette = AmbientPalette.Default;
+    private AmbientPalette _animTargetPalette = AmbientPalette.Default;
+    private AmbientPalette _currentPalette = AmbientPalette.Default;
+    private double _ambientAnimProgress = 1.0;
+
+    // -------------------------------------------------------------------------
+    // Screen visibility
+    // -------------------------------------------------------------------------
+    [ObservableProperty] private bool _isPairingVisible;
+    [ObservableProperty] private bool _isIdleVisible = true;
+    [ObservableProperty] private bool _isPlayerVisible;
+    [ObservableProperty] private bool _isUnknownTagVisible;
+    [ObservableProperty] private bool _isErrorVisible;
+    [ObservableProperty] private bool _isTrackListVisible;
+    [ObservableProperty] private bool _isAnnouncementVisible;
+    [ObservableProperty] private bool _isAlarmVisible;
+    [ObservableProperty] private bool _isBedtimeMode;
+
+    // -------------------------------------------------------------------------
+    // Dynamic ambient brushes (bound cleanly in AXAML)
+    // -------------------------------------------------------------------------
+    [ObservableProperty] private IBrush _ambientWindowBrush = CreateAmbientGradient(AmbientPalette.Default);
+    [ObservableProperty] private IBrush _ambientCardBrush = new SolidColorBrush(AmbientPalette.Default.CardTint);
+    [ObservableProperty] private IBrush _ambientAccentBrush = new SolidColorBrush(AmbientPalette.Default.AccentColor);
+    [ObservableProperty] private IBrush _ambientGlowOuterBrush = new SolidColorBrush(Color.FromArgb(46, AmbientPalette.Default.CoverGlow.R, AmbientPalette.Default.CoverGlow.G, AmbientPalette.Default.CoverGlow.B));
+    [ObservableProperty] private IBrush _ambientGlowInnerBrush = new SolidColorBrush(Color.FromArgb(88, AmbientPalette.Default.CoverGlow.R, AmbientPalette.Default.CoverGlow.G, AmbientPalette.Default.CoverGlow.B));
+    [ObservableProperty] private IBrush _ambientCoverBorderBrush = new SolidColorBrush(AmbientPalette.Default.CoverGlow);
+
+    // -------------------------------------------------------------------------
+    // Pairing screen
+    // -------------------------------------------------------------------------
+    [ObservableProperty] private Bitmap? _pairingQrBitmap;
+    [ObservableProperty] private string _pairingCodeDisplay = "--- ---";
+    [ObservableProperty] private string _pairingStatusText = "Verbinde mit Cloud-Server …";
+    [ObservableProperty] private IBrush _pairingStatusBrush = new SolidColorBrush(Color.FromRgb(155, 168, 192));
+
+    // -------------------------------------------------------------------------
+    // Idle & Bedtime screen
+    // -------------------------------------------------------------------------
+    [ObservableProperty] private Bitmap? _mascotBitmap;
+    [ObservableProperty] private bool _hasMascotImage;
+    [ObservableProperty] private bool _isMascotWidescreen;
+    [ObservableProperty] private string _idleCaptionText = "Lege ein Album auf die Box...";
+    [ObservableProperty] private IBrush _idleCaptionBrush = new SolidColorBrush(Color.FromRgb(0, 210, 210));
+    [ObservableProperty] private string _idleFallbackTitle = "JukePI bereit!";
+
+    // -------------------------------------------------------------------------
+    // Unknown Tag & Error screens
+    // -------------------------------------------------------------------------
+    [ObservableProperty] private string _unknownTagId = string.Empty;
+    [ObservableProperty] private string _errorDetailText = "Bitte frage Mama oder Papa.";
+
+    // -------------------------------------------------------------------------
+    // Player screen
+    // -------------------------------------------------------------------------
+    [ObservableProperty] private Bitmap? _coverBitmap;
+    [ObservableProperty] private bool _hasCoverImage;
+    [ObservableProperty] private bool _isRadioMode;
+    [ObservableProperty] private bool _hasRadioError;
+    [ObservableProperty] private string _trackArtistDisplay = string.Empty;
+    [ObservableProperty] private string _trackTitleDisplay = string.Empty;
+    [ObservableProperty] private string _albumSubtitleDisplay = string.Empty;
+    [ObservableProperty] private string _statusBadgeText = "❚❚ PAUSIERT";
+    [ObservableProperty] private IBrush _statusBadgeBrush = new SolidColorBrush(Color.FromRgb(255, 170, 0));
+    [ObservableProperty] private string _radioErrorDisplay = string.Empty;
+    [ObservableProperty] private bool _canOpenTrackList;
+    [ObservableProperty] private string _trackListButtonText = "≡ Titel";
+    [ObservableProperty] private string _playPauseIcon = "▶";
+    [ObservableProperty] private string _volumeDisplayText = "Vol: 35%";
+
+    // Progress & scrubbing
+    [ObservableProperty] private double _progressFraction;
+    [ObservableProperty] private string _elapsedTimeText = "00:00";
+    [ObservableProperty] private string _totalTimeText = "00:00";
+    [ObservableProperty] private double _trackDurationSeconds;
+    [ObservableProperty] private bool _isScrubbing;
+
+    // Track list overlay
+    [ObservableProperty] private string _trackListAlbumTitle = string.Empty;
+    [ObservableProperty] private string _trackListSubtitle = string.Empty;
+    public ObservableCollection<TrackListItemViewModel> TrackListItems { get; } = [];
+
+    // Announcement overlay
+    [ObservableProperty] private string _announcementIcon = "📢";
+    [ObservableProperty] private string _announcementText = string.Empty;
+    [ObservableProperty] private bool _isAnnouncementAudioPlaying;
+
+    // Alarm overlay
+    [ObservableProperty] private string _alarmBadgeText = "⏰ Wecker";
+    [ObservableProperty] private string _alarmClockText = "07:00";
+    [ObservableProperty] private string _alarmSubtitleText = "☀️ Guten Morgen! Zeit zum Aufstehen.";
+    [ObservableProperty] private bool _alarmUsingChimeFallback;
+    [ObservableProperty] private bool _alarmCanSnooze;
+    [ObservableProperty] private string _alarmSnoozeButtonText = "💤 Noch 5 Min";
+
+    public bool IsTrackListRadioMode => IsRadioMode;
+
+    public MainViewModel(
+        StateMachine stateMachine,
+        CloudClient? cloudClient = null,
+        RfidService? rfidService = null,
+        SyncManager? syncManager = null,
+        bool startTimer = true)
+    {
+        _stateMachine = stateMachine;
+        _cloudClient = cloudClient;
+        _rfidService = rfidService;
+
+        if (syncManager is not null)
+            syncManager.OnMascotsUpdated += MarkMascotsDirty;
+
+        if (startTimer)
+        {
+            _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+            _timer.Tick += (_, _) => Tick();
+            _timer.Start();
+        }
+
+        RefreshFromState(isScrubbing: false);
+    }
+
+    public void MarkMascotsDirty() => Volatile.Write(ref _mascotsDirty, true);
+
+    public void NotifyUserActivity() => _stateMachine.NotifyUserActivity();
+
+    public void Tick(double? nowUnixSeconds = null)
+    {
+        _stateMachine.Update(nowUnixSeconds, IsScrubbing);
+        RefreshFromState(IsScrubbing, nowUnixSeconds);
+        StepAmbientAnimation();
+    }
+
+    public void RefreshFromState(bool isScrubbing, double? nowUnixSeconds = null)
+    {
+        var mode = _stateMachine.GetScreenMode(nowUnixSeconds);
+        var album = _stateMachine.CurrentAlbum;
+
+        IsPairingVisible = mode == ScreenMode.Pairing;
+        IsIdleVisible = mode is ScreenMode.Idle or ScreenMode.Bedtime;
+        IsBedtimeMode = mode == ScreenMode.Bedtime;
+        IsPlayerVisible = mode is ScreenMode.Playing or ScreenMode.TagRemovedGrace;
+        IsUnknownTagVisible = mode == ScreenMode.UnknownTag;
+        IsErrorVisible = mode == ScreenMode.Error;
+
+        if (mode == ScreenMode.Pairing)
+            RefreshPairing();
+        else if (mode is ScreenMode.Idle or ScreenMode.Bedtime)
+            RefreshIdleAndBedtime(nowUnixSeconds);
+        else if (mode == ScreenMode.UnknownTag)
+            UnknownTagId = _stateMachine.UnknownTagDisplay ?? string.Empty;
+        else if (mode == ScreenMode.Error)
+            ErrorDetailText = string.IsNullOrWhiteSpace(_stateMachine.ErrorMessage)
+                ? "Bitte frage Mama oder Papa."
+                : _stateMachine.ErrorMessage!;
+
+        if (IsPlayerVisible)
+            RefreshPlayer(album, mode, isScrubbing);
+        else
+        {
+            UpdateAmbientTarget(null);
+            IsTrackListVisible = false;
+        }
+
+        RefreshOverlays(nowUnixSeconds);
+    }
+
+    private void RefreshPairing()
+    {
+        var ps = _stateMachine.PairingState;
+        if (ps is null)
+        {
+            PairingCodeDisplay = "--- ---";
+            PairingStatusText = "Verbinde mit Cloud-Server …";
+            PairingStatusBrush = new SolidColorBrush(Color.FromRgb(155, 168, 192));
+            UpdateQrCode(null);
+            return;
+        }
+
+        PairingCodeDisplay = string.IsNullOrWhiteSpace(ps.Code) ? "--- ---" : ps.Code;
+        UpdateQrCode(ps.VerifyUrl);
+
+        (PairingStatusText, var color) = ps.Status switch
+        {
+            "waiting" => ("Warte auf Bestätigung in der App …", Color.FromRgb(155, 168, 192)),
+            "expired" => ("Code abgelaufen. Tippe auf 'Neuen Code'.", Color.FromRgb(255, 185, 60)),
+            "error" => (string.IsNullOrWhiteSpace(ps.ErrorMessage)
+                ? "Cloud nicht erreichbar. Neuer Versuch läuft …"
+                : ps.ErrorMessage, Color.FromRgb(255, 110, 95)),
+            "claimed" => ("Gerät gekoppelt! Verbinde …", Color.FromRgb(0, 230, 140)),
+            _ => ("Verbinde mit Cloud-Server …", Color.FromRgb(155, 168, 192))
+        };
+        PairingStatusBrush = new SolidColorBrush(color);
+    }
+
+    private void RefreshIdleAndBedtime(double? nowUnixSeconds)
+    {
+        if (IsBedtimeMode)
+        {
+            IdleCaptionText = "Gute Nacht! Zeit zum Schlafen.";
+            IdleCaptionBrush = new SolidColorBrush(Color.FromRgb(255, 215, 110));
+            IdleFallbackTitle = "Schlafenszeit";
+            EnsureMascotLoaded("bedtime", PiPaths.ResolveBedtimeMascotPaths());
+        }
+        else
+        {
+            IdleCaptionText = "Lege ein Album auf die Box...";
+            IdleCaptionBrush = new SolidColorBrush(Color.FromRgb(0, 210, 210));
+            IdleFallbackTitle = "JukePI bereit!";
+            var isDay = _stateMachine.IsDayMascotActive(nowUnixSeconds);
+            EnsureMascotLoaded(
+                isDay ? "day" : "evening",
+                isDay ? PiPaths.ResolveDayMascotPaths() : PiPaths.ResolveEveningMascotPaths());
+        }
+    }
+
+    private void RefreshPlayer(Album? album, ScreenMode mode, bool isScrubbing)
+    {
+        if (album is null)
+            return;
+
+        UpdateCoverBitmap(album.Cover);
+        UpdateAmbientTarget(album.Cover);
+
+        var isRadio = album.IsRadio;
+        IsRadioMode = isRadio;
+        OnPropertyChanged(nameof(IsTrackListRadioMode));
+
+        var errorActive = isRadio
+            ? _stateMachine.RadioState == "error"
+            : !string.IsNullOrWhiteSpace(_stateMachine.ErrorMessage);
+
+        HasRadioError = isRadio && _stateMachine.RadioState == "error";
+        RadioErrorDisplay = _stateMachine.RadioErrorMessage ?? string.Empty;
+
+        TrackArtistDisplay = string.IsNullOrWhiteSpace(_stateMachine.TrackArtist)
+            ? album.Interpret.ToUpperInvariant()
+            : _stateMachine.TrackArtist.ToUpperInvariant();
+        TrackTitleDisplay = string.IsNullOrWhiteSpace(_stateMachine.TrackTitle)
+            ? album.Titel
+            : _stateMachine.TrackTitle;
+
+        if (isRadio)
+        {
+            var count = Math.Max(1, album.Stations.Count);
+            AlbumSubtitleDisplay = album.IsMultiStation
+                ? $"Sender {_stateMachine.RadioStationIndex + 1} von {count} • {album.Titel}"
+                : $"Webradio: {album.Titel}";
+        }
+        else
+        {
+            AlbumSubtitleDisplay = $"Album: {album.Titel}";
+        }
+
+        UpdateStatusBadge(mode, isRadio);
+
+        CanOpenTrackList = album.HasTrackList && !errorActive;
+        if (!CanOpenTrackList && IsTrackListVisible)
+            IsTrackListVisible = false;
+
+        if (album.HasTrackList)
+        {
+            var kind = isRadio ? "Sender" : (album.Audiobook ? "Kapitel" : "Titel");
+            var currentNum = (isRadio ? _stateMachine.RadioStationIndex : _stateMachine.SavedTrackIndex) + 1;
+            TrackListButtonText = $"≡ {kind} ({currentNum} / {album.ItemCount})";
+        }
+
+        PlayPauseIcon = _stateMachine.IsPlaying ? "❚❚" : "▶";
+        VolumeDisplayText = $"Vol: {(int)Math.Round(_stateMachine.VolumeVal)}%";
+
+        var duration = Math.Max(0.0, _stateMachine.Duration);
+        var timePos = Math.Max(0.0, _stateMachine.TimePos);
+        TrackDurationSeconds = duration;
+
+        if (!isScrubbing)
+        {
+            ProgressFraction = duration > 0.0 ? Math.Clamp(timePos / duration, 0.0, 1.0) : 0.0;
+            ElapsedTimeText = FormatTime(timePos);
+        }
+        TotalTimeText = FormatTime(duration);
+
+        if (IsTrackListVisible)
+            RebuildTrackList(album);
+    }
+
+    private void UpdateStatusBadge(ScreenMode mode, bool isRadio)
+    {
+        if (mode == ScreenMode.TagRemovedGrace)
+        {
+            var remaining = Math.Max(0, (int)Math.Ceiling(_stateMachine.GetGraceRemainingSeconds()));
+            StatusBadgeText = $"❚❚ PAUSIERT (Kachel fehlt - {remaining}s)";
+            StatusBadgeBrush = new SolidColorBrush(Color.FromRgb(255, 120, 80));
+            return;
+        }
+
+        if (isRadio)
+        {
+            (StatusBadgeText, var c) = _stateMachine.RadioState switch
+            {
+                "live" => ("● LIVE", Color.FromRgb(255, 95, 110)),
+                "connecting" or "buffering" => ("◌ VERBINDE…", Color.FromRgb(255, 185, 60)),
+                "error" => ("⚠ KEINE VERBINDUNG", Color.FromRgb(255, 110, 95)),
+                "paused" => ("❚❚ PAUSIERT", Color.FromRgb(255, 170, 0)),
+                _ => ("● WIEDERGABE", Color.FromRgb(0, 230, 140))
+            };
+            StatusBadgeBrush = new SolidColorBrush(c);
+            return;
+        }
+
+        if (_stateMachine.IsPlaying)
+        {
+            StatusBadgeText = "● WIEDERGABE";
+            StatusBadgeBrush = new SolidColorBrush(Color.FromRgb(0, 230, 140));
+        }
+        else
+        {
+            StatusBadgeText = "❚❚ PAUSIERT";
+            StatusBadgeBrush = new SolidColorBrush(Color.FromRgb(255, 170, 0));
+        }
+    }
+
+    private void RefreshOverlays(double? nowUnixSeconds)
+    {
+        var ann = _stateMachine.GetAnnouncementStatus();
+        IsAnnouncementVisible = ann.Active;
+        if (ann.Active)
+        {
+            AnnouncementIcon = string.IsNullOrWhiteSpace(ann.Icon) ? "📢" : ann.Icon;
+            AnnouncementText = ann.Text;
+            IsAnnouncementAudioPlaying = string.Equals(ann.Phase, "playing", StringComparison.OrdinalIgnoreCase);
+        }
+
+        var alarm = _stateMachine.GetAlarmStatus(nowUnixSeconds);
+        IsAlarmVisible = alarm.State is "ringing" or "snoozed";
+        if (IsAlarmVisible)
+        {
+            AlarmBadgeText = string.IsNullOrWhiteSpace(alarm.Label) ? "⏰ Wecker" : $"⏰ {alarm.Label}";
+            AlarmClockText = DateTime.Now.ToString("HH:mm");
+            AlarmUsingChimeFallback = alarm.UsingChimeFallback;
+
+            if (alarm.State == "snoozed")
+            {
+                var until = string.IsNullOrWhiteSpace(alarm.SnoozeUntil) ? "gleich" : alarm.SnoozeUntil;
+                AlarmSubtitleText = $"💤 Schlummern ({alarm.SnoozeCount}/{alarm.MaxSnoozeCount}) – klingelt um {until}";
+            }
+            else
+            {
+                AlarmSubtitleText = "☀️ Guten Morgen! Zeit zum Aufstehen.";
+            }
+
+            AlarmCanSnooze = alarm.State == "ringing" && alarm.SnoozeCount < alarm.MaxSnoozeCount;
+            AlarmSnoozeButtonText = $"💤 Noch {alarm.SnoozeMinutes} Min";
+            IsTrackListVisible = false;
+        }
+        else if (IsAnnouncementVisible)
+        {
+            IsTrackListVisible = false;
+        }
+    }
+
+    private void RebuildTrackList(Album album)
+    {
+        TrackListAlbumTitle = album.Titel;
+        var kind = album.IsRadio ? "Sender" : (album.Audiobook ? "Kapitel" : "Titel");
+        var artist = string.IsNullOrWhiteSpace(album.Interpret) ? string.Empty : $"{album.Interpret} • ";
+        TrackListSubtitle = $"{artist}{album.ItemCount} {kind}";
+
+        var currentIdx = album.IsRadio ? _stateMachine.RadioStationIndex : _stateMachine.SavedTrackIndex;
+        var items = new List<TrackListItemViewModel>();
+
+        if (album.IsRadio)
+        {
+            for (var i = 0; i < album.Stations.Count; i++)
+            {
+                var st = album.Stations[i];
+                items.Add(new TrackListItemViewModel
+                {
+                    Index = i,
+                    NumberLabel = (i + 1).ToString("D2"),
+                    Title = st.Name,
+                    DurationLabel = st.Subtitle ?? string.Empty,
+                    IsCurrent = i == currentIdx
+                });
+            }
+        }
+        else
+        {
+            var count = Math.Max(album.Tracks.Count, album.Files.Count);
+            for (var i = 0; i < count; i++)
+            {
+                var track = i < album.Tracks.Count ? album.Tracks[i] : null;
+                var title = !string.IsNullOrWhiteSpace(track?.Title)
+                    ? track!.Title
+                    : (i < album.Files.Count ? LibraryHelpers.DeriveTrackTitleFromFilename(album.Files[i]) : $"Titel {i + 1}");
+                var dur = track is { Duration: > 0 } ? FormatTime(track.Duration) : string.Empty;
+
+                items.Add(new TrackListItemViewModel
+                {
+                    Index = i,
+                    NumberLabel = (i + 1).ToString("D2"),
+                    Title = title,
+                    DurationLabel = dur,
+                    IsCurrent = i == currentIdx
+                });
+            }
+        }
+
+        // Only replace collection when count/current/titles actually differ to keep scroll steady.
+        var changed = TrackListItems.Count != items.Count ||
+                      items.Where((t, idx) => TrackListItems[idx].IsCurrent != t.IsCurrent || TrackListItems[idx].Title != t.Title).Any();
+        if (!changed)
+            return;
+
+        TrackListItems.Clear();
+        foreach (var item in items)
+            TrackListItems.Add(item);
+    }
+
+    private void UpdateAmbientTarget(string? coverPath)
+    {
+        var desired = string.IsNullOrWhiteSpace(coverPath)
+            ? AmbientPalette.Default
+            : AmbientTheme.ExtractAmbientPalette(coverPath);
+
+        if (desired == _animTargetPalette)
+            return;
+
+        _animFromPalette = _currentPalette;
+        _animTargetPalette = desired;
+        _ambientAnimProgress = 0.0;
+        _ambientClock.Restart();
+    }
+
+    private void StepAmbientAnimation()
+    {
+        if (_ambientAnimProgress >= 1.0)
+            return;
+
+        var elapsed = _ambientClock.Elapsed.TotalSeconds;
+        var t = Math.Clamp(elapsed / AmbientTransitionSeconds, 0.0, 1.0);
+        // Smoothstep easing matching python ease-out
+        var eased = t * t * (3.0 - 2.0 * t);
+        _ambientAnimProgress = t;
+        _currentPalette = AmbientTheme.BlendPalettes(_animFromPalette, _animTargetPalette, eased);
+        ApplyPaletteBrushes(_currentPalette);
+    }
+
+    private void ApplyPaletteBrushes(AmbientPalette palette)
+    {
+        AmbientWindowBrush = CreateAmbientGradient(palette);
+        AmbientCardBrush = new SolidColorBrush(Color.FromArgb(205, palette.CardTint.R, palette.CardTint.G, palette.CardTint.B));
+        AmbientAccentBrush = new SolidColorBrush(palette.AccentColor);
+        AmbientGlowOuterBrush = new SolidColorBrush(Color.FromArgb(42, palette.CoverGlow.R, palette.CoverGlow.G, palette.CoverGlow.B));
+        AmbientGlowInnerBrush = new SolidColorBrush(Color.FromArgb(84, palette.CoverGlow.R, palette.CoverGlow.G, palette.CoverGlow.B));
+        AmbientCoverBorderBrush = new SolidColorBrush(palette.CoverGlow);
+    }
+
+    private static LinearGradientBrush CreateAmbientGradient(AmbientPalette p)
+    {
+        return new LinearGradientBrush
+        {
+            StartPoint = new Avalonia.RelativePoint(0.5, 0.0, Avalonia.RelativeUnit.Relative),
+            EndPoint = new Avalonia.RelativePoint(0.5, 1.0, Avalonia.RelativeUnit.Relative),
+            GradientStops =
+            [
+                new GradientStop(p.BgTop, 0.0),
+                new GradientStop(p.BgBottom, 1.0)
+            ]
+        };
+    }
+
+    private void UpdateCoverBitmap(string? coverPath)
+    {
+        var normalized = string.IsNullOrWhiteSpace(coverPath) || !File.Exists(coverPath) ? null : coverPath;
+        if (string.Equals(_loadedCoverPath, normalized, StringComparison.Ordinal))
+            return;
+
+        _loadedCoverPath = normalized;
+        var old = CoverBitmap;
+        CoverBitmap = LoadBitmapSafely(normalized, decodeWidth: 360);
+        HasCoverImage = CoverBitmap is not null;
+        old?.Dispose();
+    }
+
+    private void EnsureMascotLoaded(string modeKey, IReadOnlyList<string> candidates)
+    {
+        var dirty = Volatile.Read(ref _mascotsDirty);
+        if (!dirty && string.Equals(_loadedMascotKey, modeKey, StringComparison.Ordinal))
+            return;
+
+        Volatile.Write(ref _mascotsDirty, false);
+        _loadedMascotKey = modeKey;
+
+        var chosen = candidates.FirstOrDefault(File.Exists);
+        var old = MascotBitmap;
+        var loaded = LoadBitmapSafely(chosen, decodeWidth: 800);
+        MascotBitmap = loaded;
+        HasMascotImage = loaded is not null;
+        IsMascotWidescreen = loaded is not null && loaded.PixelSize.Width > loaded.PixelSize.Height;
+        old?.Dispose();
+    }
+
+    private void UpdateQrCode(string? verifyUrl)
+    {
+        var normalized = string.IsNullOrWhiteSpace(verifyUrl) ? null : verifyUrl.Trim();
+        if (string.Equals(_loadedQrUrl, normalized, StringComparison.Ordinal))
+            return;
+
+        _loadedQrUrl = normalized;
+        var old = PairingQrBitmap;
+        Bitmap? next = null;
+
+        if (!string.IsNullOrEmpty(normalized))
+        {
+            try
+            {
+                using var generator = new QRCodeGenerator();
+                using var data = generator.CreateQrCode(normalized, QRCodeGenerator.ECCLevel.M);
+                var qrCode = new PngByteQRCode(data);
+                var pngBytes = qrCode.GetGraphic(8);
+                using var ms = new MemoryStream(pngBytes);
+                next = new Bitmap(ms);
+            }
+            catch
+            {
+                next = null;
+            }
+        }
+
+        PairingQrBitmap = next;
+        old?.Dispose();
+    }
+
+    private static Bitmap? LoadBitmapSafely(string? filePath, int decodeWidth)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+            return null;
+
+        try
+        {
+            using var stream = File.OpenRead(filePath);
+            return Bitmap.DecodeToWidth(stream, decodeWidth);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static string FormatTime(double seconds)
+    {
+        if (!double.IsFinite(seconds) || seconds <= 0.0)
+            return "00:00";
+        var total = (int)Math.Floor(seconds);
+        var mins = total / 60;
+        var secs = total % 60;
+        return $"{mins:D2}:{secs:D2}";
+    }
+
+    // -------------------------------------------------------------------------
+    // User actions & scrub support
+    // -------------------------------------------------------------------------
+    public void BeginScrub(double fraction)
+    {
+        NotifyUserActivity();
+        IsScrubbing = true;
+        UpdateScrubFraction(fraction);
+    }
+
+    public void UpdateScrubFraction(double fraction)
+    {
+        var clamped = Math.Clamp(fraction, 0.0, 1.0);
+        ProgressFraction = clamped;
+        var target = clamped * TrackDurationSeconds;
+        ElapsedTimeText = FormatTime(target);
+        _stateMachine.SetScrubPreview(target);
+    }
+
+    public void CommitScrub(double fraction)
+    {
+        NotifyUserActivity();
+        var clamped = Math.Clamp(fraction, 0.0, 1.0);
+        IsScrubbing = false;
+        ProgressFraction = clamped;
+        var target = clamped * TrackDurationSeconds;
+        ElapsedTimeText = FormatTime(target);
+        _stateMachine.Seek(target);
+        RefreshFromState(isScrubbing: false);
+    }
+
+    [RelayCommand]
+    private void TogglePlayPause()
+    {
+        NotifyUserActivity();
+        _stateMachine.TogglePlayPause();
+        RefreshFromState(IsScrubbing);
+    }
+
+    [RelayCommand]
+    private void NextTrack()
+    {
+        NotifyUserActivity();
+        _stateMachine.NextTrack();
+        RefreshFromState(IsScrubbing);
+    }
+
+    [RelayCommand]
+    private void PrevTrack()
+    {
+        NotifyUserActivity();
+        _stateMachine.PrevTrack();
+        RefreshFromState(IsScrubbing);
+    }
+
+    [RelayCommand]
+    private void VolumeUp()
+    {
+        NotifyUserActivity();
+        _stateMachine.VolumeUp();
+        RefreshFromState(IsScrubbing);
+    }
+
+    [RelayCommand]
+    private void VolumeDown()
+    {
+        NotifyUserActivity();
+        _stateMachine.VolumeDown();
+        RefreshFromState(IsScrubbing);
+    }
+
+    [RelayCommand]
+    private void RetryRadio()
+    {
+        NotifyUserActivity();
+        _stateMachine.RetryRadioStream();
+        RefreshFromState(IsScrubbing);
+    }
+
+    [RelayCommand]
+    private void OpenTrackList()
+    {
+        NotifyUserActivity();
+        if (!CanOpenTrackList) return;
+        IsTrackListVisible = true;
+        if (_stateMachine.CurrentAlbum is { } album)
+            RebuildTrackList(album);
+    }
+
+    [RelayCommand]
+    private void CloseTrackList()
+    {
+        NotifyUserActivity();
+        IsTrackListVisible = false;
+    }
+
+    [RelayCommand]
+    private void SelectTrack(int index)
+    {
+        NotifyUserActivity();
+        _stateMachine.SelectTrack(index);
+        IsTrackListVisible = false;
+        RefreshFromState(IsScrubbing);
+    }
+
+    [RelayCommand]
+    private void RequestNewPairingCode()
+    {
+        NotifyUserActivity();
+        _cloudClient?.RequestNewPairingCode();
+    }
+
+    [RelayCommand]
+    private void DismissAnnouncement()
+    {
+        NotifyUserActivity();
+        _stateMachine.DismissAnnouncement();
+        RefreshFromState(IsScrubbing);
+    }
+
+    [RelayCommand]
+    private void DismissAlarm()
+    {
+        NotifyUserActivity();
+        _stateMachine.DismissAlarm();
+        RefreshFromState(IsScrubbing);
+    }
+
+    [RelayCommand]
+    private void SnoozeAlarm()
+    {
+        NotifyUserActivity();
+        _stateMachine.SnoozeAlarm();
+        RefreshFromState(IsScrubbing);
+    }
+
+    public void SimulateTagPlaced(string tagId)
+    {
+        if (_rfidService is not null)
+            _rfidService.SimulateTagPlaced(tagId);
+        else
+            _stateMachine.OnTagPlaced(tagId);
+        RefreshFromState(IsScrubbing);
+    }
+
+    public void SimulateTagRemoved()
+    {
+        if (_rfidService is not null)
+            _rfidService.SimulateTagRemoved();
+        else
+            _stateMachine.OnTagRemoved();
+        RefreshFromState(IsScrubbing);
+    }
+
+    public void Dispose()
+    {
+        _timer?.Stop();
+        CoverBitmap?.Dispose();
+        MascotBitmap?.Dispose();
+        PairingQrBitmap?.Dispose();
+    }
+}
