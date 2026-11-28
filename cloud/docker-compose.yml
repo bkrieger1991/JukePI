@@ -21,8 +21,8 @@ services:
 
   web:
     build:
-      context: .
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: cloud/Dockerfile
     restart: unless-stopped
     environment:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
@@ -39,6 +39,8 @@ services:
       Storage__DefaultQuotaBytes: ${Storage__DefaultQuotaBytes:-5368709120}
       Media__FfmpegPath: ${Media__FfmpegPath:-ffmpeg}
       Media__FfprobePath: ${Media__FfprobePath:-ffprobe}
+      Setup__TokenTtlMinutes: ${Setup__TokenTtlMinutes:-60}
+      Setup__MaxActiveTokensPerHousehold: ${Setup__MaxActiveTokensPerHousehold:-5}
     volumes:
       - storage_data:/data/storage
       - dp_keys:/data/dpkeys

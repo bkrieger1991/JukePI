@@ -77,6 +77,7 @@ builder.Services.AddHttpClient(CoverLookupService.HttpClientName);
 builder.Services.AddSingleton<IDeviceEventBus, DeviceEventBus>();
 builder.Services.AddSingleton<IDeviceConnectionManager, DeviceConnectionManager>();
 builder.Services.AddSingleton<DeviceWebSocketHandler>();
+builder.Services.AddSingleton<IPiBundleProvider, PiBundleProvider>();
 builder.Services.AddScoped<IUserProvisioningService, UserProvisioningService>();
 builder.Services.AddScoped<IHouseholdContext, HouseholdContext>();
 builder.Services.AddScoped<IHouseholdInviteService, HouseholdInviteService>();
@@ -107,6 +108,26 @@ builder.Services.AddRateLimiter(options =>
             factory: _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = 60,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+    options.AddPolicy(SetupEndpoints.BootstrapRateLimitPolicy, httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 30,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+    options.AddPolicy(SetupEndpoints.DeviceSetupRateLimitPolicy, httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 20,
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0,
                 AutoReplenishment = true
@@ -245,6 +266,7 @@ app.UseAntiforgery();
 
 app.MapAuthEndpoints();
 app.MapDeviceGatewayEndpoints();
+app.MapSetupEndpoints();
 app.MapDeviceSyncEndpoints();
 app.MapAnnouncementEndpoints();
 app.MapMediaEndpoints();
