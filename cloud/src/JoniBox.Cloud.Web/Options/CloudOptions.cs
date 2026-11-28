@@ -51,3 +51,17 @@ public sealed class MediaOptions
     public string FfmpegPath { get; set; } = "ffmpeg";
     public string FfprobePath { get; set; } = "ffprobe";
 }
+
+public sealed class SetupOptions
+{
+    public const string SectionName = "Setup";
+
+    /// <summary>Directory containing jonibox-pi-bundle.tar.gz, .sha256, and bundle-manifest.json.</summary>
+    public string BundleDirectory { get; set; } = string.Empty;
+
+    /// <summary>Lifetime of a generated one-time Pi provisioning token in minutes (default: 60).</summary>
+    public int TokenTtlMinutes { get; set; } = 60;
+
+    /// <summary>Maximum number of concurrent active (unconsumed, unrevoked, unexpired) tokens per household.</summary>
+    public int MaxActiveTokensPerHousehold { get; set; } = 5;
+}

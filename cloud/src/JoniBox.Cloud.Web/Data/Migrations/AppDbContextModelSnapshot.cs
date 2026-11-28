@@ -334,6 +334,65 @@ namespace JoniBox.Cloud.Web.Data.Migrations
                     b.ToTable("DeviceAlbums");
                 });
 
+            modelBuilder.Entity("JoniBox.Cloud.Web.Data.Entities.DeviceProvisioningToken", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("AutoReboot")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset?>("ConsumedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("DeviceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("DeviceName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("HouseholdId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("InstallPiper")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("DeviceId");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("HouseholdId");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.ToTable("DeviceProvisioningTokens");
+                });
+
             modelBuilder.Entity("JoniBox.Cloud.Web.Data.Entities.EphemeralBlob", b =>
                 {
                     b.Property<Guid>("Id")
@@ -719,6 +778,31 @@ namespace JoniBox.Cloud.Web.Data.Migrations
                     b.Navigation("Album");
 
                     b.Navigation("Device");
+                });
+
+            modelBuilder.Entity("JoniBox.Cloud.Web.Data.Entities.DeviceProvisioningToken", b =>
+                {
+                    b.HasOne("JoniBox.Cloud.Web.Data.Entities.User", "CreatedByUser")
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("JoniBox.Cloud.Web.Data.Entities.Device", "Device")
+                        .WithMany()
+                        .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("JoniBox.Cloud.Web.Data.Entities.Household", "Household")
+                        .WithMany()
+                        .HasForeignKey("HouseholdId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("Device");
+
+                    b.Navigation("Household");
                 });
 
             modelBuilder.Entity("JoniBox.Cloud.Web.Data.Entities.EphemeralBlob", b =>

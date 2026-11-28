@@ -32,6 +32,7 @@ builder.Services.Configure<DatabaseOptions>(builder.Configuration.GetSection(Dat
 builder.Services.Configure<KeycloakOptions>(builder.Configuration.GetSection(KeycloakOptions.SectionName));
 builder.Services.Configure<StorageOptions>(builder.Configuration.GetSection(StorageOptions.SectionName));
 builder.Services.Configure<MediaOptions>(builder.Configuration.GetSection(MediaOptions.SectionName));
+builder.Services.Configure<SetupOptions>(builder.Configuration.GetSection(SetupOptions.SectionName));
 
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
@@ -81,6 +82,7 @@ builder.Services.AddScoped<IHouseholdContext, HouseholdContext>();
 builder.Services.AddScoped<IHouseholdInviteService, HouseholdInviteService>();
 builder.Services.AddScoped<IQuotaService, QuotaService>();
 builder.Services.AddScoped<IPairingService, PairingService>();
+builder.Services.AddScoped<IProvisioningService, ProvisioningService>();
 builder.Services.AddScoped<ICompanionTokenService, CompanionTokenService>();
 builder.Services.AddScoped<ISyncQueueService, SyncQueueService>();
 builder.Services.AddScoped<IDeviceCommandService, DeviceCommandService>();

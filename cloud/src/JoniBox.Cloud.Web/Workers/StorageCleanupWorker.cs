@@ -13,7 +13,8 @@ public sealed record StorageCleanupReport(
     int PurgedUploadSessions,
     int ExpiredPairingSessions,
     int PurgedPairingSessions,
-    int DeletedOrphanFiles);
+    int DeletedOrphanFiles,
+    int PurgedProvisioningTokens = 0);
 
 public interface IStorageCleanupService
 {
@@ -49,6 +50,7 @@ public sealed class StorageCleanupService : IStorageCleanupService
         int purgedUploads = 0;
         int expiredPairings = 0;
         int purgedPairings = 0;
+        int purgedProvisioningTokens = 0;
         HashSet<string> activeEphemeralPaths;
 
         await using (var db = await _dbFactory.CreateDbContextAsync(cancellationToken))
@@ -120,13 +122,27 @@ public sealed class StorageCleanupService : IStorageCleanupService
                 }
             }
 
-            if (deletedBlobs > 0 || expiredUploads > 0 || purgedUploads > 0 || expiredPairings > 0 || purgedPairings > 0)
+            // 4. Clean up stale DeviceProvisioningTokens (expired, consumed, or revoked past retention window).
+            var provisioningTokens = await db.DeviceProvisioningTokens.ToListAsync(cancellationToken);
+            foreach (var token in provisioningTokens)
+            {
+                if (token.ExpiresAt <= purgeCutoff ||
+                    (token.ConsumedAt.HasValue && token.ConsumedAt.Value <= purgeCutoff) ||
+                    (token.RevokedAt.HasValue && token.RevokedAt.Value <= purgeCutoff))
+                {
+                    db.DeviceProvisioningTokens.Remove(token);
+                    purgedProvisioningTokens++;
+                }
+            }
+
+            if (deletedBlobs > 0 || expiredUploads > 0 || purgedUploads > 0 ||
+                expiredPairings > 0 || purgedPairings > 0 || purgedProvisioningTokens > 0)
             {
                 await db.SaveChangesAsync(cancellationToken);
             }
         }
 
-        // 4. Clean up orphaned files under <root>/ephemeral/ that have no active DB row and exceeded TTL grace period.
+        // 5. Clean up orphaned files under <root>/ephemeral/ that have no active DB row and exceeded TTL grace period.
         var deletedOrphans = CleanupOrphanedEphemeralFiles(rootPath, activeEphemeralPaths, now);
 
         var report = new StorageCleanupReport(
@@ -135,18 +151,21 @@ public sealed class StorageCleanupService : IStorageCleanupService
             purgedUploads,
             expiredPairings,
             purgedPairings,
-            deletedOrphans);
+            deletedOrphans,
+            purgedProvisioningTokens);
 
         if (deletedBlobs > 0 || expiredUploads > 0 || purgedUploads > 0 ||
-            expiredPairings > 0 || purgedPairings > 0 || deletedOrphans > 0)
+            expiredPairings > 0 || purgedPairings > 0 || deletedOrphans > 0 ||
+            purgedProvisioningTokens > 0)
         {
             _logger.LogInformation(
-                "Storage cleanup removed {Blobs} ephemeral blobs, expired {ExpiredUploads} uploads (purged {PurgedUploads}), expired {ExpiredPairings} pairings (purged {PurgedPairings}), deleted {Orphans} orphan files",
+                "Storage cleanup removed {Blobs} ephemeral blobs, expired {ExpiredUploads} uploads (purged {PurgedUploads}), expired {ExpiredPairings} pairings (purged {PurgedPairings}), purged {PurgedProvisioningTokens} provisioning tokens, deleted {Orphans} orphan files",
                 report.DeletedEphemeralBlobs,
                 report.ExpiredUploadSessions,
                 report.PurgedUploadSessions,
                 report.ExpiredPairingSessions,
                 report.PurgedPairingSessions,
+                report.PurgedProvisioningTokens,
                 report.DeletedOrphanFiles);
         }
 

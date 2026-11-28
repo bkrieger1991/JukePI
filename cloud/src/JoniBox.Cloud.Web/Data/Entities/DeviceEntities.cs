@@ -75,3 +75,23 @@ public sealed class EphemeralBlob
 
     public Device Device { get; set; } = null!;
 }
+
+public sealed class DeviceProvisioningToken
+{
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+    public Guid HouseholdId { get; set; }
+    public Guid? CreatedByUserId { get; set; }
+    public required string DeviceName { get; set; }
+    public required string TokenHash { get; set; }
+    public bool InstallPiper { get; set; } = true;
+    public bool AutoReboot { get; set; } = true;
+    public DateTimeOffset ExpiresAt { get; set; }
+    public DateTimeOffset? ConsumedAt { get; set; }
+    public DateTimeOffset? RevokedAt { get; set; }
+    public Guid? DeviceId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    public Household Household { get; set; } = null!;
+    public User? CreatedByUser { get; set; }
+    public Device? Device { get; set; }
+}

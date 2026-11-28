@@ -24,6 +24,7 @@ public sealed class AppDbContext : DbContext
     public DbSet<SyncJob> SyncJobs => Set<SyncJob>();
     public DbSet<CompanionToken> CompanionTokens => Set<CompanionToken>();
     public DbSet<UploadSession> UploadSessions => Set<UploadSession>();
+    public DbSet<DeviceProvisioningToken> DeviceProvisioningTokens => Set<DeviceProvisioningToken>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -44,6 +45,7 @@ public sealed class AppDbContext : DbContext
         ConfigureSyncJob(modelBuilder.Entity<SyncJob>(), isPostgres);
         ConfigureCompanionToken(modelBuilder.Entity<CompanionToken>());
         ConfigureUploadSession(modelBuilder.Entity<UploadSession>());
+        ConfigureDeviceProvisioningToken(modelBuilder.Entity<DeviceProvisioningToken>());
     }
 
     private static void ConfigureJsonColumn(PropertyBuilder<string> property, bool isPostgres, string defaultValue)
@@ -280,5 +282,30 @@ public sealed class AppDbContext : DbContext
             .WithMany(h => h.UploadSessions)
             .HasForeignKey(e => e.HouseholdId)
             .OnDelete(DeleteBehavior.Cascade);
+    }
+
+    private static void ConfigureDeviceProvisioningToken(EntityTypeBuilder<DeviceProvisioningToken> entity)
+    {
+        entity.HasKey(e => e.Id);
+        entity.Property(e => e.DeviceName).IsRequired().HasMaxLength(200);
+        entity.Property(e => e.TokenHash).IsRequired().HasMaxLength(128);
+        entity.HasIndex(e => e.TokenHash).IsUnique();
+        entity.HasIndex(e => e.HouseholdId);
+        entity.HasIndex(e => e.ExpiresAt);
+
+        entity.HasOne(e => e.Household)
+            .WithMany()
+            .HasForeignKey(e => e.HouseholdId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        entity.HasOne(e => e.CreatedByUser)
+            .WithMany()
+            .HasForeignKey(e => e.CreatedByUserId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        entity.HasOne(e => e.Device)
+            .WithMany()
+            .HasForeignKey(e => e.DeviceId)
+            .OnDelete(DeleteBehavior.SetNull);
     }
 }
