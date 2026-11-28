@@ -1,11 +1,12 @@
 # JoniBox - Technical Project Specification & Agent Blueprint
 
-> **Status:** POC Completed & Validated  
+> **Status:** Cloud Architecture v3.0 Completed (`C1`–`C8` `[DONE]`)  
 > **Target Audience:** 9-year-old child (Client/End User), Parents (Administrators)  
 > **Hardware Platform:** Raspberry Pi 3B (Debian 12 Bookworm, 32/64-bit)  
-> **Display:** 5-inch IPS Capacitive Touchscreen (800x480, HDMI + USB Touch)  
-> **Audio Subsystem:** PipeWire / ALSA -> Onboard 3.5mm -> Ground Loop Isolator -> PAM8403 Class D Amp -> 2x 40mm 4Ω 5W Speakers  
+> **Display:** 5-inch IPS Capacitive Touchscreen (800×480, HDMI + USB Touch)  
+> **Audio Subsystem:** PipeWire / ALSA -> Onboard 3.5mm -> Ground Loop Isolator -> PAM8403 Class D Amp -> 2× 40mm 4Ω 5W Speakers  
 > **NFC Subsystem:** RC522 Reader (13.56 MHz SPI) -> NTAG213 / NTAG215 Tiles  
+> **Cloud & Companion Stack:** `.NET 10 LTS` (ASP.NET Core + Blazor InteractiveServer + MudBlazor + PostgreSQL 16 + Keycloak OIDC) in `cloud/`, `.NET 10 WPF` Media Importer in `desktop-v2/`, and Python Device Agent on Raspberry Pi in `jonibox/`
 
 ---
 
@@ -13,45 +14,52 @@
 
 The **JoniBox** is a modern, screen-enabled, haptic audio player replacing commercial closed-ecosystem toys (e.g., Toniebox) for older kids who do not yet own a personal smartphone. 
 
-Physical album tokens (4x4 cm resin tiles containing printed cover art and an embedded NFC tag) are placed into a shallow recess on the wooden enclosure. Placing a token triggers immediate, seamless playback of localized albums/audiobooks, displaying high-resolution cover art, track information, and interactive touch controls on an embedded 5-inch screen.
+Physical album tokens (4×4 cm resin tiles containing printed cover art and an embedded NFC tag) are placed into a shallow recess on the wooden enclosure. Placing a token triggers immediate, seamless **100 % offline** playback of synced albums/audiobooks, displaying high-resolution cover art, track information, and interactive touch controls on an embedded 5-inch screen.
 
 ### System Diagram
 
-```
-┌───────────────────────────────────────────┐   ┌───────────────────────────────────┐
-│   JoniBox Manager (desktop/ — Windows)    │   │ Mobile Parent PWA (pwa/ -> /web)  │
-│  Electron + React + TypeScript + Mantine  │   │ React + TypeScript + Mantine UI   │
-│  - Multi-Source Discovery & Local Import  │   │ - Live Status, Vol, Bedtime       │
-│    (YTMusic, ARD, Podcasts, LibriVox,     │   │ - Announcements & Voice Recording │
-│     Radio, Local Folders, ReplayGain 2.0) │   │ - Alarms & Smartphone Web NFC Tag │
-│  - Library, Alarms, Stats, Backup & SMB   │   │ - Snapshot Backup & Settings      │
-└─────────────────────┬─────────────────────┘   └─────────────────┬─────────────────┘
-                      │ Local Network (HTTP/HTTPS REST + SMB)     │ HTTPS (:443) / HTTP (:8080)
-                      └─────────────────────┬─────────────────────┘
-                                            ▼
-┌────────────────────────────────────────────────────────────────────────────────────┐
-│                               JoniBox (Raspberry Pi 3B)                            │
-│                                                                                    │
-│   ┌────────────────────┐      ┌────────────────────┐      ┌────────────────────┐   │
-│   │   FastAPI Server   │      │    RFID Service    │      │   Config Manager   │   │
-│   │ (REST API + /web)  │      │   (RC522 Polling)  │      │   (config.json)    │   │
-│   └─────────┬──────────┘      └─────────┬──────────┘      └─────────┬──────────┘   │
-│             │                           │                           │              │
-│             └───────────────────┐       │       ┌───────────────────┘              │
-│                                 ▼       ▼       ▼                                  │
-│                            ┌─────────────────────────┐                             │
-│                            │   State Machine Core    │                             │
-│                            └────────────┬────────────┘                             │
-│                                         │                                          │
-│                    ┌────────────────────┴────────────────────┐                     │
-│                    ▼                                         ▼                     │
-│      ┌───────────────────────────┐             ┌──────────────────────┐            │
-│      │   Pygame Touch UI (Kiosk) │             │  MPV Audio Engine    │            │
-│      │ - 800x480 Fullscreen      │             │ - IPC Unix Socket    │            │
-│      │ - Idle Mascot / Player    │             │ - PipeWire / ALSA    │            │
-│      │ - Ambient UI & Overlays   │             │ - ReplayGain & Track │            │
-│      └───────────────────────────┘             └──────────────────────┘            │
-└────────────────────────────────────────────────────────────────────────────────────┘
+```text
+┌─────────────────────────────────────────────┐  ┌─────────────────────────────────────┐
+│   Parent Devices (Phone / Tablet / Browser) │  │ JoniBox Media Importer (desktop-v2/)│
+│   Blazor InteractiveServer (.NET 10 + Mud)  │  │ Slim .NET 10 WPF Dark-Theme App     │
+│   • Keycloak OIDC Login & 5 GiB Household   │  │ • Online Discovery & Home-IP DL:    │
+│   • Live Dashboard, Alarms & Voice Announce │  │   YTMusic, ARD, Podcasts, LibriVox, │
+│   • Local Browser Upload & Web Radio        │  │   Direct Links (yt-dlp + ffmpeg)    │
+│   • Android Web NFC & Compact ZIP Backup    │  │ • Local ReplayGain 2.0 + 5 MiB Up.  │
+└──────────────┬──────────────────────┬───────┘  └──────────────────┬──────────────────┘
+               │ Blazor SignalR (WSS) │ HTTPS (OIDC Cookie)         │ HTTPS (Bearer jb_imp_...)
+               ▼                      ▼                             ▼
+┌──────────────────────────────────────────────────────────────────────────────────────┐
+│              JoniBox Cloud Server (cloud/ — .NET 10 LTS / Docker on VPS)             │
+│   • PostgreSQL 16 + EF Core (Households, Devices, Albums, DeviceAlbums, SyncJobs)    │
+│   • Persistent Storage Volume (/data/storage, 5 GiB/household) + Ephemeral Voice     │
+│   • Device Gateway (WSS /ws/device + Range File Downloads + One-Time Pairing)        │
+│   • NO yt-dlp / NO online media scraping on the VPS!                                 │
+└──────────────────────────────────────────▲───────────────────────────────────────────┘
+                                           │ Outbound WSS + HTTPS Range-DL
+                                           │ (Authorization: Bearer jb_dev_...)
+┌──────────────────────────────────────────┴───────────────────────────────────────────┐
+│                 JoniBox (Raspberry Pi 3B — Zero Open Local Ports!)                   │
+│                                                                                      │
+│   ┌────────────────────────┐    ┌──────────────────┐    ┌────────────────────────┐   │
+│   │  jonibox/cloud/ Agent  │    │   RFID Service   │    │ Config & Alarm Manager │   │
+│   │  (WSS + Range Sync)    │    │  (RC522 Polling) │    │ (100 % Local Offline!) │   │
+│   └───────────┬────────────┘    └────────┬─────────┘    └───────────┬────────────┘   │
+│               └──────────────────┐       │       ┌──────────────────┘                │
+│                                  ▼       ▼       ▼                                   │
+│                             ┌─────────────────────────┐                              │
+│                             │   State Machine Core    │                              │
+│                             └────────────┬────────────┘                              │
+│                                          │                                           │
+│                     ┌────────────────────┴────────────────────┐                      │
+│                     ▼                                         ▼                      │
+│       ┌───────────────────────────┐             ┌──────────────────────┐             │
+│       │   Pygame Touch UI (Kiosk) │             │  MPV Audio Engine    │             │
+│       │ - 800×480 Fullscreen      │             │ - IPC Unix Socket    │             │
+│       │ - Pairing / Idle / Player │             │ - PipeWire / ALSA    │             │
+│       │ - Ambient UI & Overlays   │             │ - ReplayGain & Track │             │
+│       └───────────────────────────┘             └──────────────────────┘             │
+└──────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ---
@@ -102,74 +110,80 @@ The Raspberry Pi application is implemented in Python 3, structured into loosely
 /home/jonibox/
 ├── jonibox/
 │   ├── __init__.py
-│   ├── main.py                     # Entry point & thread coordinator
-│   ├── config_manager.py           # Loads, validates & updates config.json
-│   ├── state_machine.py            # Central playback & screen state machine
+│   ├── main.py                     # Entry point & thread coordinator (starts CloudAgent)
+│   ├── config_manager.py           # Loads, validates & updates config.json (with cloud section)
+│   ├── state_machine.py            # Central playback, pairing & screen state machine
 │   ├── rfid_service.py             # Background NFC reader polling & debouncing
 │   ├── audio_engine.py             # MPV IPC controller, ReplayGain & volume mapper
-│   ├── alarm_manager.py            # Alarm persistence, scheduling & ringtone lookup
+│   ├── alarm_manager.py            # Alarm persistence, scheduling & ringtone lookup (offline)
 │   ├── announcement_manager.py     # Piper/espeak/pico2wave TTS & chime synthesizer
 │   ├── display_manager.py          # Backlight power & sleep timeout handler
-│   ├── library_scanner.py          # Dual-index scanner for /home/jonibox/music
+│   ├── library_scanner.py          # Ignores .staging/, parses album_id & tracks/stations
 │   ├── nfc_utils.py                # Shared Web NFC / hex-serial normalization
-│   ├── statistics_manager.py       # Per-album & per-track listening statistics
-│   ├── web/                        # Compiled React PWA assets (Vite build from pwa/)
-│   ├── ui/
+│   ├── statistics_manager.py       # Per-album & per-track listening statistics + cloud delta
+│   ├── cloud/                      # Outbound Python Device Agent (zero open local ports!)
 │   │   ├── __init__.py
-│   │   ├── renderer.py             # Pygame main loop (800x480 fullscreen)
-│   │   ├── ambient_theme.py        # Cover palette extractor & gradient cache
-│   │   ├── screens/
-│   │   │   ├── player_screen.py    # Active playback view (Cover, scrubbing, buttons)
-│   │   │   ├── idle_screen.py      # Mascot cartoon view & bedtime notification
-│   │   │   ├── unknown_tag_screen.py# Prompts user with new UID for assignment
-│   │   │   └── error_screen.py     # Kid-friendly visual error presentation
-│   │   └── widgets/
-│   │       ├── alarm_overlay.py    # Fullscreen alarm ring & snooze touch overlay
-│   │       ├── announcement_overlay.py # Fullscreen parent announcement banner
-│   │       ├── progress_bar.py     # Interactive scrubbing slider / live radio bar
-│   │       ├── touch_button.py     # Responsive tactile button component
-│   │       ├── track_list_overlay.py# Scrollable fullscreen track/chapter/station picker
-│   │       └── volume_control.py   # Discreet touch volume adjustments
-│   └── api/
+│   │   ├── credentials.py          # device_credentials.json (chmod 600)
+│   │   ├── pairing_client.py       # /api/device/pairing/init + /poll
+│   │   ├── protocol.py             # JSON envelope & snake_case action constants
+│   │   ├── cloud_client.py         # Persistent WSS /ws/device + reconnect + heartbeat
+│   │   ├── command_handler.py      # Dispatches Cloud commands to local Pi subsystems
+│   │   ├── sync_manager.py         # Resumable Range downloads, SHA-256, .staging/, delta sync
+│   │   └── unpair.py               # CLI helper: python3 -m jonibox.cloud.unpair
+│   └── ui/
 │       ├── __init__.py
-│       ├── server.py               # FastAPI app, TLS/setup & static PWA serving
-│       └── routes/
-│           ├── alarms.py           # Alarm CRUD, sounds, test, snooze, dismiss
-│           ├── announce.py         # Presets, TTS, voice clip upload, dismiss
-│           ├── backup.py           # Lightweight ZIP snapshot export & restore
-│           ├── library.py          # Album/radio list, cover, PATCH editor, upload
-│           ├── settings.py         # GET/POST configuration
-│           ├── status.py           # Health, WiFi, current track, volume, radio, alarm
-│           └── system.py           # Reboot, shutdown, service restart
+│       ├── renderer.py             # Pygame main loop (800×480 fullscreen)
+│       ├── ambient_theme.py        # Cover palette extractor & gradient cache
+│       ├── screens/
+│       │   ├── pairing_screen.py   # 800×480 QR code (segno) + 6-digit pairing code
+│       │   ├── player_screen.py    # Active playback view (Cover, scrubbing, buttons)
+│       │   ├── idle_screen.py      # Mascot cartoon view & bedtime notification
+│       │   ├── unknown_tag_screen.py# Prompts user with new UID for assignment
+│       │   └── error_screen.py     # Kid-friendly visual error presentation
+│       └── widgets/
+│           ├── alarm_overlay.py    # Fullscreen alarm ring & snooze touch overlay
+│           ├── announcement_overlay.py # Fullscreen parent announcement banner
+│           ├── progress_bar.py     # Interactive scrubbing slider / live radio bar
+│           ├── touch_button.py     # Responsive tactile button component
+│           ├── track_list_overlay.py# Scrollable fullscreen track/chapter/station picker
+│           └── volume_control.py   # Discreet touch volume adjustments
 ├── Alarms/                         # Local .mp3 alarm ringtones synced by deploy.ps1
-├── music/                          # Samba share root (\\jonibox\Musik)
+├── music/                          # Local SD library synced from Cloud (.staging/ ignored)
 │   ├── idle_mascot_day.jpg         # Daytime idle mascot illustration
 │   ├── idle_mascot_evening.jpg     # Evening/night idle mascot illustration
 │   ├── bedtime_mascot.jpg          # Bedtime mascot illustration
 │   └── <album_folders>/
-│       ├── album.json              # Tag assignment, metadata, optional tracks/stations
+│       ├── album.json              # album_id, tag_id, metadata, optional tracks/stations
 │       ├── statistics.json         # Album & track listening counters
-│       ├── cover.jpg               # High-res square cover
+│       ├── cover.jpg               # 600×600 square cover
 │       └── *.mp3                   # Audio tracks
-├── alarms.json                     # Persistent alarm definitions
-├── config.json                     # Persistent configuration
+├── alarms.json                     # Persistent local alarm definitions
+├── config.json                     # Persistent device configuration
+├── device_credentials.json         # Cloud device_id & device_token (chmod 600, untracked)
 └── assets/                         # System icons, fonts, splash, Piper models
 ```
 
 #### Repository Workspace Overview (Development Root)
 ```text
 JoniBox/
-├── jonibox/                        # Raspberry Pi Python core, Pygame UI & FastAPI server
-├── desktop/                        # Windows Desktop App (Electron + React + TS + Mantine UI)
-├── pwa/                            # Mobile Parent PWA source (React + TS + Mantine UI -> jonibox/web/)
+├── jonibox/                        # Raspberry Pi Python core, Pygame UI & Cloud Device Agent
+├── cloud/                          # .NET 10 Cloud Server & Blazor WebApp (Docker + PostgreSQL + Keycloak)
+│   ├── src/JoniBox.Cloud.Web/      # Blazor InteractiveServer + MudBlazor + WSS Gateway + Minimal APIs
+│   └── tests/JoniBox.Cloud.Tests/  # xUnit test suite (60 tests)
+├── desktop-v2/                     # Slim Windows Desktop Media-Importer (.NET 10 WPF Dark-Theme)
+│   ├── src/JoniBox.Importer.Core/  # Multi-source discovery, ReplayGain 2.0, 5 MiB chunked cloud upload
+│   ├── src/JoniBox.Importer.Wpf/   # WPF Dark-Theme UI + Windows DPAPI token store
+│   └── tests/JoniBox.Importer.Tests/# xUnit test suite (18 tests)
 ├── Alarms/                         # Curated local .mp3 alarm ringtones
 ├── assets/                         # Pi splash & system assets
-├── scripts/                        # Pi setup helpers (setup_https.sh, setup_piper.sh, setup_smb.sh)
-├── tests/                          # Python unittest suite (Pi core, API, kiosk, PWA bundle checks)
-├── requirements.txt                # Pi core & Python test dependencies only
-└── deploy.ps1                      # Builds pwa/ into jonibox/web/ & deploys Pi runtime via SSH
+├── docs/                           # CLOUD_WEBAPP_CONCEPT.md & design specs
+├── scripts/                        # Pi setup helper (setup_piper.sh)
+├── tests/                          # Python unittest suite (135 tests: Pi core, Cloud agent, kiosk)
+├── requirements.txt                # Pi core & Cloud agent dependencies (Pillow, httpx, websockets, segno)
+├── jonibox-install.sh              # Idempotent Pi kiosk & dependency installer (no Samba/FastAPI)
+└── deploy.ps1                      # Syncs Pi Python runtime + Alarms/ via SSH
 ```
-*(The legacy Python/CustomTkinter desktop app `jonibox_manager/`, `build_windows.ps1`, `JoniBoxManager.spec`, and standalone vanilla JS PWA source files have been completely removed.)*
+*(All legacy local-network components — `jonibox/api/`, `jonibox/web/`, `pwa/`, Electron `desktop/`, `scripts/setup_https.sh`, and `scripts/setup_smb.sh` — have been cleanly removed.)*
 
 ---
 
@@ -204,9 +218,11 @@ The device configuration is stored in `/home/jonibox/config.json`. The `config_m
     "weekend_morning_start": "08:00",
     "weekend_evening_end": "21:00"
   },
-  "network": {
-    "api_port": 8080,
-    "api_token": ""
+  "cloud": {
+    "server_url": "https://jonibox.example.com",
+    "heartbeat_interval_seconds": 30,
+    "max_download_rate_kbps": 0,
+    "min_free_disk_mb": 500
   },
   "radio": {
     "enabled": true,
@@ -277,110 +293,33 @@ The device runs a deterministic finite state machine (`state_machine.py`) handli
 
 ---
 
-## 6. HTTP REST API Specification (Pi Backend)
+## 6. Cloud Server API, Device Gateway & Backup Architecture (`cloud/`)
 
-A lightweight FastAPI service runs on `http://jonibox.local:8080`.
+The Raspberry Pi exposes **no local HTTP API or open port**. Instead, all parent web UI interactions, device sync, and desktop imports run through the `.NET 10` Cloud Server (`cloud/src/JoniBox.Cloud.Web`, documented in full in [`docs/CLOUD_WEBAPP_CONCEPT.md`](docs/CLOUD_WEBAPP_CONCEPT.md)):
 
-| Method | Endpoint | Description | Request Payload / Params |
-|---|---|---|---|
-| `GET` | `/api/status` | Current system health, player state, WiFi status, and live radio telemetry (see Section 12.5) | None |
-| `GET` | `/api/settings` | Read current `config.json` | None |
-| `POST` | `/api/settings` | Update configuration settings | JSON object (partial or complete) |
-| `GET` | `/api/library` | List all available albums/radio tiles and tag assignments (see Section 12.5 & 17.3) | None |
-| `GET` | `/api/library/{id}/cover` | Serve album/station cover image with `ETag` caching | None |
-| `PATCH` | `/api/library/{id}` | Update metadata, track titles, radio stations, or NFC `tag_id` (409 on tag collision) | JSON (`titel`, `interpret`, `audiobook`, `tag_id`, `force_reassign`, `tracks`, `stations`) |
-| `PUT` | `/api/library/{id}/cover` | Upload and center-crop replacement cover art (`600×600` JPEG) | Multipart image (`file` or `cover`, max 10 MB) |
-| `POST` | `/api/library/{id}/reset-progress` | Reset saved audiobook track index and position to `00:00` | None |
-| `POST` | `/api/library/{id}/reset-statistics` | Reset playback statistics for a single album | None |
-| `POST` | `/api/library/rescan`| Force rescan of the music directory | None |
-| `POST` | `/api/library/upload`| Upload new album or audio-less radio bundle (optional/empty `tag_id` supported) | Multipart form (`album.json`, cover, optional audio) |
-| `DELETE`| `/api/library/{id}` | Delete an album from disk | None |
-| `POST` | `/api/system/reboot` | Safely reboot the Raspberry Pi | None |
-| `POST` | `/api/system/restart-player` | Restart the JoniBox Python UI process | None |
+| Area | Endpoints / Transport | Auth & Purpose |
+|---|---|---|
+| **Parent WebApp & PWA** | Blazor InteractiveServer + MudBlazor (`/`, `/library`, `/upload`, `/announce`, `/alarms`, `/settings`, `/pair`, `/invite/{token}`) | Keycloak OIDC (Authorization Code + PKCE) + Secure Cookie; live state push via `IDeviceEventBus`, Android Web NFC (`webNfc.js`), German offline fallback (`sw.js`) |
+| **Device Pairing** | `POST /api/device/pairing/init`, `POST /api/device/pairing/poll` | Rate-limited; 6-digit code + QR deep link, 10 min TTL, one-time Data-Protection-encrypted `jb_dev_...` delivery |
+| **Device Gateway** | `WSS /ws/device` + `GET /api/device/sync/jobs`, `/manifest`, `/files/{albumId}/{fileName}` (`206 Partial Content`), `/ephemeral/{blobId}` | `Authorization: Bearer jb_dev_...` (SHA-256 hashed in `Devices`); JSON `snake_case` envelopes (`DEVICE_HELLO`, `STATUS_SNAPSHOT`, `HEARTBEAT`, `SYNC_PROGRESS`, `APPLY_CONFIG`, `APPLY_ALARMS`, `ANNOUNCE_TTS`, `ANNOUNCE_AUDIO`, Close `4001` on revoke) |
+| **Browser Uploads & Voice** | `POST/PUT/DELETE /api/uploads/*`, `POST /api/devices/{deviceId}/announce/audio`, `GET/POST /api/media/covers/{albumId}` | Cookie auth + strict `IHouseholdContext` tenant isolation; 5 MiB chunked browser uploads (`chunkedUploader.js`), `ffmpeg` ReplayGain 2.0 & `.m4b` chapter split, `SkiaSharp` 600×600 covers, 5 GiB household quota |
+| **Desktop Importer API** | `GET /api/importer/me`, `POST/PUT/DELETE /api/importer/uploads/*` | Revocable `Authorization: Bearer jb_imp_...` (`CompanionTokens`, SHA-256 hashed); receives locally packaged albums from `desktop-v2/` and triggers automatic Pi sync |
+| **Cloud Backup & Restore** | `GET /api/backup/export?deviceId=...`, `POST /api/backup/import` | Cookie auth + tenant isolation; compact metadata/config/alarms/covers/NFC-tags/progress/statistics ZIP export & restore (`BackupService`, UI in `Settings → Backup & Export`) |
 
 ---
 
-## 7. Windows Desktop Companion Application (`JoniBox Manager` — `desktop/`)
+## 7. Windows Desktop Media-Importer (`desktop-v2/` — .NET 10 WPF)
 
-The Windows desktop application (`desktop/`) is the full-featured administration and offline media-production tool for parents. Following the elimination of the lag-prone legacy Python/CustomTkinter codebase (`jonibox_manager/`), `JoniBox Manager` v2.0 runs on **Electron + React + TypeScript + Mantine UI v9**, compiling into a single portable Windows executable without requiring Python or SpotDL on the parent PC.
+Online media discovery and downloads run **exclusively** on the parent's Windows PC (using the household's residential IP — zero `yt-dlp`/`deno` on the VPS) via the slim **JoniBox Media Importer** in `desktop-v2/`:
 
-### 7.1 Architecture & Framework Selection
-
-* **Application Stack (`desktop/`):**
-  * **Runtime & Build:** **Electron (`^45.5.0`)** + **`electron-vite` (`^6.0.0`)**, **React (`^19.2.0`)**, **TypeScript (`^5.9.0`)**.
-  * **UI Layer:** **Mantine UI v9** (`@mantine/core`, `@mantine/charts`, `@mantine/hooks`, `@mantine/modals`, `@mantine/notifications`), `lucide-react`, `recharts`, `qrcode.react`.
-  * **State & Data Fetching:** **TanStack Query (`@tanstack/react-query`)** + **Zustand** (`connectionStore.ts`) over a typed `window.jonibox` contextBridge preload API (`desktop/src/preload/index.ts`).
-  * **Packaging (Windows-Only Portable `.exe`):** `npm run dist:win` runs `electron-vite build && electron-builder --win portable` using `electron-builder.yml` (`asarUnpack` for `sharp`/`@img` native bindings and optional bundled helper executables under `resources/bin`) to produce a single portable `desktop/dist/JoniBoxManager.exe`.
-* **Main-Process Services (`desktop/src/main/services/`):**
-  * **`discovery.ts`:** mDNS / Zeroconf browsing via `bonjour-service` resolving `jonibox.local` / `_jonibox._tcp` plus manual host/IP/HTTPS support.
-  * **`transport.ts`:** Typed `LocalNetworkTransport` (`fetch`-based REST client, `archiver` ZIP packaging, SMB copy support, backup snapshot download/restore).
-  * **`audioNormalizer.ts`:** EBU R128 loudness analysis via `ffmpeg` (`-18.0 LUFS` ReplayGain 2.0 target) and lossless tag writing via `node-taglib-sharp`, supporting both import-time tagging and retroactive library normalization.
-  * **`radioBrowser.ts` & `media/`:** Multi-source offline media discovery & packaging using `youtubei.js` (YouTube Music albums/playlists & YouTube search), ARD Audiothek GraphQL API, Apple iTunes/Podcast RSS (`fast-xml-parser`), LibriVox/Internet Archive, external `yt-dlp`/`ffmpeg` binaries (`binaries.ts`), `music-metadata` local scanning, `sharp` square `cover.jpg` processing, and `packager.ts`.
-
-### 7.2 Multi-Source Offline Album Import Pipeline & Local Staging
-
-The core parent workflow decouples blind cross-catalog matching (`spotdl` removed) by searching direct audio origins alongside local audio directories, web radio streams, and an offline staging queue:
-
-```
-┌────────────────────────────────────────────────────────────────────────────────────┐
-│                    JoniBox Manager (desktop/ — Electron + Mantine)                 │
-│  Verbindung: ● Verbunden (jonibox.local:8080)                                      │
-├────────────────────────────────────────────────────────────────────────────────────┤
-│  Navigation: [ 📊 Dashboard | 🔍 Entdecken | 📚 Bibliothek | ⏰ Wecker | ⚙️ Einst. ]│
-├────────────────────────────────────────────────────────────────────────────────────┤
-│ 1. Quelle wählen:                                                                  │
-│    [ 🎵 YouTube Music | 📻 ARD Audiothek | 🎙️ Podcasts | 📖 LibriVox |              │
-│      🔗 Direkt-Link | 📁 Lokaler Ordner | 📡 Webradio ]                            │
-│    ──► Stage 1 (Karten-Raster) ──► Stage 2 (Cover, Titel, Hörbuch, Track-Auswahl) │
-│                                                                                    │
-│ 2. NFC-Kachel & Vorbereitung:                                                      │
-│    [ 04A23B5C (optional) ]  [ ⚡ Letzte Kachel von Box ]   [ ☑ Als Hörbuch ]        │
-│    Automatisch: Cover via sharp (>=500x500), zero-padded Tracks & ReplayGain 2.0   │
-│                                                                                    │
-│ 3. Bereitstellung & Offline-Vorrat:                                                │
-│    [ 🚀 Auf JoniBox übertragen (SMB / REST) ]   [ 💾 Lokal vorbereiten ]           │
-└────────────────────────────────────────────────────────────────────────────────────┘
-```
-
-#### Detailed Pipeline Execution:
-1. **Source Selection & Two-Stage Discovery (`MediaDiscoveryView.tsx` + `desktop/src/main/services/media/`):**
-   * **YouTube Music (`ytmusic.ts`):** Uses `youtubei.js` for album-centric search, artist discography browsing, playlist inspection, and per-track `isAvailable` checks prior to download via `yt-dlp`.
-   * **ARD Audiothek (`ard.ts`):** Searches German kids' radio plays and knowledge shows via ARD's public GraphQL API with direct HTTP MP3 downloads (`audiobook_default = true`).
-   * **Podcasts & RSS (`podcast.ts`), LibriVox (`librivox.ts`), Universal Link (`link.ts`):** Supports iTunes/RSS feeds (`fast-xml-parser`), public-domain audiobooks, YouTube long-video / `.m4b` chapter splitting via `ffmpeg`, and direct media links.
-   * **Local Directory (`local.ts`):** Parses audio tags and durations with `music-metadata` (`.mp3`, `.ogg`, `.flac`, `.wav`, `.m4a`, `.m4b`), extracts embedded or folder covers, reads existing `album.json`, and supports selective track checkboxes.
-   * **Web Radio (`RadioBuilderPanel.tsx` + `radioBrowser.ts`):** Curated German kids' presets, `radio-browser.info` search, single/multi-station builder, and async `▶ Stream testen` playlist/ICY validation.
-2. **NFC Tag Assignment (`desktop/src/shared/nfcUtils.ts`):**
-   * Supports optional empty `tag_id` (upload now, tag later from the Smartphone PWA), one-click **"⚡ Letzte gescannte Kachel übernehmen"** (`GET /api/status/last-unknown-tag`), decimal UIDs, and NFC Tools hex serial normalization.
-3. **Download, Packaging & ReplayGain 2.0 (`downloader.ts`, `packager.ts`, `audioNormalizer.ts`):**
-   * Tracks download asynchronously with progress IPC events (`downloader.ts`).
-   * `packager.ts` normalizes filenames with zero-padded prefixes, crops/scales artwork into square `cover.jpg` via `sharp` (with generated fallback covers), calculates ReplayGain 2.0 loudness (`-18.0 LUFS`) via `ffmpeg` + `node-taglib-sharp`, and writes `album.json` including enriched `tracks` metadata.
-4. **Offline Staging & Deployment:**
-   * **Offline Staging:** Stages packages locally under `app.getPath('userData')/prepared_albums` (`LibraryView.tsx` allows reloading, tagging, deploying, or deleting staged albums).
-   * **Transfer Options:** Copies directly to SMB share (`\\jonibox\Musik\<album_slug>\`) or uploads compressed archives via `POST /api/library/upload` (`archiver`), followed by `POST /api/library/rescan`.
-
-### 7.3 Parent Admin Views & Controls
-
-Beyond media discovery and packaging, the 5-tab renderer (`desktop/src/renderer/views/`) covers full device administration:
-1. **`DashboardView.tsx` & `StatisticsPanel.tsx`:** Live player telemetry, volume slider, announcement presets/TTS/smartphone QR modal (`SmartphoneQrModal.tsx`), radio ICY status, next alarm card, and interactive per-album/per-track listening charts (`@mantine/charts` / `recharts`).
-2. **`LibraryView.tsx` & `AlbumEditorModal.tsx`:** Searchable library grid (`Alle`, `Ohne Kachel`, `Alben`, `Hörbücher`, `Radio`), offline prepared albums, cover upload, progress/statistics reset, `TrackListEditor.tsx`, and multi-station radio editor.
-3. **`AlarmsView.tsx`:** Create, toggle, test, snooze, and dismiss alarms backed by `/api/alarms` and `/api/alarms/sounds`.
-4. **`SettingsView.tsx` & `BackupRestoreModal.tsx`:** Hardware volume cap (`max_hardware_limit`), usage hours, display sleep & Ambient UI toggles, web radio toggle, Piper TTS controls, ReplayGain settings + retroactive normalization scan, snapshot backup/restore (`dry_run` preview), and device reboot/restart controls.
-
-### 7.4 Network Transport Abstraction (`desktop/src/main/services/transport.ts`)
-
-All communication between Electron main services and the Raspberry Pi runs through a dedicated TypeScript transport class (`LocalNetworkTransport`), keeping HTTP/HTTPS REST, multipart ZIP upload, backup snapshots, and SMB deployment isolated from React UI components:
-
-```typescript
-export class LocalNetworkTransport {
-  readonly baseUrl: string
-  getStatus(): Promise<DeviceStatus>
-  updateSettings(partial: Partial<JoniBoxConfig>): Promise<JoniBoxConfig>
-  uploadAlbumZip(folderPath: string, tagId: string): Promise<LibraryAlbum>
-  deployViaSmb(folderPath: string, targetFolderName: string): Promise<void>
-}
-```
-* Current implementation: `LocalNetworkTransport` (HTTP/HTTPS REST + `archiver` multipart upload + SMB copy).
-* Future extension: Adding a remote relay (e.g., encrypted WebSocket or MQTT) only requires implementing the same transport contract behind main-process IPC without touching renderer views.
+### 7.1 Architecture & Projects
+* **`JoniBox.Importer.Core` (`net10.0`):**
+  * **Online Discovery Providers:** `YtMusicProvider` (InnerTube album/artist/playlist browsing + locked-track & other-version detection), `ArdAudiothekProvider` (GraphQL search & curated kids' picks), `PodcastProvider` (iTunes DE + RSS feeds), `LibriVoxProvider`, and `UniversalLinkProvider` (`yt-dlp` links + chapter splitting).
+  * **Local Packaging Pipeline:** `MediaDownloader` (`192 kbps` music / `128 kbps` audiobook to preserve the 5 GiB cloud quota), `CoverProcessor` (`SkiaSharp` 600×600 center-crop + iTunes/MusicBrainz cover lookup + fallback cover), `ReplayGainService` (`-18.0 LUFS` EBU R128 + `TagLibSharp`), `AlbumPackager` (local staging queue), `NfcUtils`, `BinaryLocator`, and `SecretStore` (Windows DPAPI).
+  * **Cloud Transport (`CloudTransportClient`):** Authenticates via `jb_imp_...` token against `/api/importer/*`, displays household 5 GiB quota & paired boxes (including `last_unknown_tag`), and uploads albums via resumable 5 MiB chunks with retry & cancel.
+* **`JoniBox.Importer.Wpf` (`net10.0-windows`):**
+  * Dark-theme WPF UI (`#12151C` / `#161A23` / `#1B202B` / `#2B7DE9` + Windows 11 dark titlebar), `CloudConnectionBar`, `DiscoveryView`, `AlbumDetailView` (cover editor, target boxes + **„⚡ Letzte Kachel übernehmen“**, track editor, live upload progress), and `QueueView`.
+* **`JoniBox.Importer.Tests` (`net10.0` xUnit):** Automated unit tests for all providers, packager, ReplayGain, NFC normalization, DPAPI secret store, and `CloudTransportClient`.
 
 
 ---
@@ -418,8 +357,9 @@ When an autonomous AI agent implements or modifies this repository, it must adhe
 5. **Installation Documentation (`INSTALL.md` Mandatory):**
    * Whenever a milestone introduces system dependencies, packages (`apt`, `pip`), OS configurations, or manual setup steps, the agent **MUST** document the exact terminal commands and procedures in a dedicated `INSTALL.md` at the project root.
    * Separate sections must exist for:
-     - **Raspberry Pi Setup:** OS packages, audio config, GPIO permissions, systemd services.
-     - **Windows Admin PC Setup:** Node.js / npm setup for `desktop/` (Electron + React portable `.exe` build via `npm run dist:win`) and `pwa/` (Vite build into `jonibox/web/`), plus external media tools (`ffmpeg`, `yt-dlp`).
+     - **Cloud Server Setup (`cloud/`):** VPS Docker Compose, PostgreSQL 16, Keycloak OIDC client, reverse proxy & backups.
+     - **Raspberry Pi Setup (`jonibox/`):** OS packages, audio config, GPIO permissions, systemd kiosk service, Piper TTS & cloud pairing (no Samba/FastAPI/local TLS).
+     - **Windows Media-Importer Setup (`desktop-v2/`):** `.NET 10` SDK build/run for the WPF Media Importer plus external media tools (`ffmpeg`, `yt-dlp`).
 
 ---
 
@@ -667,12 +607,19 @@ To ensure maximum code quality, prevent AI context exhaustion, and allow rigorou
 * Structure `JoniBox Manager` around a 5-tab top navigation (`📊 Dashboard`, `🔍 Entdecken`, `📚 Bibliothek`, `⏰ Wecker`, `⚙️ Einstellungen`), a 2-stage discovery workflow (responsive card grid -> album detail & track selection), and a dedicated library/offline-staging view.
 * **Exit Criteria:** Parents can browse cohesive albums/radio plays/podcasts/audiobooks across direct sources, verify track availability upfront, and deploy normalized ReplayGain-tagged packages offline or to the box.
 
-### Milestone 18: Electron + React + Mantine Desktop Rewrite, React Mobile PWA & Legacy Removal [DONE]
-* Rewrite `JoniBox Manager` completely from Python/CustomTkinter to **Electron (`^45.5.0`) + React (`^19.2.0`) + TypeScript (`^5.9.0`) + Mantine UI v9** in `desktop/` with Vitest unit tests (`npm test`) and a single portable Windows `.exe` build (`desktop/dist/JoniBoxManager.exe` via `electron-builder --win portable`).
-* Rewrite the Mobile Parent PWA in `pwa/` using **React 19 + TypeScript + Mantine UI v9 + TanStack Query + Vite**, outputting directly to `jonibox/web/` and integrated automatically into `deploy.ps1` (Step 1/5, `-SkipWebBuild` to bypass).
-* Upgrade `pwa/public/sw.js` (`jonibox-pwa-v5`) to **Network-First** for HTML navigation (`/`, `navigate`, `/manifest.webmanifest`) so updated deployments apply cleanly, keeping Cache-First for hashed Vite bundles and icons.
-* Remove all legacy artifacts: `jonibox_manager/`, `build_windows.ps1`, `JoniBoxManager.spec`, legacy `build/`/`dist/`, standalone vanilla JS PWA source files, desktop-only tests (`test_media_discovery.py`, `test_milestone4.py`, `test_milestone5.py`), and desktop-only entries in `requirements.txt`.
-* **Exit Criteria:** Desktop `.exe`, desktop Vitest suite, React PWA Vite build (`jonibox/web/`), and all remaining Pi Core / FastAPI / Kiosk Python tests pass cleanly with zero legacy `jonibox_manager` or `customtkinter` references.
+### Milestone 18: Electron + React + Mantine Desktop Rewrite, React Mobile PWA & Legacy Removal [DONE] *(Superseded by Cloud Architecture Phases C1–C8)*
+* Historical local-LAN milestone that temporarily replaced Python/CustomTkinter with Electron (`desktop/`) and React (`pwa/`). Both directories were cleanly removed in Phase `C8` once the `.NET 10` Cloud WebApp (`cloud/`) and `.NET 10` WPF Desktop Media-Importer (`desktop-v2/`) reached full feature parity.
+
+### Cloud Architecture v3.0 (Phases C1–C8) [DONE]
+Full architecture and phase breakdown in [`docs/CLOUD_WEBAPP_CONCEPT.md`](docs/CLOUD_WEBAPP_CONCEPT.md):
+* **Phase C1 (`[DONE]`):** `.NET 10` Cloud foundation (`cloud/JoniBox.Cloud.sln`), PostgreSQL 16 + EF Core schema, Keycloak OIDC + PKCE, Just-in-Time household provisioning, invite links, `QuotaService` (5 GiB default), MudBlazor dark-mode shell & PWA, Docker Compose stack.
+* **Phase C2 (`[DONE]`):** Device pairing (`/api/device/pairing/*`, `/pair`, 800×480 QR `PairingScreen`), `WSS /ws/device` gateway, `jonibox/cloud/` Python Device Agent, and Clean Break removal of Pi FastAPI (`jonibox/api/`), `jonibox/web/`, `setup_https.sh`, and `setup_smb.sh`.
+* **Phase C3 (`[DONE]`):** Live Dashboard, volume/config/alarm remote control with offline `SyncJobs` queueing, listening statistics, and device/household settings.
+* **Phase C4 (`[DONE]`):** Parent announcements (German TTS presets, custom text, mobile `MediaRecorder` voice clips via short-lived `EphemeralBlobs` + `StorageCleanupWorker`).
+* **Phase C5 (`[DONE]`):** Persistent multi-box cloud library (`Albums` ↔ `DeviceAlbums`), resumable `Range` + SHA-256 Pi album sync (`.staging/`), delta meta/cover updates, and Android Chrome Web NFC (`NDEFReader`).
+* **Phase C6 (`[DONE]`):** Browser 5 MiB chunked uploads (`chunkedUploader.js`), `TagLibSharp` + `ffprobe` `.m4b` chapter inspection, `SkiaSharp` 600×600 covers, `ffmpeg` ReplayGain 2.0, web radio builder (`RadioBrowserProvider`), and VPS slimming (zero `yt-dlp`/`deno` on VPS).
+* **Phase C7 (`[DONE]`):** Cloud Companion Importer API (`/api/importer/*`, `CompanionTokens` `jb_imp_...`) and slim `.NET 10 WPF` dark-theme Windows Media Importer (`desktop-v2/`).
+* **Phase C8 (`[DONE]`):** Removal of legacy `pwa/` & Electron `desktop/`, simplified `jonibox-install.sh` & `deploy.ps1` (no Samba/FastAPI), compact household/device Cloud Backup ZIP export & restore (`BackupService`, `/api/backup/*`, `Settings → Backup & Export`), test suite hardening (60 Cloud + 18 Importer + 135 Python tests), and updated `INSTALL.md`/`PROJECT.md`.
 
 ---
 
