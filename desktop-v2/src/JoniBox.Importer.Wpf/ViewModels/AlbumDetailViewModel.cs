@@ -3,6 +3,7 @@ using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using JoniBox.Importer.Core.Models;
+using JoniBox.Importer.Core.Providers;
 using JoniBox.Importer.Core.Services;
 using Microsoft.Win32;
 
@@ -28,15 +29,23 @@ public sealed partial class TrackRowViewModel : ObservableObject
     private string? _errorMessage;
 
     public bool IsAvailable => Model.IsAvailable;
+    public double RowOpacity => IsAvailable ? 1.0 : 0.48;
     public int DurationSeconds => Model.DurationSeconds;
     public string AvailabilityReason => Model.AvailabilityReason;
+    public string EffectiveTooltip => !string.IsNullOrWhiteSpace(ErrorMessage)
+        ? ErrorMessage!
+        : AvailabilityReason;
+
+    public string EffectiveStatusKey => !string.IsNullOrEmpty(Status)
+        ? Status
+        : (IsAvailable ? string.Empty : "locked");
 
     public string StatusText => Status switch
     {
         "active" => "Lädt …",
         "success" => "✓ Bereit",
         "error" => "✕ Fehler",
-        _ => IsAvailable ? "" : "Nicht verfügbar"
+        _ => IsAvailable ? "" : "🔒 Gesperrt"
     };
 
     public TrackRowViewModel(TrackItem model)
@@ -60,6 +69,12 @@ public sealed partial class TrackRowViewModel : ObservableObject
     partial void OnStatusChanged(string value)
     {
         OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(EffectiveStatusKey));
+    }
+
+    partial void OnErrorMessageChanged(string? value)
+    {
+        OnPropertyChanged(nameof(EffectiveTooltip));
     }
 }
 
@@ -69,6 +84,7 @@ public sealed partial class AlbumDetailViewModel : ObservableObject
 {
     private readonly ImportOrchestrator _orchestrator;
     private readonly CoverProcessor _coverProcessor;
+    private readonly MediaDiscoveryService _discoveryService;
     private CancellationTokenSource? _importCts;
     private AlbumDetail? _currentDetail;
 
@@ -109,6 +125,9 @@ public sealed partial class AlbumDetailViewModel : ObservableObject
     private bool _isImporting;
 
     [ObservableProperty]
+    private bool _isLoadingVersion;
+
+    [ObservableProperty]
     private bool _isLookingUpCover;
 
     [ObservableProperty]
@@ -128,16 +147,35 @@ public sealed partial class AlbumDetailViewModel : ObservableObject
     ];
 
     public ObservableCollection<TrackRowViewModel> Tracks { get; } = new();
+    public ObservableCollection<AlbumSearchResult> OtherVersions { get; } = new();
 
     public int SelectedTrackCount => Tracks.Count(t => t.IsAvailable && t.IsIncluded);
+    public int AvailableTrackCount => Tracks.Count(t => t.IsAvailable);
+    public int UnavailableTrackCount => Tracks.Count(t => !t.IsAvailable);
+    public bool HasUnavailableTracks => UnavailableTrackCount > 0;
+    public bool HasOtherVersions => OtherVersions.Count > 0;
+
+    public string UnavailableTracksWarningText
+    {
+        get
+        {
+            if (UnavailableTrackCount <= 0) return string.Empty;
+            var baseMsg = $"⚠️ {UnavailableTrackCount} von {Tracks.Count} Titeln sind auf YouTube Music derzeit gesperrt oder noch nicht veröffentlicht ({AvailableTrackCount} verfügbar).";
+            return HasOtherVersions
+                ? $"{baseMsg} Tipp: Prüfe die alternativen Versionen oben – oft ist dort die reguläre Edition vollständig verfügbar!"
+                : baseMsg;
+        }
+    }
 
     public AlbumDetailViewModel(
         ImportOrchestrator orchestrator,
         CoverProcessor coverProcessor,
+        MediaDiscoveryService discoveryService,
         CloudConnectionViewModel connection)
     {
         _orchestrator = orchestrator;
         _coverProcessor = coverProcessor;
+        _discoveryService = discoveryService;
         Connection = connection;
         _selectedBitrate = BitrateOptions[0];
     }
@@ -156,6 +194,12 @@ public sealed partial class AlbumDetailViewModel : ObservableObject
         CoverPreviewSource = detail.CustomCoverBytes is { Length: > 0 }
             ? detail.CustomCoverBytes
             : detail.CoverUrl;
+
+        OtherVersions.Clear();
+        foreach (var alt in detail.OtherVersions)
+        {
+            OtherVersions.Add(alt);
+        }
 
         Tracks.Clear();
         foreach (var trk in detail.Tracks)
@@ -176,6 +220,36 @@ public sealed partial class AlbumDetailViewModel : ObservableObject
         HasFailedTracks = false;
         Connection.ResetDeviceTagInputs();
         OnPropertyChanged(nameof(SelectedTrackCount));
+        OnPropertyChanged(nameof(AvailableTrackCount));
+        OnPropertyChanged(nameof(UnavailableTrackCount));
+        OnPropertyChanged(nameof(HasUnavailableTracks));
+        OnPropertyChanged(nameof(HasOtherVersions));
+        OnPropertyChanged(nameof(UnavailableTracksWarningText));
+    }
+
+    [RelayCommand]
+    private async Task OpenOtherVersionAsync(AlbumSearchResult? version)
+    {
+        if (version is null || IsImporting || IsLoadingVersion) return;
+        IsLoadingVersion = true;
+        try
+        {
+            var loaded = await _discoveryService.GetAlbumDetailAsync(version.ProviderId, version.ItemId);
+            if (string.IsNullOrWhiteSpace(loaded.CoverUrl) && !string.IsNullOrWhiteSpace(version.CoverUrl))
+            {
+                loaded.CoverUrl = version.CoverUrl;
+            }
+            LoadDetail(loaded);
+            ToastRequested?.Invoke("info", $"Alternative Version „{loaded.Title}“ geladen ({AvailableTrackCount}/{Tracks.Count} Titel verfügbar).");
+        }
+        catch (Exception ex)
+        {
+            ToastRequested?.Invoke("error", $"Alternative Version konnte nicht geladen werden: {ex.Message}");
+        }
+        finally
+        {
+            IsLoadingVersion = false;
+        }
     }
 
     partial void OnAudiobookChanged(bool value)

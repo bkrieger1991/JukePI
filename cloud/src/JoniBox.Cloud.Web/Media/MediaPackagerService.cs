@@ -704,7 +704,7 @@ public sealed partial class MediaPackagerService : IMediaPackagerService
             // 4. Compute SHA-256 manifest & exact TotalBytes after packaging/tagging
             var manifest = await ComputeDirectoryManifestAsync(albumFullDir, cancellationToken);
             var totalBytes = manifest.Files.Sum(f => f.Size);
-            var folderSlug = await AllocateUniqueFolderSlugAsync(householdId, cleanTitle, albumId, cancellationToken);
+            var folderSlug = await AllocateUniqueFolderSlugAsync(householdId, cleanArtist, cleanTitle, albumId, isRadio: false, cancellationToken);
 
             var now = DateTimeOffset.UtcNow;
             var album = new Album
@@ -985,7 +985,7 @@ public sealed partial class MediaPackagerService : IMediaPackagerService
 
                 var manifest = await ComputeDirectoryManifestAsync(albumFullDir, cancellationToken);
                 var totalBytes = manifest.Files.Sum(f => f.Size);
-                var folderSlug = await AllocateUniqueFolderSlugAsync(householdId, cleanTitle, albumId, cancellationToken);
+                var folderSlug = await AllocateUniqueFolderSlugAsync(householdId, cleanArtist, cleanTitle, albumId, isRadio: false, cancellationToken);
 
                 var now = DateTimeOffset.UtcNow;
                 var album = new Album
@@ -1204,7 +1204,7 @@ public sealed partial class MediaPackagerService : IMediaPackagerService
 
             var manifest = await ComputeDirectoryManifestAsync(albumFullDir, cancellationToken);
             var totalBytes = manifest.Files.Sum(f => f.Size);
-            var folderSlug = await AllocateUniqueFolderSlugAsync(householdId, $"radio-{cleanTitle}", albumId, cancellationToken);
+            var folderSlug = await AllocateUniqueFolderSlugAsync(householdId, artist: null, cleanTitle, albumId, isRadio: true, cancellationToken);
 
             var now = DateTimeOffset.UtcNow;
             var album = new Album
@@ -1372,21 +1372,82 @@ public sealed partial class MediaPackagerService : IMediaPackagerService
         return CoverImageProcessor.GenerateFallbackCover(title, artist, isRadio);
     }
 
-    private async Task<string> AllocateUniqueFolderSlugAsync(
-        Guid householdId,
-        string title,
-        Guid albumId,
-        CancellationToken cancellationToken)
+    public static string BuildAlbumFolderSlug(string? artist, string title, Guid albumId, bool isRadio = false)
     {
-        var baseSlug = SlugInvalidCharsRegex().Replace(title.ToLowerInvariant(), "-").Trim('-');
-        if (string.IsNullOrWhiteSpace(baseSlug))
+        var titleSlug = SlugifySegment(title, maxLength: 44);
+        if (string.IsNullOrWhiteSpace(titleSlug))
         {
-            baseSlug = "album";
+            titleSlug = isRadio ? "webradio" : "album";
         }
+
+        string baseSlug;
+        if (isRadio)
+        {
+            baseSlug = titleSlug.StartsWith("radio-", StringComparison.Ordinal)
+                ? titleSlug
+                : $"radio-{titleSlug}";
+        }
+        else
+        {
+            var cleanArtist = (artist ?? string.Empty).Trim();
+            var isGenericArtist = string.IsNullOrWhiteSpace(cleanArtist) ||
+                                  cleanArtist.Equals("Unbekannter Künstler", StringComparison.OrdinalIgnoreCase) ||
+                                  cleanArtist.Equals("Unknown Artist", StringComparison.OrdinalIgnoreCase);
+
+            var artistSlug = isGenericArtist ? string.Empty : SlugifySegment(cleanArtist, maxLength: 36);
+            if (!string.IsNullOrEmpty(artistSlug) &&
+                !titleSlug.StartsWith(artistSlug, StringComparison.Ordinal))
+            {
+                baseSlug = $"{artistSlug}-{titleSlug}";
+            }
+            else
+            {
+                baseSlug = titleSlug;
+            }
+        }
+
         if (baseSlug.Length > 80)
         {
             baseSlug = baseSlug[..80].TrimEnd('-');
         }
+
+        // UUIDv7 carries random bits in its trailing hex digits -> readable + collision-proof
+        var albumHex = albumId.ToString("N");
+        var randomSuffix = albumHex[^6..];
+        return $"{baseSlug}-{randomSuffix}";
+    }
+
+    private static string SlugifySegment(string? raw, int maxLength)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return string.Empty;
+        }
+
+        var normalized = raw.Trim().ToLowerInvariant()
+            .Replace("ä", "ae", StringComparison.Ordinal)
+            .Replace("ö", "oe", StringComparison.Ordinal)
+            .Replace("ü", "ue", StringComparison.Ordinal)
+            .Replace("ß", "ss", StringComparison.Ordinal);
+
+        var slug = SlugInvalidCharsRegex().Replace(normalized, "-").Trim('-');
+        if (slug.Length > maxLength)
+        {
+            slug = slug[..maxLength].TrimEnd('-');
+        }
+
+        return slug;
+    }
+
+    private async Task<string> AllocateUniqueFolderSlugAsync(
+        Guid householdId,
+        string? artist,
+        string title,
+        Guid albumId,
+        bool isRadio,
+        CancellationToken cancellationToken)
+    {
+        var candidate = BuildAlbumFolderSlug(artist, title, albumId, isRadio);
 
         await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
         var existing = await db.Albums
@@ -1396,14 +1457,12 @@ public sealed partial class MediaPackagerService : IMediaPackagerService
             .ToListAsync(cancellationToken);
 
         var set = existing.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (!set.Contains(baseSlug))
+        if (!set.Contains(candidate))
         {
-            return baseSlug;
+            return candidate;
         }
 
-        var suffix = albumId.ToString("N")[..6];
-        var candidate = $"{baseSlug}-{suffix}";
-        return !set.Contains(candidate) ? candidate : $"{baseSlug}-{Guid.NewGuid():N}"[..Math.Min(120, baseSlug.Length + 33)];
+        return $"{candidate}-{Guid.NewGuid().ToString("N")[..6]}";
     }
 
     private static async Task<AlbumManifestDto> ComputeDirectoryManifestAsync(

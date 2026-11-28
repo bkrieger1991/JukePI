@@ -131,6 +131,73 @@
                     </Grid>
                 </Border>
 
+                <!-- Alternative Versions Card (e.g. Standard vs Deluxe on YouTube Music) -->
+                <Border Style="{StaticResource CardBorder}"
+                        Margin="0,0,0,12"
+                        Visibility="{Binding HasOtherVersions, Converter={StaticResource BoolToVis}}">
+                    <StackPanel>
+                        <StackPanel Margin="0,0,0,10">
+                            <TextBlock Text="Alternative Versionen dieses Albums"
+                                       FontSize="14"
+                                       FontWeight="Bold" />
+                            <TextBlock Text="YouTube Music fasst mehrere Editionen (z. B. Standard &amp; Deluxe) oft zusammen. Klicke eine andere Version an, um sie direkt zu laden:"
+                                       FontSize="12"
+                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                       Margin="0,2,0,0" />
+                        </StackPanel>
+
+                        <ItemsControl ItemsSource="{Binding OtherVersions}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource AlbumCardButton}"
+                                            Width="320"
+                                            Margin="0,0,10,6"
+                                            Padding="10"
+                                            Command="{Binding DataContext.OpenOtherVersionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="52" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <Border Grid.Column="0"
+                                                    Width="52"
+                                                    Height="52"
+                                                    CornerRadius="6"
+                                                    Background="{StaticResource BgCanvasBrush}"
+                                                    BorderBrush="{StaticResource BorderDefaultBrush}"
+                                                    BorderThickness="1"
+                                                    ClipToBounds="True">
+                                                <Image Source="{Binding CoverUrl, Converter={StaticResource ImgConverter}}"
+                                                       Stretch="UniformToFill" />
+                                            </Border>
+
+                                            <StackPanel Grid.Column="1" Margin="10,0,8,0" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding Artist}" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+
+                                            <TextBlock Grid.Column="2"
+                                                       Text="Öffnen →"
+                                                       FontSize="11.5"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{StaticResource PrimaryHoverBrush}"
+                                                       VerticalAlignment="Center" />
+                                        </Grid>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
                 <!-- Target JoniBoxen & NFC-Kachel Card -->
                 <Border Style="{StaticResource CardBorder}" Margin="0,0,0,12">
                     <StackPanel>
@@ -247,6 +314,19 @@
                             </StackPanel>
                         </Grid>
 
+                        <Border Margin="0,0,0,10"
+                                Padding="12,9"
+                                CornerRadius="8"
+                                Background="{StaticResource WarningSubtleBrush}"
+                                BorderBrush="{StaticResource WarningBrush}"
+                                BorderThickness="1"
+                                Visibility="{Binding HasUnavailableTracks, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="{Binding UnavailableTracksWarningText}"
+                                       FontSize="12"
+                                       Foreground="#FCD34D"
+                                       TextWrapping="Wrap" />
+                        </Border>
+
                         <ItemsControl ItemsSource="{Binding Tracks}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
@@ -255,14 +335,15 @@
                                             BorderThickness="1"
                                             CornerRadius="7"
                                             Padding="10,6"
-                                            Margin="0,0,0,5">
+                                            Margin="0,0,0,5"
+                                            Opacity="{Binding RowOpacity}">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="30" />
                                                 <ColumnDefinition Width="34" />
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="64" />
-                                                <ColumnDefinition Width="90" />
+                                                <ColumnDefinition Width="104" />
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
 
@@ -280,6 +361,7 @@
 
                                             <TextBox Grid.Column="2"
                                                      Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}"
+                                                     IsEnabled="{Binding IsAvailable}"
                                                      Padding="8,5"
                                                      FontSize="12.5"
                                                      Margin="0,0,8,0" />
@@ -294,8 +376,8 @@
 
                                             <TextBlock Grid.Column="4"
                                                        Text="{Binding StatusText}"
-                                                       ToolTip="{Binding ErrorMessage}"
-                                                       Foreground="{Binding Status, Converter={StaticResource TrackStatusBrush}}"
+                                                       ToolTip="{Binding EffectiveTooltip}"
+                                                       Foreground="{Binding EffectiveStatusKey, Converter={StaticResource TrackStatusBrush}}"
                                                        FontSize="11.5"
                                                        FontWeight="SemiBold"
                                                        VerticalAlignment="Center" />

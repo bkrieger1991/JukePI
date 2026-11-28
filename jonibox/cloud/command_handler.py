@@ -172,7 +172,7 @@ class CommandHandler:
 
     def handle_command(self, command: CloudEnvelope) -> CloudEnvelope:
         """Dispatch a CloudEnvelope command to the matching subsystem method."""
-        action = command.action
+        action = str(command.action or "").strip().upper()
         payload = command.payload if isinstance(command.payload, dict) else {}
 
         try:

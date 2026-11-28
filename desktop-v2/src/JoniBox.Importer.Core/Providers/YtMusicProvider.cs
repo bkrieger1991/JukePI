@@ -160,7 +160,48 @@ public sealed partial class YtMusicProvider
             browseId = cleanId
         }, cancellationToken);
 
-        return ParseArtistDiscography(doc.RootElement, includeSingles);
+        var (inlineResults, moreEndpoints, defaultArtist) = ParseArtistDiscographyWithMore(doc.RootElement, includeSingles);
+        if (moreEndpoints.Count == 0)
+        {
+            return inlineResults;
+        }
+
+        var merged = new List<AlbumSearchResult>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var (browseId, browseParams, isSingleSec) in moreEndpoints)
+        {
+            try
+            {
+                object payload = string.IsNullOrEmpty(browseParams)
+                    ? new { context = BuildContext(), browseId }
+                    : new { context = BuildContext(), browseId, @params = browseParams };
+
+                using var moreDoc = await PostInnerTubeAsync(BrowseEndpoint, payload, cancellationToken);
+                foreach (var card in FindAllByPropertyName(moreDoc.RootElement, "musicTwoRowItemRenderer"))
+                {
+                    var item = MapTwoRowAlbumCard(card, defaultArtist, isSingleSec, badgeOverride: null);
+                    if (item is not null && seen.Add(item.ItemId))
+                    {
+                        merged.Add(item);
+                    }
+                }
+            }
+            catch
+            {
+                // Fall back to inline items below
+            }
+        }
+
+        foreach (var inline in inlineResults)
+        {
+            if (seen.Add(inline.ItemId))
+            {
+                merged.Add(inline);
+            }
+        }
+
+        return merged;
     }
 
     public async Task<AlbumDetail> GetAlbumDetailAsync(string itemIdOrUrl, CancellationToken cancellationToken = default)
@@ -296,7 +337,16 @@ public sealed partial class YtMusicProvider
 
     public static IReadOnlyList<AlbumSearchResult> ParseArtistDiscography(JsonElement root, bool includeSingles)
     {
+        return ParseArtistDiscographyWithMore(root, includeSingles).Albums;
+    }
+
+    private static (
+        IReadOnlyList<AlbumSearchResult> Albums,
+        List<(string BrowseId, string? Params, bool IsSingle)> MoreEndpoints,
+        string DefaultArtist) ParseArtistDiscographyWithMore(JsonElement root, bool includeSingles)
+    {
         var results = new List<AlbumSearchResult>();
+        var moreEndpoints = new List<(string BrowseId, string? Params, bool IsSingle)>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
         // Extract artist name from header if available
@@ -310,11 +360,29 @@ public sealed partial class YtMusicProvider
         foreach (var shelf in FindAllByPropertyName(root, "musicCarouselShelfRenderer"))
         {
             var headerText = string.Empty;
+            string? moreBrowseId = null;
+            string? moreParams = null;
+
             if (shelf.TryGetProperty("header", out var hdr))
             {
                 foreach (var basic in FindAllByPropertyName(hdr, "musicCarouselShelfBasicHeaderRenderer"))
                 {
                     headerText = ExtractRunsText(basic, "title").ToLowerInvariant();
+                    if (basic.TryGetProperty("moreContentButton", out var mcb))
+                    {
+                        foreach (var be in FindAllByPropertyName(mcb, "browseEndpoint"))
+                        {
+                            if (be.TryGetProperty("browseId", out var bid) && bid.ValueKind == JsonValueKind.String)
+                            {
+                                moreBrowseId = bid.GetString();
+                                if (be.TryGetProperty("params", out var p) && p.ValueKind == JsonValueKind.String)
+                                {
+                                    moreParams = p.GetString();
+                                }
+                                break;
+                            }
+                        }
+                    }
                     break;
                 }
             }
@@ -323,34 +391,56 @@ public sealed partial class YtMusicProvider
             var isSingleSec = headerText.Contains("single") || headerText.Contains("ep");
             if (!isAlbumSec && !(includeSingles && isSingleSec)) continue;
 
+            if (!string.IsNullOrWhiteSpace(moreBrowseId))
+            {
+                moreEndpoints.Add((moreBrowseId, moreParams, isSingleSec));
+            }
+
             foreach (var card in FindAllByPropertyName(shelf, "musicTwoRowItemRenderer"))
             {
-                var browseId = ExtractBrowseId(card);
-                if (string.IsNullOrEmpty(browseId) || !seen.Add(browseId)) continue;
-
-                var title = ExtractRunsText(card, "title");
-                if (string.IsNullOrEmpty(title)) continue;
-
-                var subtitle = ExtractRunsText(card, "subtitle");
-                var yearMatch = YearRegex().Match(subtitle.Split('•').Select(s => s.Trim()).FirstOrDefault(s => YearRegex().IsMatch(s)) ?? string.Empty);
-
-                results.Add(new AlbumSearchResult
+                var mapped = MapTwoRowAlbumCard(card, defaultArtist, isSingleSec, badgeOverride: null);
+                if (mapped is not null && seen.Add(mapped.ItemId))
                 {
-                    ProviderId = "ytmusic",
-                    ItemId = browseId,
-                    SourceUrl = $"https://music.youtube.com/browse/{browseId}",
-                    Title = title,
-                    Artist = string.IsNullOrEmpty(defaultArtist) ? "Unbekannter Künstler" : defaultArtist,
-                    ItemType = isSingleSec ? "single" : "album",
-                    Year = yearMatch.Success ? yearMatch.Value : null,
-                    CoverUrl = ExtractBestThumbnail(card, 300),
-                    AudiobookDefault = false,
-                    BadgeLabel = isSingleSec ? "YT Music • Single/EP" : "YT Music"
-                });
+                    results.Add(mapped);
+                }
             }
         }
 
-        return results;
+        return (results, moreEndpoints, defaultArtist);
+    }
+
+    private static AlbumSearchResult? MapTwoRowAlbumCard(
+        JsonElement card,
+        string defaultArtist,
+        bool isSingleSec,
+        string? badgeOverride)
+    {
+        var browseId = ExtractBrowseId(card);
+        if (string.IsNullOrEmpty(browseId)) return null;
+
+        var title = ExtractRunsText(card, "title");
+        if (string.IsNullOrEmpty(title)) return null;
+
+        var subRuns = ExtractRunsList(card, "subtitle");
+        var (subArtist, year, subType) = ParseSubtitleMeta(subRuns);
+        var effectiveArtist = subArtist != "Unbekannter Künstler"
+            ? subArtist
+            : (string.IsNullOrEmpty(defaultArtist) ? "Unbekannter Künstler" : defaultArtist);
+        var effectiveType = isSingleSec ? "single" : subType;
+
+        return new AlbumSearchResult
+        {
+            ProviderId = "ytmusic",
+            ItemId = browseId,
+            SourceUrl = $"https://music.youtube.com/browse/{browseId}",
+            Title = title,
+            Artist = effectiveArtist,
+            ItemType = effectiveType,
+            Year = year,
+            CoverUrl = ExtractBestThumbnail(card, 300),
+            AudiobookDefault = false,
+            BadgeLabel = badgeOverride ?? (effectiveType == "single" ? "YT Music • Single/EP" : "YT Music")
+        };
     }
 
     public static AlbumDetail ParseAlbumOrPlaylistBrowse(JsonElement root, string kind, string id)
@@ -404,7 +494,23 @@ public sealed partial class YtMusicProvider
             if (string.IsNullOrWhiteSpace(trackArtist)) trackArtist = artist;
 
             var durationSec = ExtractDurationFromFixedColumns(item);
-            var available = !string.IsNullOrEmpty(videoId);
+
+            // Detect greyed-out / pre-release / locked tracks accurately:
+            // YouTube Music still populates playlistItemData.videoId on locked pre-release tracks,
+            // but marks them with MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT and omits watchEndpoints.
+            var displayPolicy = item.TryGetProperty("musicItemRendererDisplayPolicy", out var dpEl) &&
+                                dpEl.ValueKind == JsonValueKind.String
+                ? dpEl.GetString() ?? string.Empty
+                : string.Empty;
+            var isGreyedOut = displayPolicy.Contains("GREY_OUT", StringComparison.OrdinalIgnoreCase) ||
+                              displayPolicy.Contains("UNAVAILABLE", StringComparison.OrdinalIgnoreCase);
+            var hasOverlay = item.TryGetProperty("overlay", out _);
+            var hasWatchEndpoint = FindAllByPropertyName(item, "watchEndpoint").Any();
+
+            var available = !string.IsNullOrEmpty(videoId) && !isGreyedOut && (!hasOverlay || hasWatchEndpoint);
+            var reason = available
+                ? string.Empty
+                : (isGreyedOut ? "Gesperrt oder noch nicht veröffentlicht" : "Auf YouTube Music nicht verfügbar");
 
             tracks.Add(new TrackItem
             {
@@ -412,10 +518,41 @@ public sealed partial class YtMusicProvider
                 Title = trackTitle,
                 Artist = trackArtist,
                 DurationSeconds = durationSec,
-                DownloadRef = videoId,
+                DownloadRef = available ? videoId : string.Empty,
                 IsAvailable = available,
-                AvailabilityReason = available ? string.Empty : "Auf YouTube Music nicht verfügbar"
+                AvailabilityReason = reason
             });
+        }
+
+        // Extract "Other versions" / alternative editions carousel (e.g. Standard vs Deluxe edition)
+        var otherVersions = new List<AlbumSearchResult>();
+        var seenVersions = new HashSet<string>(StringComparer.Ordinal) { id };
+
+        foreach (var shelf in FindAllByPropertyName(root, "musicCarouselShelfRenderer"))
+        {
+            var shelfTitle = string.Empty;
+            if (shelf.TryGetProperty("header", out var hdr))
+            {
+                foreach (var basic in FindAllByPropertyName(hdr, "musicCarouselShelfBasicHeaderRenderer"))
+                {
+                    shelfTitle = ExtractRunsText(basic, "title").ToLowerInvariant();
+                    break;
+                }
+            }
+
+            var isOtherVersionsShelf = shelfTitle.Contains("other version") ||
+                                       shelfTitle.Contains("andere version") ||
+                                       shelfTitle.Contains("weitere version");
+            if (!isOtherVersionsShelf) continue;
+
+            foreach (var card in FindAllByPropertyName(shelf, "musicTwoRowItemRenderer"))
+            {
+                var mapped = MapTwoRowAlbumCard(card, artist, isSingleSec: false, badgeOverride: "Alternative Version");
+                if (mapped is not null && seenVersions.Add(mapped.ItemId))
+                {
+                    otherVersions.Add(mapped);
+                }
+            }
         }
 
         return new AlbumDetail
@@ -431,6 +568,7 @@ public sealed partial class YtMusicProvider
             Year = year,
             CoverUrl = coverUrl,
             Tracks = tracks,
+            OtherVersions = otherVersions,
             AudiobookDefault = false
         };
     }

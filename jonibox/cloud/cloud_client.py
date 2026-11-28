@@ -28,7 +28,7 @@ from jonibox.config_manager import ConfigManager, resolve_music_dir
 
 logger = logging.getLogger(__name__)
 
-SOFTWARE_VERSION: str = "3.0.0"
+SOFTWARE_VERSION: str = "3.1.0"
 BACKOFF_SCHEDULE_SECONDS: tuple[float, ...] = (1.0, 2.0, 5.0, 10.0, 30.0, 60.0)
 
 

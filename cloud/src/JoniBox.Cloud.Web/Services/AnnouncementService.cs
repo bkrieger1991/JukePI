@@ -213,9 +213,9 @@ public sealed class AnnouncementService : IAnnouncementService
 
         if (ack.Ok != true)
         {
-            var errorMessage = string.IsNullOrWhiteSpace(ack.Error)
-                ? "Die Durchsage konnte auf der JoniBox nicht gestartet werden."
-                : ack.Error;
+            var errorMessage = FormatAnnouncementAckError(
+                ack.Error,
+                "Die Durchsage konnte auf der JoniBox nicht gestartet werden.");
             return new AnnouncementResult(false, errorMessage, HttpStatusCode: StatusCodes.Status400BadRequest);
         }
 
@@ -360,9 +360,9 @@ public sealed class AnnouncementService : IAnnouncementService
         if (ack.Ok != true)
         {
             await DeleteBlobNowAsync(blobId, targetPath, cancellationToken);
-            var errorMessage = string.IsNullOrWhiteSpace(ack.Error)
-                ? "Die Sprachnachricht konnte auf der JoniBox nicht abgespielt werden."
-                : ack.Error;
+            var errorMessage = FormatAnnouncementAckError(
+                ack.Error,
+                "Die Sprachnachricht konnte auf der JoniBox nicht abgespielt werden.");
             return new AnnouncementResult(false, errorMessage, HttpStatusCode: StatusCodes.Status400BadRequest);
         }
 
@@ -483,6 +483,21 @@ public sealed class AnnouncementService : IAnnouncementService
 
         fullPath = candidate;
         return true;
+    }
+
+    private static string FormatAnnouncementAckError(string? ackError, string fallback)
+    {
+        if (string.IsNullOrWhiteSpace(ackError))
+        {
+            return fallback;
+        }
+
+        if (ackError.Contains("Unsupported command action:", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"Die Software auf der JoniBox unterstützt diesen Durchsage-Befehl noch nicht ({ackError.Trim()}). Bitte aktualisiere den Raspberry Pi mit deploy.ps1 und starte den Dienst neu.";
+        }
+
+        return ackError.Trim();
     }
 
     private static (string? Extension, string? NormalizedMime) ResolveAudioFormat(string? fileName, string? contentType)

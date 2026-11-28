@@ -89,6 +89,7 @@ public sealed class TrackStatusBrushConverter : IValueConverter
     private static readonly Brush DefaultBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#64748B"));
     private static readonly Brush ActiveBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#4694F5"));
     private static readonly Brush SuccessBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#22C55E"));
+    private static readonly Brush WarningBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F59E0B"));
     private static readonly Brush ErrorBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#EF4444"));
 
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
@@ -96,6 +97,7 @@ public sealed class TrackStatusBrushConverter : IValueConverter
         {
             "active" => ActiveBrush,
             "success" => SuccessBrush,
+            "locked" => WarningBrush,
             "error" => ErrorBrush,
             _ => DefaultBrush
         };

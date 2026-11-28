@@ -243,6 +243,8 @@ public sealed class PhaseC7ImporterApiTests : IClassFixture<WebAppIntegrationTes
             var album = await db.Albums.AsNoTracking().FirstAsync(a => a.Id == committedAlbumId);
             Assert.Equal("Pumuckl Folge 1", album.Title);
             Assert.Equal("Ellis Kaut", album.Artist);
+            Assert.StartsWith("ellis-kaut-pumuckl-folge-1-", album.FolderSlug);
+            Assert.EndsWith(committedAlbumId.ToString("N")[^6..], album.FolderSlug);
             Assert.True(album.Audiobook);
             Assert.Contains("01 - Spuk in der Werkstatt.mp3", album.ManifestJson);
             Assert.Contains("cover.jpg", album.ManifestJson);
@@ -297,6 +299,28 @@ public sealed class PhaseC7ImporterApiTests : IClassFixture<WebAppIntegrationTes
             var revokedResp = await client.SendAsync(revokedReq);
             Assert.Equal(HttpStatusCode.Unauthorized, revokedResp.StatusCode);
         }
+    }
+
+    [Fact]
+    public void BuildAlbumFolderSlug_IncludesArtistTitleUmlautsAndRandomHexSuffix()
+    {
+        var id1 = Guid.Parse("0195a8f2-1234-7000-8000-abcdef123456");
+        var id2 = Guid.Parse("0195a8f2-1234-7000-8000-abcdef999999");
+
+        var slug1 = Web.Media.MediaPackagerService.BuildAlbumFolderSlug("Sabaton", "Legends", id1);
+        var slug2 = Web.Media.MediaPackagerService.BuildAlbumFolderSlug("Sabaton", "Legends", id2);
+        Assert.Equal("sabaton-legends-123456", slug1);
+        Assert.Equal("sabaton-legends-999999", slug2);
+        Assert.NotEqual(slug1, slug2);
+
+        var umlautSlug = Web.Media.MediaPackagerService.BuildAlbumFolderSlug("Brüder Grimm", "Märchen für Groß & Klein", id1);
+        Assert.Equal("brueder-grimm-maerchen-fuer-gross-klein-123456", umlautSlug);
+
+        var unknownArtistSlug = Web.Media.MediaPackagerService.BuildAlbumFolderSlug("Unbekannter Künstler", "Kinderlieder", id1);
+        Assert.Equal("kinderlieder-123456", unknownArtistSlug);
+
+        var radioSlug = Web.Media.MediaPackagerService.BuildAlbumFolderSlug(null, "Die Maus Radio", id1, isRadio: true);
+        Assert.Equal("radio-die-maus-radio-123456", radioSlug);
     }
 
     [Fact]

@@ -50,6 +50,7 @@ public sealed class AlbumDetail
     public string? CoverUrl { get; set; }
     public byte[]? CustomCoverBytes { get; set; }
     public List<TrackItem> Tracks { get; set; } = new();
+    public List<AlbumSearchResult> OtherVersions { get; set; } = new();
     public bool AudiobookDefault { get; set; }
     public bool SupportsChapterSplit { get; set; }
     public bool ChapterSplitEnabled { get; set; } = true;

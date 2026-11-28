@@ -203,6 +203,111 @@ public sealed class ProvidersTests
     }
 
     [Fact]
+    public void YtMusicProvider_DetectsGreyedOutLockedTracksAndExtractsOtherVersionsShelf()
+    {
+        using var deluxeBrowse = JsonDocument.Parse("""
+            {
+              "contents": {
+                "twoColumnBrowseResultsRenderer": {
+                  "tabs": [{
+                    "tabRenderer": {
+                      "content": {
+                        "sectionListRenderer": {
+                          "contents": [{
+                            "musicResponsiveHeaderRenderer": {
+                              "title": { "runs": [{ "text": "Legends (Deluxe)" }] },
+                              "straplineTextOne": { "runs": [{ "text": "Sabaton" }] },
+                              "subtitle": { "runs": [{ "text": "Album" }, { "text": "•" }, { "text": "2027" }] }
+                            }
+                          }]
+                        }
+                      }
+                    }
+                  }],
+                  "secondaryContents": {
+                    "sectionListRenderer": {
+                      "contents": [
+                        {
+                          "musicShelfRenderer": {
+                            "contents": [
+                              {
+                                "musicResponsiveListItemRenderer": {
+                                  "playlistItemData": { "videoId": "locked_vid_1" },
+                                  "musicItemRendererDisplayPolicy": "MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT",
+                                  "overlay": { "musicItemThumbnailOverlayRenderer": {} },
+                                  "flexColumns": [
+                                    { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Templars" }] } } }
+                                  ]
+                                }
+                              },
+                              {
+                                "musicResponsiveListItemRenderer": {
+                                  "playlistItemData": { "videoId": "playable_vid_2" },
+                                  "overlay": {
+                                    "musicItemThumbnailOverlayRenderer": {
+                                      "content": {
+                                        "musicPlayButtonRenderer": {
+                                          "playNavigationEndpoint": {
+                                            "watchEndpoint": { "videoId": "playable_vid_2" }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "flexColumns": [
+                                    { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Berserker" }] } } }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "musicCarouselShelfRenderer": {
+                            "header": {
+                              "musicCarouselShelfBasicHeaderRenderer": {
+                                "title": { "runs": [{ "text": "Other versions" }] }
+                              }
+                            },
+                            "contents": [
+                              {
+                                "musicTwoRowItemRenderer": {
+                                  "title": { "runs": [{ "text": "Legends" }] },
+                                  "subtitle": { "runs": [{ "text": "Album" }, { "text": " • " }, { "text": "Sabaton" }] },
+                                  "navigationEndpoint": { "browseEndpoint": { "browseId": "MPREb_4WwpAnWUFsI" } }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+            """);
+
+        var detail = YtMusicProvider.ParseAlbumOrPlaylistBrowse(deluxeBrowse.RootElement, "album", "MPREb_M2cG4mN3tVP");
+        Assert.Equal(2, detail.Tracks.Count);
+
+        // Track 1 is greyed out / locked despite having playlistItemData.videoId
+        Assert.False(detail.Tracks[0].IsAvailable);
+        Assert.Equal(string.Empty, detail.Tracks[0].DownloadRef);
+        Assert.Contains("Gesperrt", detail.Tracks[0].AvailabilityReason);
+
+        // Track 2 has watchEndpoint and no GREY_OUT policy -> available
+        Assert.True(detail.Tracks[1].IsAvailable);
+        Assert.Equal("playable_vid_2", detail.Tracks[1].DownloadRef);
+
+        // "Other versions" shelf exposes the standard "Legends" album
+        Assert.Single(detail.OtherVersions);
+        Assert.Equal("MPREb_4WwpAnWUFsI", detail.OtherVersions[0].ItemId);
+        Assert.Equal("Legends", detail.OtherVersions[0].Title);
+        Assert.Equal("Sabaton", detail.OtherVersions[0].Artist);
+    }
+
+    [Fact]
     public void UniversalLinkProvider_ParsesYtdlpChaptersForChapterSplit()
     {
         const string json = """
