@@ -231,7 +231,15 @@ fi
 if [ -d "$EXTRACT_DIR/scripts" ]; then
   mkdir -p "$APP_DIR/scripts"
   cp -a "$EXTRACT_DIR/scripts/." "$APP_DIR/scripts/"
-  chmod +x "$APP_DIR/scripts/"*.sh 2>/dev/null || true
+  for sh_f in "$APP_DIR/scripts/"*.sh; do
+    if [ -f "$sh_f" ]; then
+      tr -d '\r' < "$sh_f" > "${sh_f}.tmp" && mv "${sh_f}.tmp" "$sh_f"
+      chmod +x "$sh_f"
+    fi
+  done
+  if [ -f "$APP_DIR/scripts/uninstall.sh" ]; then
+    ln -sfn "$APP_DIR/scripts/uninstall.sh" "$APP_DIR/uninstall.sh"
+  fi
 fi
 if [ -f "$EXTRACT_DIR/jukepi-install.sh" ]; then
   tr -d '\r' < "$EXTRACT_DIR/jukepi-install.sh" > "$APP_DIR/jukepi-install.sh"

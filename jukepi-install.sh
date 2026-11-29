@@ -613,6 +613,10 @@ fi
 if [[ -f "$APP_DIR/scripts/setup_piper.sh" ]]; then
   run_root chmod +x "$APP_DIR/scripts/setup_piper.sh"
 fi
+if [[ -f "$APP_DIR/scripts/uninstall.sh" ]]; then
+  run_root chmod +x "$APP_DIR/scripts/uninstall.sh"
+  run_root ln -sfn "$APP_DIR/scripts/uninstall.sh" "$APP_DIR/uninstall.sh"
+fi
 
 SUDOERS_TMP="$(mktemp)"
 cat > "$SUDOERS_TMP" <<EOF
