@@ -58,9 +58,12 @@
         <Grid Grid.Row="1" ColumnDefinitions="*,74">
             <ScrollViewer x:Name="TrackScroller"
                           Grid.Column="0"
+                          Background="Transparent"
+                          BringIntoViewOnFocusChange="False"
                           VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled">
-                <ItemsControl ItemsSource="{Binding TrackListItems}">
+                <ItemsControl ItemsSource="{Binding TrackListItems}"
+                              Background="Transparent">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:TrackListItemViewModel">
                             <Button Height="60"
