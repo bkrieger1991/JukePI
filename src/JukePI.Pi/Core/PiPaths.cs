@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -5,36 +6,24 @@ namespace JukePI.Pi.Core;
 
 public static class PiVersion
 {
-    public const string FallbackVersion = "3.2.0";
-
     public static string Current { get; } = ReadVersion();
 
     private static string ReadVersion()
     {
-        var candidates = new[]
+        var assembly = typeof(PiVersion).Assembly;
+        var info = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (!string.IsNullOrWhiteSpace(info))
         {
-            Path.Combine(AppContext.BaseDirectory, "version.txt"),
-            Path.Combine(PiPaths.FindRepoRoot() ?? AppContext.BaseDirectory, "jukepi", "version.txt")
-        };
-
-        foreach (var path in candidates)
-        {
-            try
-            {
-                if (File.Exists(path))
-                {
-                    var text = File.ReadAllText(path, Encoding.UTF8).Trim();
-                    if (!string.IsNullOrEmpty(text))
-                        return text;
-                }
-            }
-            catch
-            {
-                // Ignore read errors and fall back
-            }
+            var clean = info.Split('+', 2)[0].Trim();
+            if (!string.IsNullOrEmpty(clean))
+                return clean;
         }
 
-        return FallbackVersion;
+        var v = assembly.GetName().Version;
+        if (v is not null)
+            return $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}";
+
+        return "0.0.0";
     }
 }
 

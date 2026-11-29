@@ -4,6 +4,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Xml.Linq;
 using JukePI.Pi.Cloud;
 using JukePI.Pi.Core;
 using JukePI.Shared.Protocol;
@@ -204,5 +205,55 @@ public sealed class CloudAndSyncTests : IDisposable
             targetVersion: "3.2.2",
             expectedSha256: new string('a', 64)));
         Assert.Equal("CHECKSUM_MISMATCH", badEx.ErrorCode);
+    }
+
+    [Fact]
+    public void PiVersion_MatchesCsprojVersionAndHasNoBuildMetadata()
+    {
+        var repoRoot = PiPaths.FindRepoRoot();
+        Assert.False(string.IsNullOrWhiteSpace(repoRoot));
+
+        var csprojPath = Path.Combine(repoRoot!, "src", "JukePI.Pi", "JukePI.Pi.csproj");
+        Assert.True(File.Exists(csprojPath), $"Expected csproj at {csprojPath}");
+
+        var doc = XDocument.Load(csprojPath);
+        var csprojVersion = doc.Descendants("Version").Select(e => e.Value.Trim()).FirstOrDefault(v => !string.IsNullOrEmpty(v));
+        Assert.False(string.IsNullOrWhiteSpace(csprojVersion));
+
+        Assert.Equal(csprojVersion, PiVersion.Current);
+        Assert.DoesNotContain("+", PiVersion.Current);
+    }
+
+    [Fact]
+    public async Task PairingClient_InitPairingAsync_DefaultsSoftwareVersionToPiVersionCurrent()
+    {
+        string? capturedBody = null;
+        var handler = new StubHttpMessageHandler(req =>
+        {
+            capturedBody = req.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+            var json = """
+                {
+                  "pairing_id": "pair-1",
+                  "code": "123 456",
+                  "poll_secret": "secret-1",
+                  "expires_in_seconds": 600,
+                  "verify_url": "https://cloud.test/pair"
+                }
+                """;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            };
+        });
+
+        var client = new PairingClient("https://cloud.test", new HttpClient(handler));
+        var session = await client.InitPairingAsync("rpi-hw-1");
+
+        Assert.Equal("pair-1", session.PairingId);
+        Assert.False(string.IsNullOrWhiteSpace(capturedBody));
+
+        using var doc = JsonDocument.Parse(capturedBody!);
+        Assert.Equal("rpi-hw-1", doc.RootElement.GetProperty("hardware_id").GetString());
+        Assert.Equal(PiVersion.Current, doc.RootElement.GetProperty("software_version").GetString());
     }
 }

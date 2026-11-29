@@ -59,21 +59,17 @@ else
         -o "$STAGE_DIR/bin"
 fi
 
-# Ensure consolidated standard images, default config.json, and version.txt are present in bin/
+# Ensure consolidated standard images, default config.json, and version.txt (derived from JukePI.Pi.csproj) are present in bin/
 mkdir -p "$STAGE_DIR/bin/assets"
 cp -a "$REPO_ROOT/assets/." "$STAGE_DIR/bin/assets/"
 cp "$REPO_ROOT/config.json" "$STAGE_DIR/bin/config.json"
 
-SOFTWARE_VERSION="3.2.0"
-for ver_file in "$STAGE_DIR/bin/version.txt" "$REPO_ROOT/version.txt" "$REPO_ROOT/jukepi/version.txt"; do
-    if [[ -f "$ver_file" ]]; then
-        extracted="$(tr -d '\r\n' < "$ver_file" | awk '{$1=$1; print}' || true)"
-        if [[ -n "$extracted" ]]; then
-            SOFTWARE_VERSION="$extracted"
-            break
-        fi
-    fi
-done
+CSPROJ_PATH="$REPO_ROOT/src/JukePI.Pi/JukePI.Pi.csproj"
+SOFTWARE_VERSION="$(tr -d '\r' < "$CSPROJ_PATH" | sed -nE 's|^[[:space:]]*<Version>([^<]+)</Version>[[:space:]]*$|\1|p' | head -n 1 | awk '{$1=$1; print}')"
+if [[ -z "$SOFTWARE_VERSION" ]]; then
+    echo "ERROR: Could not extract <Version> from $CSPROJ_PATH" >&2
+    exit 1
+fi
 printf '%s\n' "$SOFTWARE_VERSION" > "$STAGE_DIR/bin/version.txt"
 
 # Strip any accidentally bundled Piper ONNX models to keep OTA/setup bundle lightweight

@@ -47,7 +47,7 @@
 | **Strict Multi-Tenant Isolation** | Every user belongs to a `Household` (JIT-provisioned via Keycloak OIDC or joined via 24h single-use invite). Every database query, file access, WebSocket event, and backup export is strictly scoped by `HouseholdId`. |
 | **5 GiB Household Storage Quota** | Default `5_368_709_120` bytes per household, enforced atomically across `Albums.TotalBytes` plus active `UploadSessions.TotalExpectedBytes`. Radio tiles consume `0` audio bytes. |
 | **Hardware Volume Protection** | Virtual UI volume (`0–100%`) is always scaled through `max_hardware_limit` before reaching `mpv`. ReplayGain 2.0 (`-18.0 LUFS`) operates upstream with anti-clipping enabled. |
-| **Single Version Source of Truth** | Pi software version lives solely in [`jukepi/version.txt`](jukepi/version.txt) (currently `3.2.0`), read at runtime by `jukepi/__init__.py` (`__version__`) and `jukepi/cloud/cloud_client.py` (`SOFTWARE_VERSION`), and embedded into `bundle-manifest.json` by `scripts/build_pi_bundle.sh`. |
+| **Single Version Source of Truth** | Pi software version lives solely in `<Version>` of [`src/JukePI.Pi/JukePI.Pi.csproj`](src/JukePI.Pi/JukePI.Pi.csproj), read at runtime from assembly metadata by `PiVersion.Current`, and extracted into `version.txt` + `bundle-manifest.json` by `scripts/build_pi_bundle.sh`. |
 
 ---
 
@@ -345,7 +345,7 @@ For web radio tiles (`"media_type": "radio"`), `tracks` is omitted and `"station
   * `Setup`: `BundleDirectory` (`/app/pi-bundle`), `TokenTtlMinutes` (`60`), `MaxActiveTokensPerHousehold` (`5`)
 * **Multi-Stage `cloud/Dockerfile` (build context = repo root):**
   1. `build` (`mcr.microsoft.com/dotnet/sdk:10.0`): publishes `JukePI.Cloud.Web`.
-  2. `pi-bundle` (`debian:bookworm-slim`): runs `scripts/build_pi_bundle.sh` to package `jukepi-pi-bundle.tar.gz`, `.sha256`, and `bundle-manifest.json` (reading version from `jukepi/version.txt`).
+  2. `pi-bundle` (`debian:bookworm-slim`): runs `scripts/build_pi_bundle.sh` to package `jukepi-pi-bundle.tar.gz`, `.sha256`, and `bundle-manifest.json` (reading `<Version>` from `src/JukePI.Pi/JukePI.Pi.csproj`).
   3. `runtime` (`mcr.microsoft.com/dotnet/aspnet:10.0`, non-root `$APP_UID`): installs `ca-certificates`, `curl`, `ffmpeg`, `fonts-dejavu-core`, `libfontconfig1`; exposes `:8080` with `HEALTHCHECK` on `GET /health`. Uses `UseForwardedHeaders()` (`XForwardedFor | XForwardedProto`) and persisted `DataProtection` keys in `/data/dpkeys`.
 
 ### 5.2 Authentication Schemes & Token Contracts
@@ -489,7 +489,7 @@ docker build -f cloud/Dockerfile -t jukepi-cloud:local .
 
 ### Releasing a New Raspberry Pi OTA Version
 
-1. Bump the SemVer string in [`jukepi/version.txt`](jukepi/version.txt) (single line, LF line ending, e.g., `3.3.0`).
+1. Bump `<Version>` in [`src/JukePI.Pi/JukePI.Pi.csproj`](src/JukePI.Pi/JukePI.Pi.csproj) (e.g., `<Version>3.3.0</Version>`).
 2. Commit and push to `main` (or tag `vX.Y.Z`).
 3. CI builds the Cloud Docker image (packing the new `jukepi-pi-bundle.tar.gz` + `.sha256` + `bundle-manifest.json`), pushes to GHCR, and triggers the Dokploy deploy webhook.
 4. Once the Cloud server restarts with the new image, connected Raspberry Pis immediately show an available OTA update in `Dashboard` and `Settings`.
@@ -513,7 +513,7 @@ docker build -f cloud/Dockerfile -t jukepi-cloud:local .
    * Never open listening TCP/UDP ports on the Raspberry Pi.
    * Keep touch targets on the `800×480` screen at `≥ 60×60 px` (`≥ 80 px` for alarm dismissal/snooze).
    * Persist local Pi JSON files (`config.json`, `alarms.json`, `album.json`, `statistics.json`, `device_credentials.json`) atomically via temp file + `fsync` + `os.replace`.
-   * Keep `.sh` scripts and `jukepi/version.txt` strictly LF (`\n`, no `\r\n`).
+   * Keep `.sh` scripts strictly LF (`\n`, no `\r\n`).
 3. **Cloud & Security Invariants:**
    * Never store plaintext tokens (`jb_dev_...`, `jb_prov_...`, `jb_imp_...`) in PostgreSQL; store SHA-256 hashes only (`TokenCrypto`) and display raw tokens once at creation.
    * Enforce `HouseholdId` scoping on every Cloud service query, file download, WebSocket event, and backup operation.
@@ -521,7 +521,7 @@ docker build -f cloud/Dockerfile -t jukepi-cloud:local .
    * Never commit credentials, `.env`, `appsettings.Development.json`, or real user media.
 4. **OTA & Provisioning Preservation Invariants:**
    * OTA updates (`ota_updater.py`) must validate SHA-256, block tar path traversal/symlinks, pass `py_compile` before swapping, and **never** overwrite `config.json`, `device_credentials.json`, `alarms.json`, `music/`, or `assets/piper/`.
-   * Whenever changing Pi version, edit only [`jukepi/version.txt`](jukepi/version.txt) — never hardcode version strings elsewhere.
+   * Whenever changing Pi version, edit only `<Version>` in [`src/JukePI.Pi/JukePI.Pi.csproj`](src/JukePI.Pi/JukePI.Pi.csproj) — never hardcode version strings elsewhere.
 5. **Documentation & Verification Discipline:**
    * Any change to setup scripts, Docker/VPS deployment, Keycloak config, or hardware setup must also update [INSTALL.md](INSTALL.md).
    * Follow Conventional Commits (`feat:`, `fix:`, `refactor:`, `docs:`, `chore:`) and run the relevant Python / Cloud .NET / Desktop Importer .NET test suites before committing.

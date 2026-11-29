@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using JukePI.Pi.Core;
 
 namespace JukePI.Pi.Cloud;
 
@@ -39,16 +40,19 @@ public sealed class PairingClient
 
     public async Task<PairingSessionInfo> InitPairingAsync(
         string hardwareId,
-        string softwareVersion = "3.2.0",
+        string? softwareVersion = null,
         CancellationToken cancellationToken = default)
     {
         var url = $"{_serverUrl}/api/device/pairing/init";
+        var resolvedVersion = string.IsNullOrWhiteSpace(softwareVersion)
+            ? PiVersion.Current
+            : softwareVersion.Trim();
         try
         {
             using var resp = await _httpClient.PostAsJsonAsync(url, new
             {
                 hardware_id = hardwareId,
-                software_version = softwareVersion
+                software_version = resolvedVersion
             }, cancellationToken);
 
             resp.EnsureSuccessStatusCode();

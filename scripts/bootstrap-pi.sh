@@ -472,10 +472,14 @@ claim_device_token() {
 
   log_step "[6/7] Detecting hardware ID and claiming device credentials..."
 
-  local hw_id sw_ver="3.2.0"
+  local hw_id sw_ver="${VALIDATED_BUNDLE_VERSION:-}"
   hw_id="$(get_hardware_id)"
   if [[ -f "${APP_DIR}/version.txt" ]]; then
-    sw_ver="$(tr -d '\r\n' < "${APP_DIR}/version.txt" | awk '{$1=$1; print}' || echo "3.2.0")"
+    local file_ver
+    file_ver="$(tr -d '\r\n' < "${APP_DIR}/version.txt" | awk '{$1=$1; print}' || true)"
+    if [[ -n "$file_ver" ]]; then
+      sw_ver="$file_ver"
+    fi
   fi
 
   if command -v jq >/dev/null 2>&1; then
