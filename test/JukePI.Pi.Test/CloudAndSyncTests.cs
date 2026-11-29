@@ -256,4 +256,102 @@ public sealed class CloudAndSyncTests : IDisposable
         Assert.Equal("rpi-hw-1", doc.RootElement.GetProperty("hardware_id").GetString());
         Assert.Equal(PiVersion.Current, doc.RootElement.GetProperty("software_version").GetString());
     }
+
+    [Fact]
+    public void OtaUpdater_BinBundle_SwapsContentsInPlaceAndPreservesRuntimeFilesAndCustomAssets()
+    {
+        var appDir = Path.Combine(_tempRoot, "opt_jukepi");
+        var dataDir = Path.Combine(_tempRoot, "var_lib_jukepi");
+        Directory.CreateDirectory(appDir);
+        Directory.CreateDirectory(dataDir);
+
+        File.WriteAllText(Path.Combine(appDir, "JukePI.Pi"), "old-binary");
+        File.WriteAllText(Path.Combine(appDir, "obsolete.dll"), "old-dll");
+        File.WriteAllText(Path.Combine(appDir, "config.json"), "{\"custom\":true}");
+        File.WriteAllText(Path.Combine(appDir, "alarms.json"), "[{\"id\":\"a1\"}]");
+        File.WriteAllText(Path.Combine(appDir, "device_credentials.json"), "{\"device_id\":\"d1\"}");
+        File.WriteAllText(Path.Combine(appDir, "uninstall.sh"), "custom-uninstall");
+
+        var customAssetDir = Path.Combine(appDir, "assets");
+        var piperDir = Path.Combine(customAssetDir, "piper");
+        Directory.CreateDirectory(piperDir);
+        File.WriteAllText(Path.Combine(customAssetDir, "idle-screen-day.jpg"), "custom-day-image");
+        File.WriteAllText(Path.Combine(piperDir, "de.onnx"), "voice-model");
+
+        var scriptsDir = Path.Combine(appDir, "scripts");
+        Directory.CreateDirectory(scriptsDir);
+        File.WriteAllText(Path.Combine(scriptsDir, "uninstall.sh"), "existing-uninstall-script");
+
+        byte[] tarGzBytes;
+        using (var ms = new MemoryStream())
+        {
+            using (var gzip = new GZipStream(ms, CompressionLevel.Optimal, leaveOpen: true))
+            using (var tar = new TarWriter(gzip, TarEntryFormat.Pax, leaveOpen: false))
+            {
+                void AddEntry(string entryPath, string text)
+                {
+                    var content = Encoding.UTF8.GetBytes(text);
+                    var entry = new PaxTarEntry(TarEntryType.RegularFile, entryPath)
+                    {
+                        DataStream = new MemoryStream(content)
+                    };
+                    tar.WriteEntry(entry);
+                }
+
+                AddEntry("bin/JukePI.Pi", "new-binary");
+                AddEntry("bin/new.dll", "new-dll");
+                AddEntry("bin/version.txt", "3.3.0\n");
+                AddEntry("bin/config.json", "{\"default\":true}");
+                AddEntry("bin/assets/idle-screen-day.jpg", "default-day-image");
+                AddEntry("bin/assets/splash-screen.jpg", "new-splash-image");
+                AddEntry("scripts/setup_piper.sh", "#!/bin/sh\necho piper\n");
+                AddEntry("alarms/NewAlarm.mp3", "alarm-audio");
+            }
+            tarGzBytes = ms.ToArray();
+        }
+
+        var sha256 = Convert.ToHexStringLower(SHA256.HashData(tarGzBytes));
+        var stubHttp = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(tarGzBytes)
+        });
+
+        var updater = new OtaUpdater(
+            httpClientFactory: () => new HttpClient(stubHttp),
+            freeBytesProvider: _ => 512L * 1024 * 1024,
+            homeDirProvider: () => appDir,
+            dataDirProvider: () => dataDir);
+
+        var result = updater.ApplyUpdate(
+            new DeviceCredentials { DeviceId = "d1", DeviceToken = "t1", ServerUrl = "https://cloud.test" },
+            "https://cloud.test",
+            jobId: "ota-bin-1",
+            targetVersion: "3.3.0",
+            expectedSha256: sha256);
+
+        Assert.Equal("3.3.0", result.TargetVersion);
+        Assert.NotNull(result.BackupDir);
+
+        // Updated binaries & removed obsolete files
+        Assert.Equal("new-binary", File.ReadAllText(Path.Combine(appDir, "JukePI.Pi")));
+        Assert.Equal("new-dll", File.ReadAllText(Path.Combine(appDir, "new.dll")));
+        Assert.Equal("3.3.0", File.ReadAllText(Path.Combine(appDir, "version.txt")).Trim());
+        Assert.False(File.Exists(Path.Combine(appDir, "obsolete.dll")));
+        Assert.True(File.Exists(Path.Combine(result.BackupDir!, "bin", "obsolete.dll")));
+
+        // Preserved runtime files & custom assets
+        Assert.Equal("{\"custom\":true}", File.ReadAllText(Path.Combine(appDir, "config.json")));
+        Assert.Equal("[{\"id\":\"a1\"}]", File.ReadAllText(Path.Combine(appDir, "alarms.json")));
+        Assert.Equal("{\"device_id\":\"d1\"}", File.ReadAllText(Path.Combine(appDir, "device_credentials.json")));
+        Assert.Equal("custom-uninstall", File.ReadAllText(Path.Combine(appDir, "uninstall.sh")));
+        Assert.Equal("custom-day-image", File.ReadAllText(Path.Combine(appDir, "assets", "idle-screen-day.jpg")));
+        Assert.Equal("voice-model", File.ReadAllText(Path.Combine(appDir, "assets", "piper", "de.onnx")));
+        Assert.Equal("existing-uninstall-script", File.ReadAllText(Path.Combine(appDir, "scripts", "uninstall.sh")));
+
+        // New default assets, scripts, alarms, and SHA256 marker
+        Assert.Equal("new-splash-image", File.ReadAllText(Path.Combine(appDir, "assets", "splash-screen.jpg")));
+        Assert.True(File.Exists(Path.Combine(appDir, "scripts", "setup_piper.sh")));
+        Assert.Equal("alarm-audio", File.ReadAllText(Path.Combine(dataDir, "alarms", "NewAlarm.mp3")));
+        Assert.Equal(sha256, OtaUpdater.ReadInstalledBundleSha256(appDir));
+    }
 }

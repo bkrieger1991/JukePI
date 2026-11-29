@@ -430,7 +430,7 @@ public sealed class CloudClient
         return new
         {
             software_version = _softwareVersion,
-            installed_bundle_sha256 = OtaUpdater.ReadInstalledBundleSha256(PiPaths.ResolveJukePiHome()),
+            installed_bundle_sha256 = OtaUpdater.ReadInstalledBundleSha256(PiPaths.ResolveAppDir()),
             disk_free_bytes = freeBytes,
             disk_total_bytes = totalBytes,
             config_version = cfg.Version,

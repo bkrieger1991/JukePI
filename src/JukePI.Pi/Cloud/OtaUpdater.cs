@@ -30,6 +30,16 @@ public sealed partial class OtaUpdater
     private const int MaxDownloadAttempts = 3;
 
     private static readonly string[] DataAddOnlyDirs = ["alarms"];
+    private static readonly HashSet<string> PreservedTopLevelEntries = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "config.json",
+        "alarms.json",
+        "device_credentials.json",
+        InstalledBundleSha256Filename,
+        "uninstall.sh",
+        "assets",
+        "scripts"
+    };
 
     [GeneratedRegex("^[0-9a-f]{64}$")]
     private static partial Regex Sha256HexRegex();
@@ -54,9 +64,9 @@ public sealed partial class OtaUpdater
     public static bool IsValidSha256Hex(string? value)
         => !string.IsNullOrWhiteSpace(value) && Sha256HexRegex().IsMatch(value.Trim().ToLowerInvariant());
 
-    public static string ReadInstalledBundleSha256(string? homeDir = null)
+    public static string ReadInstalledBundleSha256(string? appDir = null)
     {
-        var baseDir = string.IsNullOrWhiteSpace(homeDir) ? PiPaths.ResolveJukePiHome() : homeDir;
+        var baseDir = string.IsNullOrWhiteSpace(appDir) ? PiPaths.ResolveAppDir() : appDir;
         var marker = Path.Combine(baseDir, InstalledBundleSha256Filename);
         if (!File.Exists(marker)) return string.Empty;
         try
@@ -258,52 +268,120 @@ public sealed partial class OtaUpdater
 
         // .NET bundles (bin/) install directly into appDir (e.g. /opt/jukepi);
         // legacy jukepi/ test bundles swap into <appDir>/jukepi.
+        // Swap entries *inside* liveDir without moving liveDir itself, because on Linux
+        // the parent directory (e.g. /opt owned by root:root) is not writable by the service user.
         var liveDir = hasBinPayload ? appDir : Path.Combine(appDir, "jukepi");
+        Directory.CreateDirectory(liveDir);
+
         var backupRoot = Path.Combine(dataDir, ".ota_backup");
         Directory.CreateDirectory(backupRoot);
         var backupDir = Path.Combine(backupRoot, $"backup_{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}_{Guid.NewGuid().ToString("N")[..6]}");
         Directory.CreateDirectory(backupDir);
         var backupTarget = Path.Combine(backupDir, swapTargetName);
-        var movedOld = false;
+        Directory.CreateDirectory(backupTarget);
+
+        var movedOldEntries = new List<string>();
+        var installedNewEntries = new List<string>();
 
         try
         {
-            if (Directory.Exists(liveDir))
+            // Phase 1: Vacate & back up existing swappable entries inside liveDir (avoids ETXTBSY on Linux).
+            foreach (var entryPath in Directory.EnumerateFileSystemEntries(liveDir))
             {
-                Directory.Move(liveDir, backupTarget);
-                movedOld = true;
+                var name = Path.GetFileName(entryPath);
+                if (PreservedTopLevelEntries.Contains(name)) continue;
+
+                MoveEntry(entryPath, Path.Combine(backupTarget, name));
+                movedOldEntries.Add(name);
             }
-            Directory.Move(newDir, liveDir);
+
+            // Phase 2: Install new entries from newDir into liveDir.
+            foreach (var srcEntry in Directory.EnumerateFileSystemEntries(newDir))
+            {
+                var name = Path.GetFileName(srcEntry);
+                if (string.Equals(name, "assets", StringComparison.OrdinalIgnoreCase) && Directory.Exists(srcEntry))
+                {
+                    MergeDirectoryAddOnly(srcEntry, Path.Combine(liveDir, "assets"));
+                    continue;
+                }
+
+                if (string.Equals(name, "scripts", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var dstEntry = Path.Combine(liveDir, name);
+                if (PreservedTopLevelEntries.Contains(name))
+                {
+                    if (!File.Exists(dstEntry) && !Directory.Exists(dstEntry))
+                        CopyEntryAtomic(srcEntry, dstEntry);
+                    continue;
+                }
+
+                MoveEntry(srcEntry, dstEntry);
+                installedNewEntries.Add(name);
+            }
+
+            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            {
+                var binPath = Path.Combine(liveDir, "JukePI.Pi");
+                if (File.Exists(binPath))
+                {
+                    File.SetUnixFileMode(binPath,
+                        UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                        UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
+                        UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+                }
+            }
         }
         catch (Exception ex)
         {
-            if (movedOld && Directory.Exists(backupTarget) && !Directory.Exists(liveDir))
+            foreach (var name in installedNewEntries)
             {
-                try { Directory.Move(backupTarget, liveDir); } catch { }
+                var path = Path.Combine(liveDir, name);
+                try
+                {
+                    if (Directory.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0)
+                        Directory.Delete(path, recursive: true);
+                    else if (File.Exists(path) || Directory.Exists(path))
+                        File.Delete(path);
+                }
+                catch { }
             }
+
+            foreach (var name in movedOldEntries)
+            {
+                var src = Path.Combine(backupTarget, name);
+                var dst = Path.Combine(liveDir, name);
+                try
+                {
+                    if (File.Exists(src) || Directory.Exists(src))
+                        MoveEntry(src, dst);
+                }
+                catch { }
+            }
+
             throw new OtaUpdateException("INSTALL_ERROR", $"Update konnte nicht atomar installiert werden: {ex.Message}", ex);
         }
 
-        // Preserve runtime config.json, alarms.json, device_credentials.json, and custom assets/ inside liveDir
-        if (movedOld)
+        // Post-swap non-destructive updates for scripts/, jukepi-install.sh, and alarms/.
+        var scriptsSrc = Path.Combine(extractedDir, "scripts");
+        if (Directory.Exists(scriptsSrc))
         {
-            foreach (var preservedFile in new[] { "config.json", "alarms.json", "device_credentials.json" })
+            var scriptsDst = Path.Combine(liveDir, "scripts");
+            foreach (var srcFile in Directory.EnumerateFiles(scriptsSrc, "*", SearchOption.AllDirectories))
             {
-                var prevFile = Path.Combine(backupTarget, preservedFile);
-                if (File.Exists(prevFile))
-                    PiPaths.CopyFileAtomic(prevFile, Path.Combine(liveDir, preservedFile));
+                var rel = Path.GetRelativePath(scriptsSrc, srcFile);
+                var dstFile = Path.Combine(scriptsDst, rel);
+                PiPaths.CopyFileAtomic(srcFile, dstFile);
+                SetExecutableModeIfPosix(dstFile);
             }
+        }
 
-            var prevAssets = Path.Combine(backupTarget, "assets");
-            if (Directory.Exists(prevAssets))
-            {
-                var liveAssets = Path.Combine(liveDir, "assets");
-                foreach (var prevFile in Directory.EnumerateFiles(prevAssets, "*", SearchOption.AllDirectories))
-                {
-                    var rel = Path.GetRelativePath(prevAssets, prevFile);
-                    PiPaths.CopyFileAtomic(prevFile, Path.Combine(liveAssets, rel));
-                }
-            }
+        var installScriptSrc = Path.Combine(extractedDir, "jukepi-install.sh");
+        if (File.Exists(installScriptSrc))
+        {
+            var installScriptDst = Path.Combine(liveDir, "jukepi-install.sh");
+            PiPaths.CopyFileAtomic(installScriptSrc, installScriptDst);
+            SetExecutableModeIfPosix(installScriptDst);
         }
 
         // Add-only merge for alarms/ (lowercase) into dataDir
@@ -311,17 +389,113 @@ public sealed partial class OtaUpdater
         {
             var srcRoot = Path.Combine(extractedDir, relDir);
             if (!Directory.Exists(srcRoot)) continue;
-            var dstRoot = Path.Combine(dataDir, relDir);
-            foreach (var srcFile in Directory.EnumerateFiles(srcRoot, "*", SearchOption.AllDirectories))
-            {
-                var rel = Path.GetRelativePath(srcRoot, srcFile);
-                var dstFile = Path.Combine(dstRoot, rel);
-                if (!File.Exists(dstFile))
-                    PiPaths.CopyFileAtomic(srcFile, dstFile);
-            }
+            MergeDirectoryAddOnly(srcRoot, Path.Combine(dataDir, relDir));
         }
 
-        return movedOld ? backupDir : null;
+        return movedOldEntries.Count > 0 ? backupDir : null;
+    }
+
+    private static void MergeDirectoryAddOnly(string srcRoot, string dstRoot)
+    {
+        foreach (var srcFile in Directory.EnumerateFiles(srcRoot, "*", SearchOption.AllDirectories))
+        {
+            var rel = Path.GetRelativePath(srcRoot, srcFile);
+            var dstFile = Path.Combine(dstRoot, rel);
+            if (!File.Exists(dstFile))
+                PiPaths.CopyFileAtomic(srcFile, dstFile);
+        }
+    }
+
+    private static void CopyEntryAtomic(string srcPath, string dstPath)
+    {
+        if (Directory.Exists(srcPath) && (File.GetAttributes(srcPath) & FileAttributes.ReparsePoint) == 0)
+        {
+            CopyDirectoryRecursive(srcPath, dstPath);
+        }
+        else
+        {
+            PiPaths.CopyFileAtomic(srcPath, dstPath);
+            CopyUnixModeIfPosix(srcPath, dstPath);
+        }
+    }
+
+    private static void MoveEntry(string sourcePath, string destPath)
+    {
+        var isRealDirectory = Directory.Exists(sourcePath) &&
+            (File.GetAttributes(sourcePath) & FileAttributes.ReparsePoint) == 0;
+
+        if (isRealDirectory)
+        {
+            var parent = Path.GetDirectoryName(Path.GetFullPath(destPath));
+            if (!string.IsNullOrEmpty(parent))
+                Directory.CreateDirectory(parent);
+
+            try
+            {
+                Directory.Move(sourcePath, destPath);
+            }
+            catch (IOException)
+            {
+                CopyDirectoryRecursive(sourcePath, destPath);
+                Directory.Delete(sourcePath, recursive: true);
+            }
+            return;
+        }
+
+        var destParent = Path.GetDirectoryName(Path.GetFullPath(destPath));
+        if (!string.IsNullOrEmpty(destParent))
+            Directory.CreateDirectory(destParent);
+
+        try
+        {
+            File.Move(sourcePath, destPath, overwrite: true);
+        }
+        catch (IOException)
+        {
+            PiPaths.CopyFileAtomic(sourcePath, destPath);
+            CopyUnixModeIfPosix(sourcePath, destPath);
+            File.Delete(sourcePath);
+        }
+    }
+
+    private static void CopyDirectoryRecursive(string sourceDir, string destDir)
+    {
+        Directory.CreateDirectory(destDir);
+        foreach (var filePath in Directory.EnumerateFiles(sourceDir, "*", SearchOption.AllDirectories))
+        {
+            var rel = Path.GetRelativePath(sourceDir, filePath);
+            var targetFile = Path.Combine(destDir, rel);
+            PiPaths.CopyFileAtomic(filePath, targetFile);
+            CopyUnixModeIfPosix(filePath, targetFile);
+        }
+    }
+
+    private static void CopyUnixModeIfPosix(string sourcePath, string destPath)
+    {
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            return;
+
+        try
+        {
+            var mode = File.GetUnixFileMode(sourcePath);
+            File.SetUnixFileMode(destPath, mode);
+        }
+        catch { }
+    }
+
+    private static void SetExecutableModeIfPosix(string filePath)
+    {
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            return;
+
+        try
+        {
+            File.SetUnixFileMode(filePath,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
+                UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+        }
+        catch { }
     }
 
     private static void PruneOldBackups(string backupRoot, int keep)
