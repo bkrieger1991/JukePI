@@ -8,7 +8,6 @@
     <RootNamespace>JukePI.Pi</RootNamespace>
     <AssemblyName>JukePI.Pi</AssemblyName>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
-    <ApplicationManifest>app.manifest</ApplicationManifest>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
 
