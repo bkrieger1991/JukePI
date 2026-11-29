@@ -385,7 +385,7 @@ public sealed class PhaseC5LibraryAndSyncTests : IClassFixture<WebAppIntegration
         var resp = await client.GetAsync("/library");
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
         var html = WebUtility.HtmlDecode(await resp.Content.ReadAsStringAsync());
-        Assert.Contains("Cloud-Mediathek", html);
+        Assert.Contains("Mediathek", html);
         Assert.Contains("Benjamin Blümchen im Zoo", html);
         Assert.Contains("Auf dieser Box", html);
         Assert.Contains("Ohne Kachel", html);

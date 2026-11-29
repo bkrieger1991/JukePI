@@ -426,9 +426,9 @@ public sealed class PhaseC3ServicesAndSyncTests : IClassFixture<WebAppIntegratio
         var settingsResp = await client.GetAsync("/settings");
         Assert.Equal(HttpStatusCode.OK, settingsResp.StatusCode);
         var settingsHtml = await settingsResp.Content.ReadAsStringAsync();
-        Assert.Contains("JukePI-Konfiguration", settingsHtml);
+        Assert.Contains("Box-Einstellungen", settingsHtml);
         Assert.Contains("Schlafenszeit", settingsHtml);
-        Assert.Contains("ReplayGain", settingsHtml);
+        Assert.Contains("Lautstärkeausgleich", settingsHtml);
     }
 
     private static async Task SendJsonAsync(WebSocket ws, object payload)

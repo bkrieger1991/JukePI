@@ -46,8 +46,8 @@
 
             <MudTextField T="string"
                           @bind-Value="_rawTagId"
-                          Label="NFC-Kachel-ID (Dezimal oder Hex-Seriennummer)"
-                          Placeholder="z. B. 584191175012 oder 04:A2:3B:5C:11:22:33"
+                          Label="Kachel-ID"
+                          Placeholder="z. B. 584191175012"
                           Variant="Variant.Outlined"
                           Immediate="true"
                           Clearable="true"
@@ -56,7 +56,7 @@
             @if (NfcUtils.IsNfcToolsSerial(_rawTagId))
             {
                 <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
-                    Hex-Seriennummer erkannt → wird automatisch normalisiert zu:
+                    Wird automatisch umgewandelt in:
                     <strong>@NfcUtils.NormalizeTagId(_rawTagId)</strong>
                 </MudAlert>
             }
@@ -66,11 +66,11 @@
                 <MudStack Spacing="2">
                     <div class="d-flex align-center justify-space-between flex-wrap gap-2">
                         <div>
-                            <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">📡 Android Web NFC</MudText>
+                            <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">Mit dem Smartphone scannen</MudText>
                             <MudText Typo="Typo.caption" Color="Color.Secondary">
                                 @(_webNfcSupported
-                                    ? "Halte eine NFC-Kachel direkt an die Rückseite deines Android-Smartphones."
-                                    : "Auf diesem Browser/Gerät nicht verfügbar (Android Chrome über HTTPS erforderlich).")
+                                    ? "Halte die Kachel an die Rückseite deines Smartphones."
+                                    : "In diesem Browser nicht verfügbar (funktioniert mit Chrome auf Android).")
                             </MudText>
                         </div>
                         @if (_webNfcSupported)
@@ -114,9 +114,9 @@
                 <MudStack Spacing="2">
                     <div class="d-flex align-center justify-space-between flex-wrap gap-2">
                         <div>
-                            <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">⚡ Live von der JukePI</MudText>
+                            <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">Direkt von der JukePI</MudText>
                             <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                Lege eine unbekannte Kachel auf „@DeviceName“ – sie erscheint hier sofort in Echtzeit.
+                                Lege eine neue Kachel auf „@DeviceName“ – sie erscheint dann sofort hier.
                             </MudText>
                         </div>
                     </div>
@@ -128,7 +128,7 @@
                                    FullWidth="true"
                                    StartIcon="@Icons.Material.Rounded.Bolt"
                                    OnClick="AdoptLastUnknownTag">
-                            ⚡ Zuletzt gescannte Kachel übernehmen (@_lastUnknownTag)
+                            Zuletzt erkannte Kachel übernehmen (@_lastUnknownTag)
                         </MudButton>
                     }
                     else
@@ -246,7 +246,7 @@
         var res = await _jsModule.InvokeAsync<WebNfcStartResult>("startScan", _dotNetRef);
         if (!res.Ok)
         {
-            _error = string.IsNullOrWhiteSpace(res.Error) ? "Web NFC Scan fehlgeschlagen." : res.Error;
+            _error = string.IsNullOrWhiteSpace(res.Error) ? "NFC-Scan fehlgeschlagen." : res.Error;
             _isScanningNfc = false;
             return;
         }

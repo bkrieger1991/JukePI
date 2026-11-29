@@ -68,8 +68,8 @@
                         <MudIcon Icon="@Icons.Material.Rounded.CloudDone" Color="Color.Info" />
                     </CardHeaderAvatar>
                     <CardHeaderContent>
-                        <MudText Typo="Typo.h6">Cloud-Mediathek &amp; Speicher</MudText>
-                        <MudText Typo="Typo.caption" Color="Color.Secondary">@_albumCount Album/Alben gespeichert</MudText>
+                        <MudText Typo="Typo.h6">Mediathek &amp; Speicher</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@(_albumCount == 1 ? "1 Album gespeichert" : $"{_albumCount} Alben gespeichert")</MudText>
                     </CardHeaderContent>
                 </MudCardHeader>
                 <MudCardContent>
@@ -100,7 +100,7 @@ else
                 @if (_pendingSyncCount > 0)
                 {
                     <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined">
-                        @_pendingSyncCount Sync-Auftrag/Aufträge aktiv
+                        @(_pendingSyncCount == 1 ? "1 Übertragung aktiv" : $"{_pendingSyncCount} Übertragungen aktiv")
                     </MudChip>
                 }
             </div>
@@ -116,12 +116,12 @@ else
                     {
                         <span> (zuletzt gesehen: @_selectedDevice.LastSeenAt.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm"))</span>
                     }
-                    . Wecker, Einstellungen und Hörstatistiken bleiben auch offline abruf- bzw. planbar.
+                    . Wecker, Einstellungen und Hörstatistiken kannst du trotzdem ansehen und anpassen.
                 </span>
                 @if (_pendingSyncCount > 0)
                 {
                     <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined">
-                        @_pendingSyncCount Änderung(en) in Warteschlange
+                        @(_pendingSyncCount == 1 ? "1 Änderung wartet" : $"{_pendingSyncCount} Änderungen warten")
                     </MudChip>
                 }
             </div>
@@ -139,7 +139,7 @@ else
                         <MudIcon Icon="@Icons.Material.Rounded.SystemUpdateAlt" Color="Color.Primary" />
                         <div>
                             <MudText Typo="Typo.subtitle2" Style="font-weight: 700;">
-                                OTA-Update auf v@_otaStatus.TargetVersion für „@_selectedDevice.Name“
+                                Software-Update auf Version @_otaStatus.TargetVersion für „@_selectedDevice.Name“
                             </MudText>
                             <MudText Typo="Typo.caption" Color="Color.Secondary">
                                 @GetDashboardOtaStageLabel()
@@ -167,7 +167,7 @@ else
                         Software-Update verfügbar für „@_selectedDevice.Name“ (@(string.IsNullOrWhiteSpace(_otaStatus.CurrentVersion) ? "?" : $"v{_otaStatus.CurrentVersion}") → v@_otaStatus.TargetVersion)
                     </MudText>
                     <MudText Typo="Typo.caption" Color="Color.Secondary">
-                        Neues Pi-Paket (@QuotaService.FormatBytes(_otaStatus.BundleSizeBytes)) bereit – Alben, Einstellungen und NFC-Kacheln bleiben erhalten.
+                        Neue Version (@QuotaService.FormatBytes(_otaStatus.BundleSizeBytes)) verfügbar – Alben, Einstellungen und Kacheln bleiben erhalten.
                     </MudText>
                 </div>
                 <div class="d-flex gap-2">
@@ -295,7 +295,7 @@ else
                                 <MudProgressLinear Value="@progressPercent" Color="Color.Primary" Rounded="true" Size="Size.Medium" />
                                 <div class="d-flex justify-space-between mt-1">
                                     <MudText Typo="Typo.caption" Color="Color.Secondary">@FormatDuration(_status.TimePos)</MudText>
-                                    <MudText Typo="Typo.caption" Color="Color.Secondary">Track @(_status.TrackIndex + 1)</MudText>
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">Titel @(_status.TrackIndex + 1)</MudText>
                                     <MudText Typo="Typo.caption" Color="Color.Secondary">@FormatDuration(_status.Duration)</MudText>
                                 </div>
                             </div>
@@ -339,7 +339,7 @@ else
                         <CardHeaderContent>
                             <MudText Typo="Typo.h6">Lautstärke</MudText>
                             <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                Max. Hardware-Limit: @_status.MaxHardwareLimit % · Effektiv: @Math.Round((_volumeSlider / 100.0) * _status.MaxHardwareLimit, 0) %
+                                Gehörschutz-Limit: @_status.MaxHardwareLimit % · Tatsächlich: @Math.Round((_volumeSlider / 100.0) * _status.MaxHardwareLimit, 0) %
                             </MudText>
                         </CardHeaderContent>
                     </MudCardHeader>
@@ -369,7 +369,7 @@ else
                         </div>
                         <div class="d-flex justify-space-between align-center mt-1">
                             <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                @(_selectedDevice.IsOnline ? "Änderung wird direkt an die Box gesendet" : "Nur verfügbar wenn die Box online ist")
+                                @(_selectedDevice.IsOnline ? "Änderung wird direkt an die Box gesendet" : "Nur verfügbar, wenn die Box online ist")
                             </MudText>
                             <MudText Typo="Typo.subtitle2" Color="Color.Primary"><strong>@_volumeSlider %</strong></MudText>
                         </div>
@@ -384,7 +384,7 @@ else
                         <CardHeaderContent>
                             <MudText Typo="Typo.h6">Nächster Wecker</MudText>
                             <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                @_alarms.Count(a => a.Enabled) von @_alarms.Count Wecker(n) aktiv
+                                @_alarms.Count(a => a.Enabled) von @_alarms.Count @(_alarms.Count == 1 ? "Wecker" : "Weckern") aktiv
                             </MudText>
                         </CardHeaderContent>
                         <CardHeaderActions>
@@ -439,7 +439,7 @@ else
                         <div class="d-flex justify-space-between mb-1">
                             <MudText Typo="Typo.caption" Color="Color.Secondary">Signalstärke</MudText>
                             <MudText Typo="Typo.caption">
-                                @sigPct %@(_status.Wifi.SignalDbm.HasValue ? $" ({_status.Wifi.SignalDbm.Value} dBm)" : "")
+                                @sigPct %
                             </MudText>
                         </div>
                         <MudProgressLinear Value="@sigPct"
@@ -451,13 +451,13 @@ else
                     else
                     {
                         <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mb-2">
-                            Keine WLAN-Signaldaten verfügbar.
+                            Keine WLAN-Daten verfügbar.
                         </MudText>
                     }
                     @if (!string.IsNullOrWhiteSpace(_status.Wifi?.IpAddress))
                     {
                         <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">
-                            Lokale IP: <strong>@_status.Wifi.IpAddress</strong>
+                            IP-Adresse: <strong>@_status.Wifi.IpAddress</strong>
                         </MudText>
                     }
                 </MudCardContent>
@@ -473,7 +473,7 @@ else
                     </CardHeaderAvatar>
                     <CardHeaderContent>
                         <MudText Typo="Typo.h6">SD-Karte (@_selectedDevice.Name)</MudText>
-                        <MudText Typo="Typo.caption" Color="Color.Secondary">Lokaler Offline-Speicher</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">Speicher auf der Box</MudText>
                     </CardHeaderContent>
                 </MudCardHeader>
                 <MudCardContent>
@@ -499,7 +499,7 @@ else
                     else
                     {
                         <MudText Typo="Typo.caption" Color="Color.Secondary">
-                            Noch keine SD-Speicherdaten gemeldet.
+                            Noch keine Speicherdaten verfügbar.
                         </MudText>
                     }
                 </MudCardContent>
@@ -514,8 +514,8 @@ else
                         <MudIcon Icon="@Icons.Material.Rounded.CloudDone" Color="Color.Primary" />
                     </CardHeaderAvatar>
                     <CardHeaderContent>
-                        <MudText Typo="Typo.h6">Cloud-Mediathek</MudText>
-                        <MudText Typo="Typo.caption" Color="Color.Secondary">@_albumCount Album/Alben gespeichert</MudText>
+                        <MudText Typo="Typo.h6">Mediathek</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@(_albumCount == 1 ? "1 Album gespeichert" : $"{_albumCount} Alben gespeichert")</MudText>
                     </CardHeaderContent>
                 </MudCardHeader>
                 <MudCardContent>
@@ -540,7 +540,7 @@ else
                     <CardHeaderContent>
                         <MudText Typo="Typo.h6">Hörstatistiken (@_selectedDevice.Name)</MudText>
                         <MudText Typo="Typo.caption" Color="Color.Secondary">
-                            Gespeicherte Hördaten dieser Box – auch offline einsehbar
+                            Was auf dieser Box gehört wurde – auch sichtbar, wenn sie offline ist
                         </MudText>
                     </CardHeaderContent>
                 </MudCardHeader>
@@ -548,7 +548,7 @@ else
                     @if (_albumStats.Count == 0)
                     {
                         <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
-                            Noch keine Hörstatistiken für „@_selectedDevice.Name“ vorhanden. Sobald Alben oder Hörbücher gehört werden, erscheinen hier die Auswertungen.
+                            Noch keine Hörstatistiken für „@_selectedDevice.Name“ vorhanden. Sobald etwas gehört wird, siehst du es hier.
                         </MudAlert>
                     }
                     else
@@ -567,7 +567,7 @@ else
                             </MudItem>
                             <MudItem xs="12" sm="4">
                                 <div class="pa-3 rounded" style="background: #161A23; border: 1px solid #232A38;">
-                                    <MudText Typo="Typo.caption" Color="Color.Secondary">Abspielvorgänge</MudText>
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">Abgespielt</MudText>
                                     <MudText Typo="Typo.h5" Style="font-weight: 700;">@totalPlays</MudText>
                                 </div>
                             </MudItem>
@@ -846,7 +846,7 @@ else
         "live" => "LIVE",
         "connecting" => "Verbinde …",
         "buffering" => "Puffert …",
-        "error" => "Stream-Fehler",
+        "error" => "Verbindungsfehler",
         "paused" => "Pausiert",
         _ => "Webradio"
     };
@@ -964,8 +964,8 @@ else
         if (scope is null) return;
 
         var confirmed = await DialogService.ShowMessageBoxAsync(
-            $"Auf v{_otaStatus.TargetVersion} aktualisieren?",
-            $"Soll das OTA-Update auf v{_otaStatus.TargetVersion} jetzt auf „{_selectedDevice.Name}“ installiert werden? Der Player startet nach dem Update kurz neu.",
+            $"Auf Version {_otaStatus.TargetVersion} aktualisieren?",
+            $"Soll das Update auf Version {_otaStatus.TargetVersion} jetzt auf „{_selectedDevice.Name}“ installiert werden? Die Box startet danach kurz neu.",
             yesText: "Update starten",
             cancelText: "Abbrechen");
         if (confirmed != true) return;
@@ -989,17 +989,17 @@ else
         {
             return _liveOtaProgress.Stage switch
             {
-                "downloading" => $"Lade Update-Paket herunter … {_liveOtaProgress.Percent} %",
-                "extracting" => "Entpacke Update-Paket …",
-                "verifying" => "Prüfe Python-Integrität …",
-                "installing" => "Installiere neue Software …",
-                "restarting" => "Installation fertig – JukePI startet neu …",
+                "downloading" => $"Update wird heruntergeladen … {_liveOtaProgress.Percent} %",
+                "extracting" => "Update wird vorbereitet …",
+                "verifying" => "Update wird geprüft …",
+                "installing" => "Update wird installiert …",
+                "restarting" => "Fertig – Box startet neu …",
                 _ => $"Update läuft … {_liveOtaProgress.Percent} %"
             };
         }
 
         return _otaStatus?.ActiveJobStatus == SyncJobStatus.Pending
-            ? (_selectedDevice?.IsOnline == true ? "Update wird an die JukePI übergeben …" : "Wartet auf Verbindung zur JukePI …")
+            ? (_selectedDevice?.IsOnline == true ? "Update wird gestartet …" : "Wartet auf Verbindung zur Box …")
             : $"Update läuft … {_otaStatus?.ActiveJobProgressPercent ?? 0} %";
     }
 

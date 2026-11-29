@@ -200,7 +200,7 @@ public sealed class DeviceMascotsAndImporterDocsTests : IClassFixture<WebAppInte
         var settingsHtml = WebUtility.HtmlDecode(await settingsResp.Content.ReadAsStringAsync());
 
         Assert.Contains("JukePI", settingsHtml);
-        Assert.Contains("JukePI-Konfiguration", settingsHtml);
+        Assert.Contains("Box-Einstellungen", settingsHtml);
         Assert.Contains("Hintergrundbilder", settingsHtml);
         Assert.Contains("Importer-API", settingsHtml);
         Assert.DoesNotContain("Desktop-Importer", settingsHtml);

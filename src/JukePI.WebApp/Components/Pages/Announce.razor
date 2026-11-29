@@ -15,7 +15,7 @@
     <div>
         <MudText Typo="Typo.h4" Style="font-weight: 700;">Eltern-Durchsagen</MudText>
         <MudText Typo="Typo.body2" Color="Color.Secondary">
-            Sende schnelle Text-Durchsagen oder persönliche Sprachnachrichten direkt an deine JukePI.
+            Schicke Text-Durchsagen oder Sprachnachrichten direkt an deine JukePI.
             @if (_selectedDevice is not null)
             {
                 <span> · @_selectedDevice.Name</span>
@@ -109,7 +109,7 @@ else
                     <CardHeaderContent>
                         <MudText Typo="Typo.h6">Schnell-Durchsagen</MudText>
                         <MudText Typo="Typo.caption" Color="Color.Secondary">
-                            Mit einem Tipp sofort auf der JukePI vorlesen
+                            Sofort auf der JukePI abspielen
                         </MudText>
                     </CardHeaderContent>
                 </MudCardHeader>
@@ -156,7 +156,7 @@ else
                     <CardHeaderContent>
                         <MudText Typo="Typo.h6">Freitext vorlesen</MudText>
                         <MudText Typo="Typo.caption" Color="Color.Secondary">
-                            Wird lokal per Piper TTS auf der JukePI gesprochen
+                            Wird direkt auf der JukePI vorgelesen
                         </MudText>
                     </CardHeaderContent>
                 </MudCardHeader>
@@ -219,7 +219,7 @@ else
                     <CardHeaderContent>
                         <MudText Typo="Typo.h6">Persönliche Sprachnachricht</MudText>
                         <MudText Typo="Typo.caption" Color="Color.Secondary">
-                            Direkt im Browser aufnehmen (über HTTPS) oder eine Audiodatei vom Smartphone senden (max. 10 MB).
+                            Direkt aufnehmen oder eine Audiodatei auswählen (max. 10 MB).
                         </MudText>
                     </CardHeaderContent>
                 </MudCardHeader>
@@ -237,8 +237,8 @@ else
                         {
                             <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
                                 @(_isSecureContext
-                                    ? "Direktaufnahme wird von diesem Browser nicht unterstützt. Nutze einfach den Datei-Button darunter."
-                                    : "Direktaufnahme im Browser benötigt eine HTTPS-Verbindung. Nutze stattdessen den Datei-Button darunter.")
+                                    ? "Direktaufnahme wird von diesem Browser nicht unterstützt. Wähle stattdessen eine Audiodatei aus."
+                                    : "Direktaufnahme benötigt eine sichere Verbindung (HTTPS). Wähle stattdessen eine Audiodatei aus.")
                             </MudAlert>
                         }
 
@@ -341,7 +341,7 @@ else
                                     }
                                     else
                                     {
-                                        <span>Audiodatei / Handy-Aufnahme wählen</span>
+                                        <span>Audiodatei auswählen</span>
                                     }
                                 </MudButton>
                             </div>

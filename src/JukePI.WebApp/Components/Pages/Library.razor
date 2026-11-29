@@ -16,9 +16,9 @@
 
 <div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-4">
     <div>
-        <MudText Typo="Typo.h4" Style="font-weight: 700;">Cloud-Mediathek</MudText>
+        <MudText Typo="Typo.h4" Style="font-weight: 700;">Mediathek</MudText>
         <MudText Typo="Typo.body2" Color="Color.Secondary">
-            Verwalte Alben, Hörbücher, Webradio-Kacheln, NFC-Zuweisungen und die Synchronisation auf deine Boxen.
+            Alben, Hörbücher, Webradio und Kacheln für deine Boxen verwalten.
             @if (_selectedDevice is not null)
             {
                 <span> · Aktive Box: <strong>@_selectedDevice.Name</strong></span>
@@ -71,7 +71,7 @@
                         <MudIcon Icon="@Icons.Material.Rounded.MoveToInbox" Color="Color.Primary" />
                         <div>
                             <MudText Typo="Typo.subtitle2" Style="font-weight: 700;">
-                                Import von „@_selectedDevice.Name“ läuft (@_boxImportSummary.ActiveJobCount ausstehend)
+                                Import von „@_selectedDevice.Name“ läuft (@_boxImportSummary.ActiveJobCount offen)
                             </MudText>
                             <MudText Typo="Typo.caption" Color="Color.Secondary">
                                 Aktuell: <strong>@activeImport.Title</strong>
@@ -103,10 +103,10 @@
             <div class="d-flex flex-wrap align-center justify-space-between gap-2">
                 <div>
                     <MudText Typo="Typo.subtitle2" Style="font-weight: 700;">
-                        @_boxImportSummary.ImportableItems.Count Medien auf „@_selectedDevice.Name“ zum Import verfügbar
+                        @(_boxImportSummary.ImportableItems.Count == 1 ? $"1 Inhalt auf „{_selectedDevice.Name}“ kann importiert werden" : $"{_boxImportSummary.ImportableItems.Count} Inhalte auf „{_selectedDevice.Name}“ können importiert werden")
                     </MudText>
                     <MudText Typo="Typo.caption" Color="Color.Secondary">
-                        @BuildImportableBreakdown(_boxImportSummary.ImportableItems) – noch nicht in dieser Cloud-Mediathek gespeichert.
+                        @BuildImportableBreakdown(_boxImportSummary.ImportableItems) – noch nicht in deiner Mediathek.
                     </MudText>
                 </div>
                 <MudButton Size="Size.Small"
@@ -127,11 +127,11 @@
     <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" Class="mb-4">
         <div class="d-flex flex-wrap align-center justify-space-between gap-2">
             <span>
-                ⚡ Zuletzt gescannte unbekannte NFC-Kachel auf <strong>@_selectedDevice.Name</strong>:
+                Zuletzt erkannte neue Kachel auf <strong>@_selectedDevice.Name</strong>:
                 <strong>@_lastUnknownTag</strong>
             </span>
             <MudText Typo="Typo.caption" Color="Color.Secondary">
-                Tippe bei einem Album auf „NFC-Kachel“, um sie direkt zu übernehmen.
+                Tippe bei einem Album auf „Kachel“, um sie direkt zuzuweisen.
             </MudText>
         </div>
     </MudAlert>
@@ -144,7 +144,7 @@
             <MudItem xs="12" md="7">
                 <MudTextField T="string"
                               @bind-Value="_searchText"
-                              Placeholder="Nach Titel, Interpret oder NFC-Kachel-ID suchen …"
+                              Placeholder="Nach Titel, Interpret oder Kachel-ID suchen …"
                               Variant="Variant.Outlined"
                               Margin="Margin.Dense"
                               Immediate="true"
@@ -190,9 +190,9 @@ else if (_albums.Count == 0)
     <MudPaper Class="pa-6" Elevation="1" Style="border: 1px solid #2E374A;">
         <MudStack AlignItems="AlignItems.Center" Spacing="2">
             <MudIcon Icon="@Icons.Material.Rounded.LibraryMusic" Size="Size.Large" Color="Color.Primary" />
-            <MudText Typo="Typo.h6">Deine Cloud-Mediathek ist noch leer</MudText>
+            <MudText Typo="Typo.h6">Deine Mediathek ist noch leer</MudText>
             <MudText Typo="Typo.body2" Color="Color.Secondary" Align="Align.Center">
-                Lade lokale MP3-/M4B-Alben hoch, lege Webradio-Kacheln an oder importiere vorhandene Medien direkt von deiner gekoppelten Box.
+                Lade Alben oder Hörbücher hoch, lege Webradio an oder übernimm vorhandene Inhalte von deiner Box.
             </MudText>
             <div class="d-flex flex-wrap justify-center gap-2 mt-2">
                 @if (_selectedDevice is not null && _boxImportSummary is not null && _boxImportSummary.ImportableItems.Count > 0)
@@ -365,7 +365,7 @@ else
                                 {
                                     <div class="d-flex align-center justify-space-between gap-2">
                                         <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                            Nur in der Cloud gespeichert
+                                            Nicht auf dieser Box
                                         </MudText>
                                         <MudButton Size="Size.Small"
                                                    Variant="Variant.Outlined"
@@ -373,7 +373,7 @@ else
                                                    StartIcon="@Icons.Material.Rounded.Sync"
                                                    Disabled="_busy"
                                                    OnClick="@(() => AssignToSelectedBoxAsync(album.AlbumId))">
-                                            Auf Box synchronisieren
+                                            Auf Box übertragen
                                         </MudButton>
                                     </div>
                                 }
@@ -441,14 +441,14 @@ else
                                 {
                                     <MudMenuItem Icon="@Icons.Material.Rounded.Sync"
                                                  OnClick="@(() => AssignToSelectedBoxAsync(album.AlbumId))">
-                                        Auf „@_selectedDevice.Name“ synchronisieren
+                                        Auf „@_selectedDevice.Name“ übertragen
                                     </MudMenuItem>
                                 }
                                 <MudDivider />
                                 <MudMenuItem Icon="@Icons.Material.Rounded.DeleteForever"
                                              IconColor="Color.Error"
                                              OnClick="@(() => DeleteFromCloudAsync(album))">
-                                    <span style="color: #FCA5A5;">Endgültig aus Cloud löschen</span>
+                                    <span style="color: #FCA5A5;">Endgültig löschen</span>
                                 </MudMenuItem>
                             </MudMenu>
                         </MudCardActions>
@@ -788,7 +788,7 @@ else
 
         var confirmed = await DialogService.ShowMessageBoxAsync(
             "Von JukePI entfernen",
-            $"Möchtest du „{album.Title}“ von „{_selectedDevice.Name}“ entfernen? Das Album bleibt in deiner Cloud-Mediathek erhalten und kann jederzeit wieder synchronisiert werden.",
+            $"Möchtest du „{album.Title}“ von „{_selectedDevice.Name}“ entfernen? Das Album bleibt in deiner Mediathek gespeichert und kann jederzeit wieder übertragen werden.",
             yesText: "Von Box entfernen",
             cancelText: "Abbrechen");
 
@@ -821,8 +821,8 @@ else
         }
 
         var confirmed = await DialogService.ShowMessageBoxAsync(
-            "Endgültig aus Cloud löschen",
-            $"Möchtest du „{album.Title}“ ({QuotaService.FormatBytes(album.TotalBytes)}) endgültig aus der Cloud-Mediathek und von allen verknüpften JukePIs löschen? Der Cloud-Speicherplatz wird sofort freigegeben.",
+            "Endgültig löschen",
+            $"Möchtest du „{album.Title}“ ({QuotaService.FormatBytes(album.TotalBytes)}) endgültig aus der Mediathek und von allen Boxen löschen? Der Speicherplatz wird sofort freigegeben.",
             yesText: "Endgültig löschen",
             cancelText: "Abbrechen");
 
@@ -903,10 +903,10 @@ else
     private static string GetSyncLabel(DeviceAlbumSyncStatus status, int percent) => status switch
     {
         DeviceAlbumSyncStatus.Synced => "Synchronisiert",
-        DeviceAlbumSyncStatus.Syncing => $"Synchronisiert … {percent} %",
-        DeviceAlbumSyncStatus.Pending => "Wartet auf Sync",
+        DeviceAlbumSyncStatus.Syncing => $"Wird übertragen … {percent} %",
+        DeviceAlbumSyncStatus.Pending => "Wartet auf Übertragung",
         DeviceAlbumSyncStatus.PendingDelete => "Wird entfernt …",
-        DeviceAlbumSyncStatus.Error => "Sync-Fehler",
+        DeviceAlbumSyncStatus.Error => "Übertragung fehlgeschlagen",
         _ => "Unbekannt"
     };
 

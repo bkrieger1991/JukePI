@@ -616,7 +616,7 @@ public sealed partial class BackupService : IBackupService
         {
             return new BackupImportResult(
                 false,
-                "Die JSON-Metadaten im Backup-Archiv sind beschädigt.",
+                "Die Daten im Backup-Archiv sind beschädigt.",
                 HttpStatusCode: StatusCodes.Status400BadRequest);
         }
 
@@ -818,7 +818,7 @@ public sealed partial class BackupService : IBackupService
                     skippedMissingAudioAlbums++;
                     if (skippedMissingAudioAlbums <= 5)
                     {
-                        warnings.Add($"Audio-Album „{entry.Title}“ existiert nicht in der Cloud-Mediathek (Audiodateien sind nicht im kompakten Metadaten-Backup enthalten).");
+                        warnings.Add($"Album „{entry.Title}“ ist nicht in deiner Mediathek vorhanden (Audiodateien sind im Backup nicht enthalten).");
                     }
                 }
             }
@@ -851,7 +851,9 @@ public sealed partial class BackupService : IBackupService
         devicesMatched = matchedPairs.Count;
         if (unmatchedDevices > 0)
         {
-            warnings.Add($"{unmatchedDevices} Box(en) aus dem Backup konnten keiner gekoppelten JukePI in diesem Haushalt zugeordnet werden.");
+            warnings.Add(unmatchedDevices == 1
+                ? "1 Box aus dem Backup konnte keiner gekoppelten Box zugeordnet werden."
+                : $"{unmatchedDevices} Boxen aus dem Backup konnten keiner gekoppelten Box zugeordnet werden.");
         }
 
         var devicesWithRestoredAssignments = new HashSet<Guid>();
@@ -1451,12 +1453,12 @@ public sealed partial class BackupService : IBackupService
     private static string BuildImportSummaryMessage(BackupImportSummaryDto summary)
     {
         var parts = new List<string>();
-        if (summary.ConfigsRestored > 0) parts.Add($"{summary.ConfigsRestored} Konfiguration(en)");
+        if (summary.ConfigsRestored > 0) parts.Add(summary.ConfigsRestored == 1 ? "1 Einstellung" : $"{summary.ConfigsRestored} Einstellungen");
         if (summary.AlarmsRestored > 0) parts.Add($"{summary.AlarmsRestored} Wecker");
-        if (summary.AlbumsUpdated > 0) parts.Add($"{summary.AlbumsUpdated} Album-Metadaten");
-        if (summary.RadiosCreated > 0) parts.Add($"{summary.RadiosCreated} Webradio(s) neu angelegt");
+        if (summary.AlbumsUpdated > 0) parts.Add(summary.AlbumsUpdated == 1 ? "1 Album" : $"{summary.AlbumsUpdated} Alben");
+        if (summary.RadiosCreated > 0) parts.Add(summary.RadiosCreated == 1 ? "1 Webradio" : $"{summary.RadiosCreated} Webradios");
         if (summary.CoversRestored > 0) parts.Add($"{summary.CoversRestored} Cover");
-        if (summary.AssignmentsRestored > 0) parts.Add($"{summary.AssignmentsRestored} Kachel-/Statistik-Zuordnung(en)");
+        if (summary.AssignmentsRestored > 0) parts.Add(summary.AssignmentsRestored == 1 ? "1 Kachel-Zuordnung" : $"{summary.AssignmentsRestored} Kachel-Zuordnungen");
 
         if (parts.Count == 0)
         {

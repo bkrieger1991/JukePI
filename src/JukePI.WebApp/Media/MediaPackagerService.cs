@@ -210,7 +210,7 @@ public sealed partial class MediaPackagerService : IMediaPackagerService
             {
                 return new UploadInitResult(
                     false,
-                    $"Nicht unterstütztes Dateiformat: {cleanName}. Erlaubt sind MP3, M4A, M4B, OGG, FLAC, WAV, Cover-Bilder und album.json.",
+                    $"Nicht unterstütztes Dateiformat: {cleanName}. Erlaubt sind MP3, M4A, M4B, OGG, FLAC, WAV und Cover-Bilder.",
                     HttpStatusCode: StatusCodes.Status400BadRequest);
             }
 
@@ -233,7 +233,7 @@ public sealed partial class MediaPackagerService : IMediaPackagerService
 
             if (file.ChunkCount <= 0 || file.ChunkCount > 2000)
             {
-                return new UploadInitResult(false, $"Ungültige Chunk-Anzahl für {cleanName}.", HttpStatusCode: StatusCodes.Status400BadRequest);
+                return new UploadInitResult(false, $"Ungültige Dateiaufteilung für {cleanName}.", HttpStatusCode: StatusCodes.Status400BadRequest);
             }
 
             var uniqueName = EnsureUniqueFileName(cleanName, seenNames);
@@ -284,7 +284,7 @@ public sealed partial class MediaPackagerService : IMediaPackagerService
         {
             return new UploadInitResult(
                 false,
-                reservation.ErrorMessage ?? "Speicherlimit (5 GiB) überschritten.",
+                reservation.ErrorMessage ?? "Speicherlimit überschritten.",
                 HttpStatusCode: StatusCodes.Status409Conflict);
         }
 
@@ -444,7 +444,7 @@ public sealed partial class MediaPackagerService : IMediaPackagerService
                     {
                         return (
                             false,
-                            $"Unvollständiger Upload: Chunk {chunkIdx + 1}/{descriptor.ChunkCount} von „{descriptor.Name}“ fehlt.",
+                            $"Unvollständiger Upload bei „{descriptor.Name}“. Bitte versuche es erneut.",
                             null,
                             StatusCodes.Status400BadRequest);
                     }
@@ -460,7 +460,7 @@ public sealed partial class MediaPackagerService : IMediaPackagerService
             {
                 return (
                     false,
-                    $"Größenabweichung bei „{descriptor.Name}“ (erwartet {descriptor.Size} B, erhalten {actualSize} B).",
+                    $"Datei „{descriptor.Name}“ wurde unvollständig übertragen. Bitte versuche es erneut.",
                     null,
                     StatusCodes.Status400BadRequest);
             }
@@ -567,7 +567,7 @@ public sealed partial class MediaPackagerService : IMediaPackagerService
 
         if (session is null || session.Status != UploadSessionStatus.Open)
         {
-            return new PackageAlbumResult(false, "Upload-Sitzung nicht gefunden oder bereits abgeschlossen.", HttpStatusCode: StatusCodes.Status404NotFound);
+            return new PackageAlbumResult(false, "Upload-Vorgang abgelaufen oder bereits abgeschlossen.", HttpStatusCode: StatusCodes.Status404NotFound);
         }
 
         var rootPath = AnnouncementService.ResolveStorageRootPath(_storageOptions.RootPath);
@@ -754,7 +754,7 @@ public sealed partial class MediaPackagerService : IMediaPackagerService
             _logger.LogWarning(ex, "Failed to package upload session {SessionId}", sessionId);
             return new PackageAlbumResult(
                 false,
-                $"Album konnte nicht paketiert werden: {ex.Message}",
+                $"Album konnte nicht gespeichert werden: {ex.Message}",
                 HttpStatusCode: StatusCodes.Status400BadRequest);
         }
     }
@@ -1152,7 +1152,7 @@ public sealed partial class MediaPackagerService : IMediaPackagerService
         {
             return new PackageAlbumResult(
                 false,
-                "Bitte füge mindestens einen Radiosender mit gültiger http:// oder https:// Stream-URL hinzu.",
+                "Bitte füge mindestens einen Radiosender mit gültiger Adresse hinzu.",
                 HttpStatusCode: StatusCodes.Status400BadRequest);
         }
 

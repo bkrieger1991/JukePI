@@ -750,7 +750,7 @@ public sealed partial class DeviceMediaImportService : IDeviceMediaImportService
         {
             return new DeviceImportInitResult(
                 false,
-                reservation.ErrorMessage ?? "Speicherlimit (5 GiB) überschritten.",
+                reservation.ErrorMessage ?? "Speicherlimit überschritten.",
                 HttpStatusCode: StatusCodes.Status409Conflict);
         }
 

@@ -116,32 +116,32 @@ public sealed class DeviceBackgroundService : IDeviceBackgroundService
             PiTargetFileName: "idle-screen-day.jpg",
             ContentType: "image/jpeg",
             EncodeAsPng: false,
-            DisplayName: "Standby (Tag)",
-            Description: "Wird im Standby während der eingestellten Tageszeit angezeigt (800 × 480 px)."),
+            DisplayName: "Ruhezustand (Tag)",
+            Description: "Wird tagsüber angezeigt, wenn gerade nichts abgespielt wird."),
         new BackgroundSlotDefinition(
             Slot: SlotIdleEvening,
             CloudFileName: "idle-screen-evening.jpg",
             PiTargetFileName: "idle-screen-evening.jpg",
             ContentType: "image/jpeg",
             EncodeAsPng: false,
-            DisplayName: "Standby (Abend)",
-            Description: "Wird im Standby abends außerhalb der Tageszeit angezeigt (800 × 480 px)."),
+            DisplayName: "Ruhezustand (Abend)",
+            Description: "Wird abends angezeigt, wenn gerade nichts abgespielt wird."),
         new BackgroundSlotDefinition(
             Slot: SlotBedtime,
             CloudFileName: "locked-screen.jpg",
             PiTargetFileName: "locked-screen.jpg",
             ContentType: "image/jpeg",
             EncodeAsPng: false,
-            DisplayName: "Schlafenszeit (Sleep)",
-            Description: "Wird bei aktiver Schlafenszeit-Sperre angezeigt (800 × 480 px)."),
+            DisplayName: "Schlafenszeit",
+            Description: "Wird während der Schlafenszeit angezeigt."),
         new BackgroundSlotDefinition(
             Slot: SlotKiosk,
             CloudFileName: "splash-screen.jpg",
             PiTargetFileName: "splash-screen.jpg",
             ContentType: "image/jpeg",
             EncodeAsPng: false,
-            DisplayName: "Kiosk-Mode / Startbildschirm",
-            Description: "Wird beim Hochfahren des Raspberry Pi sowie als Kiosk-Hintergrund angezeigt (800 × 480 px).")
+            DisplayName: "Startbildschirm",
+            Description: "Wird beim Einschalten der Box angezeigt.")
     ];
 
     private static readonly Dictionary<string, BackgroundSlotDefinition> SlotsByName =
@@ -220,7 +220,7 @@ public sealed class DeviceBackgroundService : IDeviceBackgroundService
         {
             return new BackgroundOperationResult(
                 false,
-                "Unbekannter Bild-Slot. Erlaubt sind: idle_day, idle_evening, bedtime, kiosk.",
+                "Unbekannter Bildbereich.",
                 HttpStatusCode: StatusCodes.Status400BadRequest);
         }
 
@@ -292,8 +292,8 @@ public sealed class DeviceBackgroundService : IDeviceBackgroundService
 
         var isOnline = _connectionManager.IsConnected(deviceId);
         var msg = isOnline
-            ? $"„{def.DisplayName}“ gespeichert und wird jetzt auf die JukePI synchronisiert."
-            : $"„{def.DisplayName}“ gespeichert – wird automatisch synchronisiert, sobald die JukePI wieder online ist.";
+            ? $"„{def.DisplayName}“ gespeichert und wird jetzt auf die Box übertragen."
+            : $"„{def.DisplayName}“ gespeichert – wird automatisch übertragen, sobald die Box wieder online ist.";
 
         _logger.LogInformation(
             "Updated custom background slot '{Slot}' for device {DeviceId} ({Bytes} B, sha256={Sha})",
@@ -315,7 +315,7 @@ public sealed class DeviceBackgroundService : IDeviceBackgroundService
         {
             return new BackgroundOperationResult(
                 false,
-                "Unbekannter Bild-Slot.",
+                "Unbekannter Bildbereich.",
                 HttpStatusCode: StatusCodes.Status400BadRequest);
         }
 
@@ -340,8 +340,8 @@ public sealed class DeviceBackgroundService : IDeviceBackgroundService
         var resolved = await ResolveSlotAssetAsync(deviceId, def, cancellationToken);
         var isOnline = _connectionManager.IsConnected(deviceId);
         var msg = isOnline
-            ? $"„{def.DisplayName}“ auf Standardbild zurückgesetzt – wird jetzt auf die JukePI synchronisiert."
-            : $"„{def.DisplayName}“ auf Standardbild zurückgesetzt – wird beim nächsten Reconnect synchronisiert.";
+            ? $"„{def.DisplayName}“ auf Standardbild zurückgesetzt – wird jetzt auf die Box übertragen."
+            : $"„{def.DisplayName}“ auf Standardbild zurückgesetzt – wird automatisch übertragen, sobald die Box wieder online ist.";
 
         _logger.LogInformation("Reset background slot '{Slot}' to default for device {DeviceId}", def.Slot, deviceId);
 
@@ -361,8 +361,8 @@ public sealed class DeviceBackgroundService : IDeviceBackgroundService
         await EnqueueSyncJobAsync(deviceId, cancellationToken);
         var isOnline = _connectionManager.IsConnected(deviceId);
         var msg = isOnline
-            ? "Alle Hintergrundbilder werden jetzt auf die JukePI synchronisiert."
-            : "Bild-Synchronisation vorgemerkt – startet automatisch, sobald die JukePI online ist.";
+            ? "Alle Hintergrundbilder werden jetzt auf die Box übertragen."
+            : "Hintergrundbilder werden automatisch übertragen, sobald die Box wieder online ist.";
 
         return new BackgroundOperationResult(true, msg);
     }
@@ -634,13 +634,13 @@ public sealed class DeviceBackgroundService : IDeviceBackgroundService
                 new SKColor(16, 26, 44),
                 new SKColor(56, 189, 248),
                 "JukePI",
-                "Standby · Tag"),
+                "Ruhezustand · Tag"),
             SlotIdleEvening => (
                 new SKColor(42, 34, 78),
                 new SKColor(16, 20, 34),
                 new SKColor(167, 139, 250),
                 "JukePI",
-                "Standby · Abend"),
+                "Ruhezustand · Abend"),
             SlotBedtime => (
                 new SKColor(18, 22, 46),
                 new SKColor(10, 13, 26),

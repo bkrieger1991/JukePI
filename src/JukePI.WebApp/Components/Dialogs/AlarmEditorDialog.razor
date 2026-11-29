@@ -17,7 +17,7 @@
             <MudGrid Spacing="2">
                 <MudItem xs="12" sm="5">
                     <MudTextField @bind-Value="_time"
-                                  Label="Uhrzeit (HH:MM)"
+                                  Label="Uhrzeit"
                                   InputType="InputType.Time"
                                   Variant="Variant.Outlined"
                                   Required="true" />
@@ -69,16 +69,16 @@
                        @bind-Value="_sound"
                        Label="Klingelton"
                        Variant="Variant.Outlined">
-                <MudSelectItem T="string" Value="@string.Empty">Standard-Gong (oder erster lokaler Ton)</MudSelectItem>
+                <MudSelectItem T="string" Value="@string.Empty">Standard-Gong</MudSelectItem>
                 @foreach (var sound in AvailableSounds)
                 {
-                    <MudSelectItem T="string" Value="@sound.Filename">@sound.DisplayName (@sound.Filename)</MudSelectItem>
+                    <MudSelectItem T="string" Value="@sound.Filename">@sound.DisplayName</MudSelectItem>
                 }
             </MudSelect>
 
             <div>
                 <div class="d-flex justify-space-between align-center">
-                    <MudText Typo="Typo.body2">Ziel-Lautstärke</MudText>
+                    <MudText Typo="Typo.body2">Lautstärke</MudText>
                     <MudText Typo="Typo.body2" Color="Color.Primary"><strong>@_volume %</strong></MudText>
                 </div>
                 <MudSlider T="int" @bind-Value="_volume" Min="5" Max="100" Step="5" Color="Color.Primary" />
@@ -186,7 +186,7 @@
 
         if (!TimeOnly.TryParseExact(cleanTime, "HH:mm", out var parsed))
         {
-            _error = "Bitte gib eine gültige Uhrzeit im Format HH:MM an.";
+            _error = "Bitte gib eine gültige Uhrzeit ein.";
             return;
         }
 

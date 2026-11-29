@@ -94,7 +94,7 @@ export async function startRecording(dotNetRef, maxSeconds = 60) {
             ok: false,
             error: caps.isSecureContext
                 ? 'Dieser Browser unterstützt keine direkte Sprachaufnahme. Bitte nutze die Dateiauswahl.'
-                : 'Direktaufnahme benötigt eine sichere HTTPS-Verbindung. Bitte nutze die Dateiauswahl.'
+                : 'Direktaufnahme benötigt eine sichere Verbindung (HTTPS). Bitte wähle stattdessen eine Audiodatei aus.'
         };
     }
 
@@ -280,7 +280,7 @@ async function uploadBlobToCloud(blob, fileName, deviceId, text, icon, resumePla
 
         return {
             ok: false,
-            message: (data && (data.error || data.message)) || `Upload fehlgeschlagen (HTTP ${response.status}).`
+            message: (data && (data.error || data.message)) || 'Sprachnachricht konnte nicht gesendet werden.'
         };
     } catch {
         return {

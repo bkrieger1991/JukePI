@@ -36,7 +36,7 @@
                        StartIcon="@Icons.Material.Rounded.Refresh"
                        Disabled="@(_rescanning || _summary?.DeviceIsOnline != true)"
                        OnClick="RescanBoxAsync">
-                @(_rescanning ? "Scanne …" : "Box neu scannen")
+                @(_rescanning ? "Wird gesucht …" : "Box neu einlesen")
             </MudButton>
         </div>
     </TitleContent>
@@ -58,7 +58,7 @@
                 @if (!_summary.DeviceIsOnline)
                 {
                     <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
-                        <strong>@_summary.DeviceName</strong> ist aktuell offline. Ausgewählte Medien werden in die Warteschlange gestellt und automatisch importiert, sobald die Box wieder verbunden ist.
+                        <strong>@_summary.DeviceName</strong> ist aktuell offline. Ausgewählte Inhalte werden vorgemerkt und automatisch importiert, sobald die Box wieder online ist.
                     </MudAlert>
                 }
 
@@ -127,7 +127,7 @@
                             <MudText Typo="Typo.body2" Color="Color.Secondary" Align="Align.Center">
                                 @if (_summary.TotalLocalCount == 0)
                                 {
-                                    <span>Diese Box hat bisher keine lokalen Alben gemeldet. Tippe auf „Box neu scannen“, wenn die Box online ist.</span>
+                                    <span>Auf dieser Box wurden noch keine Inhalte gefunden. Tippe auf „Box neu einlesen“, wenn die Box online ist.</span>
                                 }
                                 else
                                 {
@@ -274,7 +274,7 @@
                                                 <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Outlined">
                                                     @if (item.Status == BoxImportableItemStatus.AlreadyInCloudRelinkable)
                                                     {
-                                                        <span>0 B Upload</span>
+                                                        <span>Bereits vorhanden</span>
                                                     }
                                                     else
                                                     {
@@ -615,10 +615,10 @@
     private static string GetStatusLabel(BoxImportableItemStatus status, int percent) => status switch
     {
         BoxImportableItemStatus.Importing => $"Importiert … {percent} %",
-        BoxImportableItemStatus.Queued => "In Warteschlange",
-        BoxImportableItemStatus.AlreadyInCloudRelinkable => "In Cloud vorhanden",
+        BoxImportableItemStatus.Queued => "Vorgemerkt",
+        BoxImportableItemStatus.AlreadyInCloudRelinkable => "Bereits in Mediathek",
         BoxImportableItemStatus.Failed => "Fehlgeschlagen",
-        _ => "Neu von Box"
+        _ => "Auf der Box"
     };
 
     public void Dispose()

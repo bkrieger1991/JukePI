@@ -155,14 +155,14 @@ public sealed class DeviceOtaService : IDeviceOtaService
         {
             return new OtaActionResult(
                 false,
-                "Auf dem Server ist aktuell kein Pi-Update-Paket (jukepi-pi-bundle.tar.gz) hinterlegt.");
+                "Aktuell ist kein Update auf dem Server verfügbar.");
         }
 
         if (status.ActiveJobStatus == SyncJobStatus.InProgress)
         {
             return new OtaActionResult(
                 false,
-                $"Auf „{status.DeviceName}“ läuft bereits ein OTA-Update ({status.ActiveJobProgressPercent} %).",
+                $"Auf „{status.DeviceName}“ läuft bereits ein Update ({status.ActiveJobProgressPercent} %).",
                 JobId: status.ActiveJobId);
         }
 
@@ -201,8 +201,8 @@ public sealed class DeviceOtaService : IDeviceOtaService
             householdId);
 
         var message = status.DeviceIsOnline
-            ? $"OTA-Update auf v{bundle.Version} für „{status.DeviceName}“ gestartet."
-            : $"OTA-Update auf v{bundle.Version} für „{status.DeviceName}“ vorgemerkt – startet automatisch beim nächsten Reconnect.";
+            ? $"Update auf Version {bundle.Version} für „{status.DeviceName}“ gestartet."
+            : $"Update auf Version {bundle.Version} für „{status.DeviceName}“ vorgemerkt – startet automatisch, sobald die Box wieder online ist.";
 
         return new OtaActionResult(true, message, JobId: job.Id, AffectedDevices: 1);
     }
@@ -216,7 +216,7 @@ public sealed class DeviceOtaService : IDeviceOtaService
         {
             return new OtaActionResult(
                 false,
-                "Auf dem Server ist aktuell kein Pi-Update-Paket (jukepi-pi-bundle.tar.gz) hinterlegt.");
+                "Aktuell ist kein Update auf dem Server verfügbar.");
         }
 
         await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
@@ -248,7 +248,9 @@ public sealed class DeviceOtaService : IDeviceOtaService
 
         return new OtaActionResult(
             true,
-            $"OTA-Update auf v{bundle.Version} für {started} Box(en) gestartet.",
+            started == 1
+                ? $"Update auf Version {bundle.Version} für 1 Box gestartet."
+                : $"Update auf Version {bundle.Version} für {started} Boxen gestartet.",
             AffectedDevices: started);
     }
 

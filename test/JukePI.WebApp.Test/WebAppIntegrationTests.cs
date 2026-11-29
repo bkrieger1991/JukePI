@@ -91,7 +91,7 @@ public sealed class WebAppIntegrationTests : IClassFixture<WebAppIntegrationTest
         Assert.Contains("Durchsagen", html);
         Assert.Contains("Wecker", html);
         Assert.Contains("Einstellungen", html);
-        Assert.Contains("5,00 GiB", html);
+        Assert.Contains("5,00 GB", html);
 
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();

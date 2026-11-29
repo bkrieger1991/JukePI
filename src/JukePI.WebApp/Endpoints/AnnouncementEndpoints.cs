@@ -24,7 +24,7 @@ public static class AnnouncementEndpoints
             if (!httpContext.Request.HasFormContentType)
             {
                 return Results.Json(
-                    new AnnouncementErrorResponse(false, "Ungültige Anfrage: Audiodatei als multipart/form-data erwartet."),
+                    new AnnouncementErrorResponse(false, "Ungültige Anfrage: Datei fehlt."),
                     statusCode: StatusCodes.Status400BadRequest);
             }
 

@@ -199,7 +199,7 @@ public sealed class DeviceCommandService : IDeviceCommandService
             true,
             false,
             true,
-            "Einstellungen gespeichert – werden automatisch synchronisiert, sobald die JukePI wieder online ist.");
+            "Einstellungen gespeichert – werden automatisch übertragen, sobald die Box wieder online ist.");
     }
 
     public async Task<CommandDispatchResult> RenameDeviceAsync(
@@ -241,7 +241,7 @@ public sealed class DeviceCommandService : IDeviceCommandService
         {
             Message = res.DeliveredLive
                 ? $"JukePI heißt jetzt „{cleanName}“."
-                : $"Name „{cleanName}“ gespeichert und für den nächsten Reconnect vorgemerkt."
+                : $"Name „{cleanName}“ gespeichert – wird übernommen, sobald die Box wieder online ist."
         };
     }
 
@@ -374,7 +374,7 @@ public sealed class DeviceCommandService : IDeviceCommandService
             true,
             false,
             true,
-            "Fortschritt zurückgesetzt – wird beim nächsten Reconnect auf der Box übernommen.");
+            "Fortschritt zurückgesetzt – wird übernommen, sobald die Box wieder online ist.");
     }
 
     public async Task<CommandDispatchResult> ResetAlbumStatsAsync(
@@ -429,7 +429,7 @@ public sealed class DeviceCommandService : IDeviceCommandService
             true,
             false,
             true,
-            "Statistik-Reset gespeichert – wird beim nächsten Reconnect auf der Box ausgeführt.");
+            "Statistik zurückgesetzt – wird übernommen, sobald die Box wieder online ist.");
     }
 
     public async Task<CommandDispatchResult> RebootDeviceAsync(
@@ -527,7 +527,7 @@ public sealed class DeviceCommandService : IDeviceCommandService
                 false,
                 false,
                 false,
-                "Zeitüberschreitung: Die JukePI hat nicht rechtzeitig geantwortet.");
+                "Die JukePI hat nicht rechtzeitig geantwortet.");
         }
 
         if (ack.Ok != true)

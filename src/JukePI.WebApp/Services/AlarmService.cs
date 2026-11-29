@@ -172,7 +172,7 @@ public sealed class AlarmService : IAlarmService
             syncRes.QueuedForSync,
             syncRes.DeliveredLive
                 ? $"Wecker „{alarm.Label}“ ({alarm.Time}) erstellt und auf die JukePI übertragen."
-                : $"Wecker „{alarm.Label}“ ({alarm.Time}) gespeichert – wird beim nächsten Reconnect synchronisiert.",
+                : $"Wecker „{alarm.Label}“ ({alarm.Time}) gespeichert – wird übertragen, sobald die Box wieder online ist.",
             ToDto(alarm));
     }
 
@@ -219,7 +219,7 @@ public sealed class AlarmService : IAlarmService
             syncRes.QueuedForSync,
             syncRes.DeliveredLive
                 ? $"Wecker „{alarm.Label}“ aktualisiert und übertragen."
-                : $"Wecker „{alarm.Label}“ gespeichert – wird beim nächsten Reconnect synchronisiert.",
+                : $"Wecker „{alarm.Label}“ gespeichert – wird übertragen, sobald die Box wieder online ist.",
             ToDto(alarm));
     }
 
@@ -252,7 +252,7 @@ public sealed class AlarmService : IAlarmService
             syncRes.QueuedForSync,
             syncRes.DeliveredLive
                 ? $"Wecker „{alarm.Label}“ {stateLabel}."
-                : $"Wecker „{alarm.Label}“ {stateLabel} – wird beim nächsten Reconnect synchronisiert.",
+                : $"Wecker „{alarm.Label}“ {stateLabel} – wird übertragen, sobald die Box wieder online ist.",
             ToDto(alarm));
     }
 
@@ -283,7 +283,7 @@ public sealed class AlarmService : IAlarmService
             syncRes.QueuedForSync,
             syncRes.DeliveredLive
                 ? $"Wecker „{label}“ gelöscht."
-                : $"Wecker „{label}“ gelöscht – wird beim nächsten Reconnect synchronisiert.");
+                : $"Wecker „{label}“ gelöscht – wird übertragen, sobald die Box wieder online ist.");
     }
 
     private async Task<(bool DeliveredLive, bool QueuedForSync)> SyncAllAlarmsToDeviceAsync(
@@ -377,7 +377,7 @@ public sealed class AlarmService : IAlarmService
 
         if (!TimeOnly.TryParseExact((input.Time ?? string.Empty).Trim(), "HH:mm", out var parsedTime))
         {
-            return "Bitte gib eine gültige Uhrzeit im Format HH:MM an.";
+            return "Bitte gib eine gültige Uhrzeit ein.";
         }
 
         cleanTime = parsedTime.ToString("HH:mm");
@@ -398,7 +398,7 @@ public sealed class AlarmService : IAlarmService
             (cleanSound.Contains('/') || cleanSound.Contains('\\') || cleanSound.Contains("..") ||
              !cleanSound.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase)))
         {
-            return "Ungültiger Klingelton-Dateiname (nur .mp3 erlaubt).";
+            return "Ungültiger Klingelton (nur MP3-Dateien erlaubt).";
         }
 
         return null;

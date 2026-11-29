@@ -37,7 +37,7 @@
                 <MudStack Spacing="1">
                     <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">Album-Cover</MudText>
                     <MudText Typo="Typo.caption" Color="Color.Secondary">
-                        Wird automatisch quadratisch auf 600×600 px (JPEG) zugeschnitten und ohne Audio-Neudownload synchronisiert.
+                        Wird automatisch quadratisch zugeschnitten und auf deine Boxen übertragen.
                     </MudText>
                     <div class="mt-1">
                         <InputFile id="@_coverInputId"
@@ -104,7 +104,7 @@
                                 }
                             </div>
                             <MudTextField T="string" @bind-Value="station.Name" Label="Sendername" Variant="Variant.Outlined" Margin="Margin.Dense" />
-                            <MudTextField T="string" @bind-Value="station.StreamUrl" Label="Stream-URL (http/https)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            <MudTextField T="string" @bind-Value="station.StreamUrl" Label="Stream-Adresse (URL)" Variant="Variant.Outlined" Margin="Margin.Dense" />
                             <MudTextField T="string" @bind-Value="station.Subtitle" Label="Untertitel (optional)" Variant="Variant.Outlined" Margin="Margin.Dense" />
                         </MudStack>
                     </MudPaper>
@@ -115,7 +115,7 @@
                 <MudSwitch T="bool"
                            @bind-Value="_audiobook"
                            Color="Color.Secondary"
-                           Label="Hörbuch-Modus (merkt sich automatisch die letzte Abspielposition)" />
+                           Label="Hörbuch (merkt sich die letzte Stelle)" />
 
                 @if (_tracks.Count > 0)
                 {

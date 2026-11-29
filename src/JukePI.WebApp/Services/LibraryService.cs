@@ -291,7 +291,7 @@ public sealed class LibraryService : ILibraryService
 
         return new LibraryOperationResult(
             true,
-            $"„{album.Title}“ wurde für die Synchronisation auf „{device.Name}“ vorgemerkt.");
+            $"„{album.Title}“ wird auf „{device.Name}“ übertragen.");
     }
 
     public async Task<LibraryOperationResult> RemoveAlbumFromDeviceAsync(
@@ -346,7 +346,7 @@ public sealed class LibraryService : ILibraryService
 
         return new LibraryOperationResult(
             true,
-            $"„{link.Album.Title}“ wird von „{link.Device.Name}“ entfernt und bleibt in der Cloud-Mediathek erhalten.");
+            $"„{link.Album.Title}“ wird von „{link.Device.Name}“ entfernt und bleibt in deiner Mediathek erhalten.");
     }
 
     public async Task<LibraryOperationResult> DeleteAlbumFromCloudAsync(
@@ -416,7 +416,7 @@ public sealed class LibraryService : ILibraryService
         var freedText = freedBytes > 0 ? $" ({QuotaService.FormatBytes(freedBytes)} Speicher freigegeben)" : string.Empty;
         return new LibraryOperationResult(
             true,
-            $"„{albumTitle}“ wurde endgültig aus der Cloud und von allen verknüpften Boxen entfernt{freedText}.");
+            $"„{albumTitle}“ wurde endgültig gelöscht{freedText}.");
     }
 
     public async Task<LibraryOperationResult> UpdateAlbumMetadataAsync(
@@ -473,7 +473,7 @@ public sealed class LibraryService : ILibraryService
 
                 if (validStations.Count == 0)
                 {
-                    return new LibraryOperationResult(false, "Ein Webradio benötigt mindestens eine gültige HTTP(S)-Stream-URL.");
+                    return new LibraryOperationResult(false, "Ein Webradio benötigt mindestens eine gültige Stream-Adresse.");
                 }
 
                 album.StationsJson = JsonSerializer.Serialize(validStations, DeviceJsonOptions.SnakeCase);
@@ -520,7 +520,7 @@ public sealed class LibraryService : ILibraryService
         }
 
         _eventBus.Publish(new LibraryUpdatedEvent(householdId, Guid.Empty, album.Id, now));
-        return new LibraryOperationResult(true, "Metadaten gespeichert – Änderungen werden automatisch auf verknüpfte Boxen synchronisiert.");
+        return new LibraryOperationResult(true, "Änderungen gespeichert – werden automatisch auf verknüpfte Boxen übertragen.");
     }
 
     public async Task<LibraryOperationResult> UpdateAlbumCoverAsync(
@@ -609,7 +609,7 @@ public sealed class LibraryService : ILibraryService
         }
 
         _eventBus.Publish(new LibraryUpdatedEvent(householdId, Guid.Empty, album.Id, now));
-        return new LibraryOperationResult(true, "Cover auf 600×600 px aktualisiert – wird ohne Audio-Neudownload synchronisiert.");
+        return new LibraryOperationResult(true, "Cover aktualisiert – wird automatisch auf verknüpfte Boxen übertragen.");
     }
 
     public async Task<LibraryOperationResult> AssignTagAsync(
@@ -784,7 +784,7 @@ public sealed class LibraryService : ILibraryService
         }
 
         _eventBus.Publish(new LibraryUpdatedEvent(householdId, deviceId, albumId, now));
-        return new LibraryOperationResult(true, $"Synchronisation für „{link.Album.Title}“ wurde erneut angestoßen.");
+        return new LibraryOperationResult(true, $"Übertragung für „{link.Album.Title}“ wurde erneut gestartet.");
     }
 
     public async Task<AlbumManifestDto> RebuildAlbumManifestAsync(

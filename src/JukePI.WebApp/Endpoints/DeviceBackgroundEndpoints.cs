@@ -65,7 +65,7 @@ public static class DeviceBackgroundEndpoints
             if (!httpContext.Request.HasFormContentType)
             {
                 return Results.Json(
-                    new BackgroundApiResponse(false, "Ungültige Anfrage: Bilddatei als multipart/form-data erwartet.", null),
+                    new BackgroundApiResponse(false, "Ungültige Anfrage: Datei fehlt.", null),
                     statusCode: StatusCodes.Status400BadRequest);
             }
 

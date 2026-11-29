@@ -270,7 +270,7 @@ public sealed partial class RadioBrowserProvider : IRadioBrowserProvider
         }
 
         throw new InvalidOperationException(
-            $"Sendersuche fehlgeschlagen: {lastException?.Message ?? "Server nicht erreichbar"}",
+            "Sendersuche fehlgeschlagen. Bitte versuche es später erneut.",
             lastException);
     }
 
@@ -292,7 +292,7 @@ public sealed partial class RadioBrowserProvider : IRadioBrowserProvider
                 ResolvedUrl: url,
                 ContentType: string.Empty,
                 StatusCode: null,
-                ErrorMessage: "Bitte eine gültige http:// oder https:// Stream-URL angeben.");
+                ErrorMessage: "Bitte eine gültige Internetadresse (http:// oder https://) angeben.");
         }
 
         if (IsDisallowedLocalHost(url))
@@ -302,7 +302,7 @@ public sealed partial class RadioBrowserProvider : IRadioBrowserProvider
                 ResolvedUrl: url,
                 ContentType: string.Empty,
                 StatusCode: null,
-                ErrorMessage: "Lokale oder private Netzwerkadressen sind als Webradio-Stream nicht zulässig.");
+                ErrorMessage: "Lokale Netzwerkadressen sind als Webradio nicht zulässig.");
         }
 
         var client = _httpClientFactory.CreateClient(HttpClientName);
@@ -328,7 +328,7 @@ public sealed partial class RadioBrowserProvider : IRadioBrowserProvider
                     ResolvedUrl: resolvedUrl,
                     ContentType: contentType,
                     StatusCode: statusCode,
-                    ErrorMessage: $"Server antwortete mit HTTP {statusCode}.");
+                    ErrorMessage: "Der Sender antwortet nicht.");
             }
 
             var isPlaylist =
@@ -362,7 +362,7 @@ public sealed partial class RadioBrowserProvider : IRadioBrowserProvider
                 ResolvedUrl: url,
                 ContentType: string.Empty,
                 StatusCode: null,
-                ErrorMessage: "Zeitüberschreitung beim Verbinden zum Radiosender (7 s).");
+                ErrorMessage: "Der Sender antwortet nicht rechtzeitig.");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -371,7 +371,7 @@ public sealed partial class RadioBrowserProvider : IRadioBrowserProvider
                 ResolvedUrl: url,
                 ContentType: string.Empty,
                 StatusCode: null,
-                ErrorMessage: $"Stream nicht erreichbar: {ex.Message}");
+                ErrorMessage: "Sender nicht erreichbar.");
         }
     }
 

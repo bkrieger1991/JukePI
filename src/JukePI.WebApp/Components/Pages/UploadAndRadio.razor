@@ -18,7 +18,7 @@
     <div>
         <MudText Typo="Typo.h4" Style="font-weight: 700;">Upload &amp; Webradio</MudText>
         <MudText Typo="Typo.body2" Color="Color.Secondary">
-            Lade eigene lokale MP3-/M4B-Alben hoch oder lege Webradio-Kacheln für deine JukePI an.
+            Lade eigene Musik und Hörbücher hoch oder richte Webradio für deine JukePI ein.
         </MudText>
     </div>
 </div>
@@ -29,7 +29,7 @@
 
 <MudTabs Elevation="1" Rounded="true" ApplyEffectsToContainer="true" Class="mb-4" Style="border: 1px solid #2E374A; border-radius: 12px;">
     @* Tab 1: Local Chunked Browser Upload *@
-    <MudTabPanel Text="📁 Lokale Dateien hochladen">
+    <MudTabPanel Text="Lokale Dateien hochladen" Icon="@Icons.Material.Rounded.UploadFile">
         <div class="pa-4">
             @if (_inspectResult is null)
             {
@@ -40,8 +40,7 @@
                             <MudIcon Icon="@Icons.Material.Rounded.CloudUpload" Size="Size.Large" Color="Color.Primary" />
                             <MudText Typo="Typo.h6">Ordner oder Audiodateien hierher ziehen</MudText>
                             <MudText Typo="Typo.body2" Color="Color.Secondary">
-                                Unterstützt MP3, M4A, M4B (inkl. Kapitel-Erkennung), OGG, FLAC, WAV sowie cover.jpg &amp; album.json.
-                                Große Dateien werden zuverlässig in 5-MB-Chunks übertragen.
+                                Unterstützt MP3, M4A, M4B (mit Kapiteln), OGG, FLAC, WAV sowie Cover-Bilder.
                             </MudText>
 
                             <div class="d-flex flex-wrap justify-center gap-2 mt-2">
@@ -130,11 +129,11 @@
                 @* Stage 2: Album Detail Preview, Cover Lookup, ReplayGain & Box Assignment *@
                 <MudStack Spacing="4">
                     <MudAlert Severity="Severity.Success" Variant="Variant.Outlined" Dense="true">
-                        Upload abgeschlossen: <strong>@_inspectResult.Tracks.Count Audiodatei(en)</strong>
-                        (@QuotaService.FormatBytes(_inspectResult.TotalBytes)) erfolgreich analysiert.
+                        Hochgeladen: <strong>@(_inspectResult.Tracks.Count == 1 ? "1 Audiodatei" : $"{_inspectResult.Tracks.Count} Audiodateien")</strong>
+                        (@QuotaService.FormatBytes(_inspectResult.TotalBytes)).
                         @if (_inspectResult.HasAlbumJson)
                         {
-                            <span> · Vorhandene <code>album.json</code> erkannt.</span>
+                            <span> · Album-Infos erkannt.</span>
                         }
                     </MudAlert>
 
@@ -157,7 +156,7 @@
                                             <MudStack AlignItems="AlignItems.Center" Spacing="1">
                                                 <MudIcon Icon="@Icons.Material.Rounded.Album" Size="Size.Large" Color="Color.Secondary" />
                                                 <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                                    @(_customCoverBytes is not null ? "Eigenes Cover gewählt ✓" : "Auto-Cover wird erstellt")
+                                                    @(_customCoverBytes is not null ? "Eigenes Cover gewählt ✓" : "Standard-Cover wird erstellt")
                                                 </MudText>
                                             </MudStack>
                                         }
@@ -224,25 +223,25 @@
                                 <MudSwitch T="bool"
                                            @bind-Value="_stage2Audiobook"
                                            Color="Color.Secondary"
-                                           Label="Hörbuch-Modus (merkt sich automatisch die letzte Kapitel-/Zeitposition)" />
+                                           Label="Hörbuch (merkt sich die letzte Stelle)" />
 
                                 <MudSwitch T="bool"
                                            @bind-Value="_normalizeReplayGain"
                                            Color="Color.Primary"
-                                           Label="ReplayGain 2.0 Lautstärke-Normalisierung (-18,0 LUFS) anwenden" />
+                                           Label="Lautstärke automatisch angleichen" />
 
                                 @if (_inspectResult.CanSplitM4bChapters)
                                 {
                                     <MudSwitch T="bool"
                                                @bind-Value="_splitM4bChapters"
                                                Color="Color.Info"
-                                               Label="@($"M4B-Hörbuch automatisch in {_inspectResult.M4bChapterCount} Einzelkapitel (MP3) aufteilen")" />
+                                               Label="@($"Hörbuch in {_inspectResult.M4bChapterCount} einzelne Kapitel aufteilen")" />
                                 }
 
                                 @if (_devices.Count > 0)
                                 {
                                     <MudDivider />
-                                    <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">Ziel-JukePIs &amp; NFC-Kachel</MudText>
+                                    <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">Auf Box übertragen &amp; Kachel zuweisen</MudText>
                                     @foreach (var dev in _devices)
                                     {
                                         var isSelected = _stage2DeviceIds.Contains(dev.Id);
@@ -251,13 +250,13 @@
                                                          Value="@isSelected"
                                                          ValueChanged="@(val => ToggleStage2Device(dev.Id, val))"
                                                          Color="Color.Primary"
-                                                         Label="@($"Direkt auf „{dev.Name}“ synchronisieren")" />
+                                                         Label="@($"Auf „{dev.Name}“ übertragen")" />
                                             @if (isSelected)
                                             {
                                                 <MudTextField T="string"
                                                               Value="@GetStage2Tag(dev.Id)"
                                                               ValueChanged="@(val => SetStage2Tag(dev.Id, val))"
-                                                              Label="NFC-Kachel-ID (optional)"
+                                                              Label="Kachel-ID (optional)"
                                                               Placeholder="z. B. 584193293077"
                                                               Variant="Variant.Outlined"
                                                               Margin="Margin.Dense"
@@ -273,7 +272,7 @@
                     @* Track List Preview / Title Editor *@
                     <MudPaper Class="pa-4" Elevation="0" Style="border: 1px solid #2E374A; background: #1B202B;">
                         <MudText Typo="Typo.subtitle2" Style="font-weight: 600;" Class="mb-2">
-                            Titel-Vorschau (@_stage2Tracks.Count)
+                            Titel (@_stage2Tracks.Count)
                         </MudText>
                         <div style="max-height: 280px; overflow-y: auto;">
                             <TrackListEditor Tracks="_stage2Tracks" />
@@ -298,11 +297,11 @@
                             @if (_committing)
                             {
                                 <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
-                                <span>Wird paketiert &amp; gespeichert …</span>
+                                <span>Wird gespeichert …</span>
                             }
                             else
                             {
-                                <span>In Cloud speichern &amp; synchronisieren</span>
+                                <span>In Mediathek speichern</span>
                             }
                         </MudButton>
                     </div>
@@ -312,7 +311,7 @@
     </MudTabPanel>
 
     @* Tab 2: Webradio Builder *@
-    <MudTabPanel Text="📻 Webradio anlegen">
+    <MudTabPanel Text="Webradio anlegen" Icon="@Icons.Material.Rounded.Radio">
         <div class="pa-4">
             <RadioBuilder HouseholdId="@(_householdId ?? Guid.Empty)"
                           Devices="_devices"
@@ -619,9 +618,9 @@
 
     private static string GetUploadPhaseLabel(string? phase) => phase switch
     {
-        "initializing" => "Upload wird vorbereitet & 5-GiB-Speicherlimit geprüft …",
-        "inspecting" => "Dateien werden zusammengesetzt & analysiert …",
-        _ => "Dateien werden in 5-MB-Chunks hochgeladen …"
+        "initializing" => "Upload wird vorbereitet …",
+        "inspecting" => "Dateien werden geprüft …",
+        _ => "Dateien werden hochgeladen …"
     };
 
     public async ValueTask DisposeAsync()

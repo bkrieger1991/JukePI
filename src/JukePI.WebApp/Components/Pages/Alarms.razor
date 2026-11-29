@@ -78,7 +78,7 @@ else
     @if (!_device.IsOnline)
     {
         <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mb-4">
-            „@_device.Name“ ist aktuell offline. Änderungen an Weckern werden gespeichert und automatisch synchronisiert, sobald die Box wieder verbunden ist.
+            „@_device.Name“ ist aktuell offline. Änderungen werden gespeichert und übertragen, sobald die Box wieder online ist.
         </MudAlert>
     }
 
@@ -88,7 +88,7 @@ else
             <MudIcon Icon="@Icons.Material.Rounded.Alarm" Size="Size.Large" Color="Color.Secondary" Class="mb-2" />
             <MudText Typo="Typo.h6" Class="mb-1">Noch keine Wecker angelegt</MudText>
             <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
-                Erstelle einen Morgenwecker mit sanftem Einblenden, individuellem Klingelton und Schlummerfunktion.
+                Lege einen Wecker mit sanftem Einblenden, eigenem Klingelton und Schlummerfunktion an.
             </MudText>
             <MudButton Variant="Variant.Filled"
                        Color="Color.Primary"

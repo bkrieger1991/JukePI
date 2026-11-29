@@ -9,7 +9,7 @@
         <CardHeaderContent>
             <MudText Typo="Typo.h6">API-Dokumentation für eigene Musik-Importer</MudText>
             <MudText Typo="Typo.caption" Color="Color.Secondary">
-                Verbinde eigene Skripte, CLI-Tools oder selbst gebaute Musik-Importer direkt mit deiner JukePI-Mediathek.
+                Verbinde eigene Skripte oder Musik-Importer direkt mit deiner JukePI-Mediathek.
             </MudText>
         </CardHeaderContent>
     </MudCardHeader>
@@ -36,13 +36,13 @@
                         </MudText>
                         <MudStack Spacing="1">
                             <MudText Typo="Typo.body2" Color="Color.Secondary">
-                                <strong>1. Status &amp; Boxen prüfen:</strong> <code>GET /me</code> liefert freien Speicher (Quota) und Geräte-IDs inkl. zuletzt erkannter unbekannter NFC-Kachel.
+                                <strong>1. Status &amp; Boxen prüfen:</strong> <code>GET /me</code> liefert den freien Speicherplatz und Geräte-IDs inkl. zuletzt erkannter unbekannter NFC-Kachel.
                             </MudText>
                             <MudText Typo="Typo.body2" Color="Color.Secondary">
                                 <strong>2. Sitzung starten:</strong> <code>POST /uploads/init</code> meldet Dateinamen, Größen und Chunk-Anzahlen an und reserviert Speicherplatz.
                             </MudText>
                             <MudText Typo="Typo.body2" Color="Color.Secondary">
-                                <strong>3. Chunks senden:</strong> <code>PUT /uploads/{sessionId}/files/{fileIndex}/chunks/{chunkIndex}</code> überträgt jede Datei in rohen Binär-Blöcken (Standard: 5 MiB).
+                                <strong>3. Chunks senden:</strong> <code>PUT /uploads/{sessionId}/files/{fileIndex}/chunks/{chunkIndex}</code> überträgt jede Datei in einzelnen Datenblöcken (Standard: 5 MB).
                             </MudText>
                             <MudText Typo="Typo.body2" Color="Color.Secondary">
                                 <strong>4. Album übernehmen:</strong> <code>POST /uploads/{sessionId}/commit</code> übernimmt das Album in die Mediathek und stößt optional direkt den Sync auf ausgewählte JukePIs an.
@@ -73,13 +73,13 @@
                     <MudItem xs="12" sm="6" md="3">
                         <MudText Typo="Typo.caption" Color="Color.Primary" Style="font-weight: 700;">DATEI- &amp; CHUNK-LIMITS</MudText>
                         <MudText Typo="Typo.body2" Color="Color.Secondary">
-                            Max. 250 Dateien/Upload · 150 MiB/Datei (<code>.m4b</code> bis 2 GiB) · max. 2 GiB/Sitzung · 5 MiB Standard-Chunk (max. 2.000 Chunks/Datei).
+                            Max. 250 Dateien pro Upload · 150 MB pro Datei (<code>.m4b</code> bis 2 GB) · max. 2 GB pro Sitzung · 5 MB pro Chunk (max. 2.000 Chunks/Datei).
                         </MudText>
                     </MudItem>
                     <MudItem xs="12" sm="6" md="3">
-                        <MudText Typo="Typo.caption" Color="Color.Primary" Style="font-weight: 700;">SITZUNG &amp; QUOTA</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Primary" Style="font-weight: 700;">SITZUNG &amp; SPEICHER</MudText>
                         <MudText Typo="Typo.body2" Color="Color.Secondary">
-                            Upload-Sitzungen sind <strong>4 Stunden</strong> gültig und reservieren Speicher vom Haushalts-Limit (Standard 5 GiB). Bei Abbruch <code>DELETE</code> aufrufen.
+                            Upload-Sitzungen sind <strong>4 Stunden</strong> gültig und reservieren Speicherplatz vom Haushalts-Limit. Bei Abbruch <code>DELETE</code> aufrufen.
                         </MudText>
                     </MudItem>
                 </MudGrid>
@@ -104,7 +104,7 @@
                         <ChildContent>
                             <MudStack Spacing="2" Class="pt-1">
                                 <MudText Typo="Typo.body2" Color="Color.Secondary">
-                                    Prüft das Bearer-Token und liefert Haushalts-Infos, das aktuelle Cloud-Speicherkontingent sowie alle gekoppelten JukePIs.
+                                    Prüft das Bearer-Token und liefert Haushalts-Infos, den aktuellen Speicherstand sowie alle gekoppelten JukePIs.
                                     Über <code>last_unknown_tag</code> kann dein Importer direkt die zuletzt auf eine Box gelegte, noch nicht zugewiesene NFC-Kachel vorschlagen.
                                 </MudText>
                                 <MudText Typo="Typo.caption" Color="Color.Primary" Style="font-weight: 700;">ANTWORT (200 OK)</MudText>
@@ -154,7 +154,7 @@
                                 <MudText Typo="Typo.body2" Color="Color.Secondary">
                                     Sendet den rohen Binärinhalt (<code>Content-Type: application/octet-stream</code>) eines Dateiausschnitts.
                                     Sowohl <code>fileIndex</code> als auch <code>chunkIndex</code> sind <strong>0-basiert</strong>.
-                                    Chunks können bei Netzwerkproblemen sicher wiederholt (idempotent überschrieben) werden.
+                                    Chunks können bei Verbindungsproblemen einfach erneut gesendet werden.
                                 </MudText>
                                 <MudText Typo="Typo.caption" Color="Color.Primary" Style="font-weight: 700;">PFAD-PARAMETER</MudText>
                                 <MudText Typo="Typo.body2" Color="Color.Secondary">
@@ -175,13 +175,13 @@
                             <div class="d-flex align-center flex-wrap gap-2">
                                 <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Filled" Style="font-weight: 700; min-width: 66px; justify-content: center;">POST</MudChip>
                                 <code style="font-size: 0.9rem; color: #E2E8F0;">/api/importer/uploads/{sessionId}/commit</code>
-                                <MudText Typo="Typo.caption" Color="Color.Secondary">Album finalisieren, optional normalisieren &amp; Boxen zuweisen</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">Album abschließen &amp; Boxen zuweisen</MudText>
                             </div>
                         </TitleContent>
                         <ChildContent>
                             <MudStack Spacing="2" Class="pt-1">
                                 <MudText Typo="Typo.body2" Color="Color.Secondary">
-                                    Setzt alle Chunks zusammen, verarbeitet das Cover (600×600 JPEG), wendet auf Wunsch ReplayGain 2.0 (-18,0 LUFS) an und speichert das Album dauerhaft in der Cloud-Mediathek.
+                                    Fügt die Dateien zusammen, verarbeitet das Cover (600×600 JPEG), gleicht auf Wunsch die Lautstärke an und speichert das Album in der Mediathek.
                                     Felder im Commit-Body haben Vorrang vor einer optional mitgesendeten <code>album.json</code>.
                                     Über <code>target_devices</code> wird das Album direkt den gewählten JukePIs inkl. optionaler NFC-Kachel zugewiesen und synchronisiert.
                                     Ist eine NFC-Kachel bereits belegt und <code>force_reassign_tag</code> steht auf <code>false</code>, wird das Album trotzdem ohne NFC-Kachel zugewiesen und ein Hinweis in <code>warnings</code> zurückgegeben.
@@ -232,8 +232,8 @@
                             <MudText Typo="Typo.caption" Color="Color.Secondary"><code>400 Bad Request</code> – Fehlende/ungültige Felder, Dateiformate oder Chunks</MudText>
                             <MudText Typo="Typo.caption" Color="Color.Secondary"><code>401 Unauthorized</code> – Token fehlt, ist ungültig oder wurde widerrufen</MudText>
                             <MudText Typo="Typo.caption" Color="Color.Secondary"><code>404 Not Found</code> – Upload-Sitzung oder Haushalt nicht gefunden</MudText>
-                            <MudText Typo="Typo.caption" Color="Color.Secondary"><code>409 Conflict</code> – Haushalts-Speicherkontingent (Quota) überschritten</MudText>
-                            <MudText Typo="Typo.caption" Color="Color.Secondary"><code>410 Gone</code> – Upload-Sitzung ist abgelaufen (TTL 4h) oder bereits beendet</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary"><code>409 Conflict</code> – Speicherlimit des Haushalts überschritten</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary"><code>410 Gone</code> – Upload-Sitzung ist nach 4 Stunden abgelaufen oder bereits beendet</MudText>
                         </MudStack>
                     </MudPaper>
                 </MudItem>

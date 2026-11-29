@@ -169,8 +169,8 @@ public sealed class QuotaServiceTests
     public void FormatBytes_FormatsGermanUnits()
     {
         Assert.Equal("512 B", QuotaService.FormatBytes(512));
-        Assert.Equal("2,0 KiB", QuotaService.FormatBytes(2048));
-        Assert.Equal("150,0 MiB", QuotaService.FormatBytes(150 * 1024 * 1024L));
-        Assert.Equal("5,00 GiB", QuotaService.FormatBytes(StorageOptions.DefaultQuota5GiB));
+        Assert.Equal("2,0 KB", QuotaService.FormatBytes(2048));
+        Assert.Equal("150,0 MB", QuotaService.FormatBytes(150 * 1024 * 1024L));
+        Assert.Equal("5,00 GB", QuotaService.FormatBytes(StorageOptions.DefaultQuota5GiB));
     }
 }

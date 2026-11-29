@@ -15,8 +15,8 @@ export async function startScan(dotNetRef) {
         return {
             ok: false,
             error: caps.isSecureContext
-                ? 'Web NFC wird von diesem Browser/Gerät nicht unterstützt (verfügbar in Android Chrome).'
-                : 'Web NFC benötigt eine sichere HTTPS-Verbindung (Android Chrome).'
+                ? 'NFC-Scannen wird in diesem Browser nicht unterstützt (verfügbar in Chrome auf Android).'
+                : 'NFC-Scannen benötigt eine sichere Verbindung (HTTPS) in Chrome auf Android.'
         };
     }
 
@@ -65,7 +65,7 @@ export async function startScan(dotNetRef) {
         }
         return {
             ok: false,
-            error: 'NFC-Scan konnte nicht gestartet werden. Nutze alternativ „Zuletzt gescannte Kachel übernehmen“.'
+            error: 'NFC-Scan konnte nicht gestartet werden. Nutze alternativ „Zuletzt erkannte Kachel übernehmen“.'
         };
     }
 }

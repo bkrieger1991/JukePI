@@ -208,7 +208,7 @@ public sealed class AnnouncementService : IAnnouncementService
             _logger.LogWarning("ANNOUNCE_TTS command timed out for device {DeviceId}", deviceId);
             return new AnnouncementResult(
                 false,
-                "Zeitüberschreitung: Die JukePI hat nicht rechtzeitig auf die Durchsage geantwortet.",
+                "Die JukePI hat nicht rechtzeitig geantwortet.",
                 HttpStatusCode: StatusCodes.Status504GatewayTimeout);
         }
 
@@ -252,7 +252,7 @@ public sealed class AnnouncementService : IAnnouncementService
         {
             return new AnnouncementResult(
                 false,
-                "Nicht unterstütztes Audioformat. Erlaubt sind: .webm, .ogg, .m4a, .mp3, .wav.",
+                "Nicht unterstütztes Audioformat. Erlaubt sind: MP3, M4A, OGG, WAV und WebM.",
                 HttpStatusCode: StatusCodes.Status400BadRequest);
         }
 
@@ -353,7 +353,7 @@ public sealed class AnnouncementService : IAnnouncementService
             _logger.LogWarning("ANNOUNCE_AUDIO command timed out for device {DeviceId}, blob {BlobId}", deviceId, blobId);
             return new AnnouncementResult(
                 false,
-                "Zeitüberschreitung: Die JukePI hat nicht rechtzeitig auf die Sprachnachricht geantwortet.",
+                "Die JukePI hat nicht rechtzeitig geantwortet.",
                 BlobId: blobId,
                 HttpStatusCode: StatusCodes.Status504GatewayTimeout);
         }
@@ -403,7 +403,7 @@ public sealed class AnnouncementService : IAnnouncementService
         {
             return new AnnouncementResult(
                 false,
-                "Zeitüberschreitung: Die JukePI hat nicht rechtzeitig geantwortet.",
+                "Die JukePI hat nicht rechtzeitig geantwortet.",
                 HttpStatusCode: StatusCodes.Status504GatewayTimeout);
         }
 
@@ -495,7 +495,7 @@ public sealed class AnnouncementService : IAnnouncementService
 
         if (ackError.Contains("Unsupported command action:", StringComparison.OrdinalIgnoreCase))
         {
-            return $"Die Software auf der JukePI unterstützt diesen Durchsage-Befehl noch nicht ({ackError.Trim()}). Bitte aktualisiere den Raspberry Pi und starte den Dienst neu.";
+            return "Die Software auf der JukePI ist zu alt für diese Funktion. Bitte aktualisiere die Box unter Einstellungen → Gerät & Updates.";
         }
 
         return ackError.Trim();

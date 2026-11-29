@@ -14,9 +14,9 @@
                 <MudIcon Icon="@Icons.Material.Rounded.Star" Color="Color.Warning" />
             </CardHeaderAvatar>
             <CardHeaderContent>
-                <MudText Typo="Typo.h6">Kuratierte deutsche Kinderradio-Sender</MudText>
+                <MudText Typo="Typo.h6">Beliebte Kinderradio-Sender</MudText>
                 <MudText Typo="Typo.caption" Color="Color.Secondary">
-                    Mit einem Klick direkt zu deiner Webradio-Kachel hinzufügen oder vorab testen.
+                    Direkt hinzufügen oder vorab testen.
                 </MudText>
             </CardHeaderContent>
         </MudCardHeader>
@@ -29,7 +29,7 @@
                             <div>
                                 <MudText Typo="Typo.subtitle2" Style="font-weight: 700;">@preset.Name</MudText>
                                 <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                    @preset.Tags · @preset.Codec @(preset.Bitrate > 0 ? $"{preset.Bitrate} kbps" : "")
+                                    @preset.Tags
                                 </MudText>
                             </div>
                             <div class="d-flex gap-2 mt-3">
@@ -63,9 +63,9 @@
                 <MudIcon Icon="@Icons.Material.Rounded.TravelExplore" Color="Color.Info" />
             </CardHeaderAvatar>
             <CardHeaderContent>
-                <MudText Typo="Typo.h6">Sendersuche (radio-browser.info)</MudText>
+                <MudText Typo="Typo.h6">Sendersuche</MudText>
                 <MudText Typo="Typo.caption" Color="Color.Secondary">
-                    Durchsuche tausende weltweite und deutsche Radiosender.
+                    Suche nach deutschen und internationalen Radiosendern.
                 </MudText>
             </CardHeaderContent>
         </MudCardHeader>
@@ -113,10 +113,6 @@
                                     <MudText Typo="Typo.body2" Style="font-weight: 600;">@station.Name</MudText>
                                     <MudText Typo="Typo.caption" Color="Color.Secondary">
                                         @station.Country
-                                        @if (!string.IsNullOrWhiteSpace(station.Codec))
-                                        {
-                                            <span> · @station.Codec @(station.Bitrate > 0 ? $"{station.Bitrate} kbps" : "")</span>
-                                        }
                                         @if (!string.IsNullOrWhiteSpace(station.Tags))
                                         {
                                             <span> · @station.Tags</span>
@@ -155,7 +151,7 @@
             <CardHeaderContent>
                 <MudText Typo="Typo.h6">Webradio-Kachel zusammenstellen</MudText>
                 <MudText Typo="Typo.caption" Color="Color.Secondary">
-                    Einzelner Sender oder mehrere Sender zum Durchschalten (Vor/Zurück auf der JukePI).
+                    Ein oder mehrere Sender zum Durchschalten auf der Box.
                 </MudText>
             </CardHeaderContent>
             <CardHeaderActions>
@@ -164,7 +160,7 @@
                            Color="Color.Primary"
                            StartIcon="@Icons.Material.Rounded.Add"
                            OnClick="AddEmptyStation">
-                    Manuelle URL
+                    Eigener Sender
                 </MudButton>
             </CardHeaderActions>
         </MudCardHeader>
@@ -202,7 +198,7 @@
                                Color="Color.Secondary"
                                Size="Size.Small"
                                StartIcon="@Icons.Material.Rounded.Image">
-                        @(_customCoverBytes is not null ? "Eigenes Cover ausgewählt ✓" : "Eigenes Cover wählen (sonst Auto-Cover)")
+                        @(_customCoverBytes is not null ? "Eigenes Cover ausgewählt ✓" : "Eigenes Cover wählen")
                     </MudButton>
                     @if (_customCoverBytes is not null)
                     {
@@ -216,7 +212,7 @@
                 @if (_stations.Count == 0)
                 {
                     <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
-                        Noch kein Sender in dieser Kachel. Wähle oben einen kuratierten Sender, suche über radio-browser.info oder klicke auf „Manuelle URL“.
+                        Noch kein Sender ausgewählt. Wähle oben einen Sender aus, nutze die Suche oder füge einen eigenen Sender hinzu.
                     </MudAlert>
                 }
                 else
@@ -261,7 +257,7 @@
                                             <MudTextField T="string" @bind-Value="entry.Name" Label="Sendername" Variant="Variant.Outlined" Margin="Margin.Dense" />
                                         </MudItem>
                                         <MudItem xs="12" sm="7">
-                                            <MudTextField T="string" @bind-Value="entry.StreamUrl" Label="Stream-URL (http/https)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                            <MudTextField T="string" @bind-Value="entry.StreamUrl" Label="Stream-Adresse (URL)" Variant="Variant.Outlined" Margin="Margin.Dense" />
                                         </MudItem>
                                     </MudGrid>
 
@@ -270,7 +266,7 @@
                                         @if (entry.LastCheck.Ok)
                                         {
                                             <MudAlert Severity="Severity.Success" Variant="Variant.Outlined" Dense="true">
-                                                Stream erreichbar (HTTP @entry.LastCheck.StatusCode · @entry.LastCheck.ContentType)
+                                                Sender ist erreichbar
                                             </MudAlert>
                                         }
                                         else
@@ -290,7 +286,7 @@
                 @if (Devices.Count > 0)
                 {
                     <MudDivider />
-                    <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">Direkt auf JukePI synchronisieren</MudText>
+                    <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">Auf Box übertragen</MudText>
                     <MudStack Spacing="2">
                         @foreach (var dev in Devices)
                         {
@@ -300,13 +296,13 @@
                                              Value="@isSelected"
                                              ValueChanged="@(val => ToggleDeviceSelection(dev.Id, val))"
                                              Color="Color.Primary"
-                                             Label="@($"Direkt auf „{dev.Name}“ synchronisieren")" />
+                                             Label="@($"Auf „{dev.Name}“ übertragen")" />
                                 @if (isSelected)
                                 {
                                     <MudTextField T="string"
                                                   Value="@GetTagForDevice(dev.Id)"
                                                   ValueChanged="@(val => SetTagForDevice(dev.Id, val))"
-                                                  Label="NFC-Kachel-ID (optional)"
+                                                  Label="Kachel-ID (optional)"
                                                   Placeholder="z. B. 584193293077"
                                                   Variant="Variant.Outlined"
                                                   Margin="Margin.Dense"
@@ -464,11 +460,11 @@
             var res = await RadioBrowser.TestStreamAsync(url);
             if (res.Ok)
             {
-                Snackbar.Add($"Stream erreichbar (HTTP {res.StatusCode}, {res.ContentType})", Severity.Success);
+                Snackbar.Add("Sender ist erreichbar.", Severity.Success);
             }
             else
             {
-                Snackbar.Add($"Stream-Test fehlgeschlagen: {res.ErrorMessage}", Severity.Error);
+                Snackbar.Add($"Sender nicht erreichbar: {res.ErrorMessage}", Severity.Error);
             }
         }
         finally

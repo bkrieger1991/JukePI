@@ -146,7 +146,7 @@ async function uploadChunkWithRetry(sessionId, fileIndex, chunkIndex, blobSlice,
                 return;
             }
 
-            let errMsg = `Chunk-Upload fehlgeschlagen (HTTP ${resp.status}).`;
+            let errMsg = 'Datei konnte nicht hochgeladen werden.';
             try {
                 const body = await resp.json();
                 if (body && body.error) errMsg = body.error;
@@ -173,7 +173,7 @@ async function uploadChunkWithRetry(sessionId, fileIndex, chunkIndex, blobSlice,
         await sleep(500 * Math.pow(2, attempt - 1), signal);
     }
 
-    throw lastError || new Error('Chunk-Upload fehlgeschlagen.');
+    throw lastError || new Error('Upload fehlgeschlagen.');
 }
 
 async function runChunkedUpload(files, explicitFolderName, dotNetRef) {
@@ -184,7 +184,7 @@ async function runChunkedUpload(files, explicitFolderName, dotNetRef) {
     if (allowed.length === 0) {
         await dotNetRef.invokeMethodAsync(
             'OnUploadFailed',
-            'Keine unterstützten Audio-, Cover- oder album.json-Dateien ausgewählt.'
+            'Keine unterstützten Audio- oder Bilddateien ausgewählt.'
         );
         return;
     }
@@ -224,7 +224,7 @@ async function runChunkedUpload(files, explicitFolderName, dotNetRef) {
 
         const initBody = await initResp.json().catch(() => null);
         if (!initResp.ok || !initBody || initBody.ok === false || !initBody.session_id) {
-            const msg = (initBody && initBody.error) || `Upload konnte nicht gestartet werden (HTTP ${initResp.status}).`;
+            const msg = (initBody && initBody.error) || 'Upload konnte nicht gestartet werden.';
             await dotNetRef.invokeMethodAsync('OnUploadFailed', msg);
             return;
         }
@@ -310,7 +310,7 @@ async function runChunkedUpload(files, explicitFolderName, dotNetRef) {
             bytesUploaded: totalBytes,
             totalBytes,
             percent: 100,
-            currentFile: 'Metadaten & Cover werden analysiert …',
+            currentFile: 'Album-Infos & Cover werden gelesen …',
             completedFiles: allowed.length,
             totalFiles: allowed.length
         });
@@ -323,7 +323,7 @@ async function runChunkedUpload(files, explicitFolderName, dotNetRef) {
 
         const completeBody = await completeResp.json().catch(() => null);
         if (!completeResp.ok || !completeBody || completeBody.ok === false) {
-            const msg = (completeBody && completeBody.error) || `Upload-Abschluss fehlgeschlagen (HTTP ${completeResp.status}).`;
+            const msg = (completeBody && completeBody.error) || 'Upload konnte nicht abgeschlossen werden.';
             await dotNetRef.invokeMethodAsync('OnUploadFailed', msg);
             return;
         }

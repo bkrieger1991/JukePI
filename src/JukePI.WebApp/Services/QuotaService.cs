@@ -180,17 +180,17 @@ public sealed class QuotaService : IQuotaService
 
         if (bytes >= gib)
         {
-            return $"{(bytes / gib).ToString("0.00", GermanCulture)} GiB";
+            return $"{(bytes / gib).ToString("0.00", GermanCulture)} GB";
         }
 
         if (bytes >= mib)
         {
-            return $"{(bytes / mib).ToString("0.0", GermanCulture)} MiB";
+            return $"{(bytes / mib).ToString("0.0", GermanCulture)} MB";
         }
 
         if (bytes >= kib)
         {
-            return $"{(bytes / kib).ToString("0.0", GermanCulture)} KiB";
+            return $"{(bytes / kib).ToString("0.0", GermanCulture)} KB";
         }
 
         return $"{bytes} B";
@@ -198,7 +198,7 @@ public sealed class QuotaService : IQuotaService
 
     private static string BuildExceededMessage(long requestedBytes, QuotaSnapshot snapshot)
     {
-        return $"Speicherlimit erreicht: Für diesen Vorgang werden {FormatBytes(requestedBytes)} benötigt, es sind jedoch nur noch {FormatBytes(snapshot.AvailableBytes)} von {FormatBytes(snapshot.QuotaBytes)} frei. Bitte lösche zuerst nicht mehr benötigte Alben aus der Cloud-Mediathek.";
+        return $"Speicherlimit erreicht: Es werden {FormatBytes(requestedBytes)} benötigt, aber es sind nur noch {FormatBytes(snapshot.AvailableBytes)} von {FormatBytes(snapshot.QuotaBytes)} frei. Bitte lösche zuerst nicht mehr benötigte Alben.";
     }
 
     private static async Task<QuotaSnapshot> ComputeSnapshotAsync(

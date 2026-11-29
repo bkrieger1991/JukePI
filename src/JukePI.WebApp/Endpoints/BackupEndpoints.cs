@@ -50,7 +50,7 @@ public static class BackupEndpoints
             if (!httpContext.Request.HasFormContentType)
             {
                 return Results.Json(
-                    new BackupImportApiResponse(false, "Ungültige Anfrage: Backup-ZIP als multipart/form-data erwartet.", null),
+                    new BackupImportApiResponse(false, "Ungültige Anfrage: Datei fehlt.", null),
                     statusCode: StatusCodes.Status400BadRequest);
             }
 

@@ -63,13 +63,13 @@ export async function uploadBackupZip(inputId, options) {
             ok: response.ok,
             message: response.ok
                 ? 'Backup wurde wiederhergestellt.'
-                : `Upload fehlgeschlagen (HTTP ${response.status}).`,
+                : 'Backup konnte nicht hochgeladen werden.',
             summary: null
         };
     } catch (err) {
         return {
             ok: false,
-            message: `Netzwerkfehler beim Hochladen des Backups: ${err?.message || 'Unbekannter Fehler'}`,
+            message: 'Verbindungsfehler beim Hochladen des Backups.',
             summary: null
         };
     }

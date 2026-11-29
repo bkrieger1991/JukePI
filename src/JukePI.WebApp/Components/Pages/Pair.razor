@@ -18,7 +18,7 @@
 <MudContainer MaxWidth="MaxWidth.Medium" Class="px-0">
     <MudText Typo="Typo.h4" Style="font-weight: 700;" Class="mb-2">JukePI einrichten &amp; koppeln</MudText>
     <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
-        Richte einen neuen Raspberry Pi mit einem einzigen Befehl vollautomatisch ein oder kopple eine bereits installierte JukePI per Code / QR.
+        Richte eine neue JukePI ein oder kopple eine vorhandene Box per Code oder QR-Code.
     </MudText>
 
     <MudTabs @bind-ActivePanelIndex="_activeTabIndex"
@@ -32,17 +32,17 @@
             <div class="px-4 pb-5">
                 <MudPaper Class="pa-4 mb-4" Elevation="0" Style="border: 1px solid #2E374A; background: #12151C;">
                     <MudText Typo="Typo.subtitle2" Style="font-weight: 600;" Class="mb-2">
-                        So funktioniert die 1-Befehl-Einrichtung
+                        So richtest du eine neue Box ein
                     </MudText>
                     <MudStack Spacing="1">
                         <MudText Typo="Typo.body2" Color="Color.Secondary">
-                            <strong>1.</strong> Raspberry Pi OS (<em>with desktop</em>, Bookworm) mit dem Raspberry Pi Imager auf eine SD-Karte flashen (WLAN &amp; SSH aktivieren).
+                            <strong>1.</strong> Raspberry Pi OS (<em>with desktop</em>, Bookworm) mit dem Raspberry Pi Imager auf eine SD-Karte schreiben (WLAN &amp; SSH aktivieren).
                         </MudText>
                         <MudText Typo="Typo.body2" Color="Color.Secondary">
-                            <strong>2.</strong> Unten einen Namen für die Box vergeben und den persönlichen Installations-Befehl generieren.
+                            <strong>2.</strong> Unten einen Namen für die Box vergeben und den Installations-Befehl erstellen.
                         </MudText>
                         <MudText Typo="Typo.body2" Color="Color.Secondary">
-                            <strong>3.</strong> Befehl einmalig per SSH (oder Terminal) auf dem Pi ausführen – Pakete, App, Kiosk-Modus &amp; Kopplung laufen vollautomatisch.
+                            <strong>3.</strong> Befehl einmalig per SSH auf dem Raspberry Pi ausführen – Einrichtung und Kopplung laufen danach automatisch ab.
                         </MudText>
                     </MudStack>
                 </MudPaper>
@@ -50,7 +50,7 @@
                 @if (!_bundleAvailable)
                 {
                     <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Class="mb-4">
-                        Das Pi-Installationspaket ist auf diesem Server aktuell nicht verfügbar (nur im Docker-/Release-Build enthalten).
+                        Die automatische Einrichtung ist auf diesem Server aktuell nicht verfügbar.
                     </MudAlert>
                 }
 
@@ -78,9 +78,9 @@
                                 <div>
                                     <MudSwitch @bind-Value="_installPiper"
                                                Color="Color.Primary"
-                                               Label="Piper TTS mitinstallieren" />
+                                               Label="Sprachausgabe für Durchsagen mitinstallieren" />
                                     <MudText Typo="Typo.caption" Color="Color.Secondary" Class="ml-12 d-block" Style="margin-top: -6px;">
-                                        Natürliche deutsche Offline-Stimme für Eltern-Durchsagen (~65 MB)
+                                        Deutsche Stimme zum Vorlesen von Durchsagen (ca. 65 MB)
                                     </MudText>
                                 </div>
                                 <MudDivider />
@@ -89,7 +89,7 @@
                                                Color="Color.Primary"
                                                Label="Nach Einrichtung automatisch neu starten" />
                                     <MudText Typo="Typo.caption" Color="Color.Secondary" Class="ml-12 d-block" Style="margin-top: -6px;">
-                                        Startet nach 10s Countdown automatisch in den Kiosk-Modus
+                                        Die Box startet nach der Einrichtung automatisch neu
                                     </MudText>
                                 </div>
                             </MudStack>
@@ -106,7 +106,7 @@
                                    Disabled="@(_generatingSetup || !_bundleAvailable)"
                                    StartIcon="@Icons.Material.Rounded.Terminal"
                                    OnClick="GenerateSetupCommandAsync">
-                            @(_generatingSetup ? "Befehl wird generiert …" : "Installations-Befehl generieren")
+                            @(_generatingSetup ? "Wird erstellt …" : "Installations-Befehl erstellen")
                         </MudButton>
                     </MudStack>
                 }
@@ -150,7 +150,7 @@
                                     <div class="d-flex align-center gap-2">
                                         <MudIcon Icon="@Icons.Material.Rounded.HourglassTop" Color="Color.Primary" Size="Size.Small" />
                                         <MudText Typo="Typo.body2">
-                                            Warte auf Einrichtung auf dem Raspberry Pi …
+                                            Warte auf die Einrichtung …
                                             @if (_generatedToken is not null)
                                             {
                                                 <span>(gültig bis @_generatedToken.ExpiresAt.ToLocalTime().ToString("HH:mm") Uhr)</span>
@@ -189,7 +189,7 @@
                                 <MudChip T="string" Color="Color.Success" Variant="Variant.Filled" Size="Size.Small" Class="mb-3">
                                     ● Online
                                 </MudChip>
-                                <MudText Typo="Typo.h5" Class="mb-2">Deine JukePI ist jetzt betriebsbereit!</MudText>
+                                <MudText Typo="Typo.h5" Class="mb-2">Deine JukePI ist einsatzbereit!</MudText>
                                 <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-5">
                                     <strong>„@_setupPairedDeviceName“</strong> ist mit dem Haushalt
                                     <strong>@HouseholdContext.HouseholdName</strong> verbunden und online.
@@ -221,8 +221,8 @@
                                     <MudText Typo="Typo.body2" Style="font-weight: 600;">@token.DeviceName</MudText>
                                     <MudText Typo="Typo.caption" Color="Color.Secondary">
                                         Gültig bis @token.ExpiresAt.ToLocalTime().ToString("dd.MM. HH:mm") Uhr
-                                        · @(token.InstallPiper ? "mit Piper TTS" : "ohne Piper")
-                                        · @(token.AutoReboot ? "Auto-Reboot" : "kein Auto-Reboot")
+                                        · @(token.InstallPiper ? "mit Sprachausgabe" : "ohne Sprachausgabe")
+                                        · @(token.AutoReboot ? "mit Neustart" : "ohne Neustart")
                                     </MudText>
                                 </div>
                                 <MudTooltip Text="Installations-Befehl sofort widerrufen">
@@ -251,8 +251,8 @@
                         <MudIcon Icon="@Icons.Material.Rounded.CheckCircle" Size="Size.Large" Color="Color.Success" Class="mb-3" />
                         <MudText Typo="Typo.h5" Class="mb-2">Kopplung erfolgreich!</MudText>
                         <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-6">
-                            Deine JukePI <strong>„@_pairedDevice.Name“</strong> wurde mit dem Haushalt
-                            <strong>@HouseholdContext.HouseholdName</strong> verbunden und verbindet sich in wenigen Sekunden automatisch.
+                            Deine JukePI <strong>„@_pairedDevice.Name“</strong> ist jetzt mit dem Haushalt
+                            <strong>@HouseholdContext.HouseholdName</strong> verbunden.
                         </MudText>
                         <MudStack Row="true" Justify="Justify.Center" Spacing="2">
                             <MudButton Href="/" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Rounded.Dashboard">

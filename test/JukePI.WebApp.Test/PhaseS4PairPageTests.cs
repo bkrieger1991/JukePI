@@ -77,8 +77,8 @@ public sealed class PhaseS4PairPageTests
         var html = WebUtility.HtmlDecode(await resp.Content.ReadAsStringAsync());
         Assert.Contains("Neue Box einrichten", html);
         Assert.Contains("Vorhandene Box koppeln (Code / QR)", html);
-        Assert.Contains("Installations-Befehl generieren", html);
-        Assert.Contains("Piper TTS mitinstallieren", html);
+        Assert.Contains("Installations-Befehl erstellen", html);
+        Assert.Contains("Sprachausgabe für Durchsagen mitinstallieren", html);
         Assert.Contains("Nach Einrichtung automatisch neu starten", html);
         Assert.Contains("Offene Installations-Befehle (1)", html);
         Assert.Contains("Kinderzimmer S4", html);
@@ -119,7 +119,7 @@ public sealed class PhaseS4PairPageTests
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
 
         var html = WebUtility.HtmlDecode(await resp.Content.ReadAsStringAsync());
-        Assert.Contains("Das Pi-Installationspaket ist auf diesem Server aktuell nicht verfügbar", html);
+        Assert.Contains("Die automatische Einrichtung ist auf diesem Server aktuell nicht verfügbar", html);
     }
 
     private sealed class PairPageWebApplicationFactory : WebApplicationFactory<Program>
