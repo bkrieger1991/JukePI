@@ -29,23 +29,26 @@ public sealed partial class OtaUpdater
     private const long MinOtaFreeBytes = 50L * 1024 * 1024;
     private const int MaxDownloadAttempts = 3;
 
-    private static readonly string[] HomeAddOnlyDirs = ["Alarms"];
+    private static readonly string[] DataAddOnlyDirs = ["alarms"];
 
     [GeneratedRegex("^[0-9a-f]{64}$")]
     private static partial Regex Sha256HexRegex();
 
     private readonly Func<HttpClient> _httpClientFactory;
     private readonly Func<string, long> _freeBytesProvider;
-    private readonly Func<string> _homeDirProvider;
+    private readonly Func<string> _appDirProvider;
+    private readonly Func<string> _dataDirProvider;
 
     public OtaUpdater(
         Func<HttpClient>? httpClientFactory = null,
         Func<string, long>? freeBytesProvider = null,
-        Func<string>? homeDirProvider = null)
+        Func<string>? homeDirProvider = null,
+        Func<string>? dataDirProvider = null)
     {
         _httpClientFactory = httpClientFactory ?? (() => new HttpClient { Timeout = TimeSpan.FromSeconds(120) });
         _freeBytesProvider = freeBytesProvider ?? DefaultFreeBytes;
-        _homeDirProvider = homeDirProvider ?? PiPaths.ResolveJukePiHome;
+        _appDirProvider = homeDirProvider ?? PiPaths.ResolveAppDir;
+        _dataDirProvider = dataDirProvider ?? homeDirProvider ?? PiPaths.ResolveDataDir;
     }
 
     public static bool IsValidSha256Hex(string? value)
@@ -90,18 +93,20 @@ public sealed partial class OtaUpdater
 
         var cleanVersion = string.IsNullOrWhiteSpace(targetVersion) ? "unknown" : targetVersion.Trim();
         var resolvedUrl = ResolveOtaUrl(downloadUrl, serverUrl);
-        var homeDir = Path.GetFullPath(_homeDirProvider());
-        Directory.CreateDirectory(homeDir);
+        var appDir = Path.GetFullPath(_appDirProvider());
+        var dataDir = Path.GetFullPath(_dataDirProvider());
+        Directory.CreateDirectory(appDir);
+        Directory.CreateDirectory(dataDir);
 
         var requiredFree = Math.Max(MinOtaFreeBytes, Math.Max(0, expectedSizeBytes) * 4);
-        var freeBytes = _freeBytesProvider(homeDir);
+        var freeBytes = _freeBytesProvider(dataDir);
         if (freeBytes < requiredFree)
             throw new OtaUpdateException("INSUFFICIENT_STORAGE",
                 $"Nicht genügend SD-Speicher für das OTA-Update frei (benötigt: {requiredFree} B, frei: {freeBytes} B).");
 
         var safeJob = Regex.Replace(string.IsNullOrWhiteSpace(jobId) ? Guid.NewGuid().ToString("N") : jobId, @"[^A-Za-z0-9._-]+", "_");
         if (safeJob.Length > 64) safeJob = safeJob[..64];
-        var workDir = Path.Combine(homeDir, ".ota_staging", safeJob);
+        var workDir = Path.Combine(dataDir, ".ota_staging", safeJob);
         if (Directory.Exists(workDir)) Directory.Delete(workDir, recursive: true);
         Directory.CreateDirectory(workDir);
 
@@ -122,10 +127,10 @@ public sealed partial class OtaUpdater
                 throw new OtaUpdateException("INVALID_BUNDLE", "Update-Paket ist unvollständig.");
 
             onProgress?.Invoke("installing", "bin/", downloaded, downloaded, 85, true);
-            var backupDir = AtomicInstall(homeDir, extractedDir);
+            var backupDir = AtomicInstall(appDir, dataDir, extractedDir);
 
-            WriteInstalledBundleSha256(homeDir, cleanSha);
-            PruneOldBackups(Path.Combine(homeDir, ".ota_backup"), keep: 1);
+            WriteInstalledBundleSha256(appDir, cleanSha);
+            PruneOldBackups(Path.Combine(dataDir, ".ota_backup"), keep: 1);
 
             onProgress?.Invoke("restarting", $"v{cleanVersion}", downloaded, downloaded, 100, true);
             return new OtaUpdateResult(cleanVersion, cleanSha, backupDir);
@@ -244,14 +249,17 @@ public sealed partial class OtaUpdater
         throw lastError ?? new OtaUpdateException("DOWNLOAD_ERROR", "Update-Paket konnte nicht heruntergeladen werden.");
     }
 
-    private static string? AtomicInstall(string homeDir, string extractedDir)
+    private static string? AtomicInstall(string appDir, string dataDir, string extractedDir)
     {
-        var swapTargetName = Directory.Exists(Path.Combine(extractedDir, "bin")) ? "bin" : "jukepi";
+        var hasBinPayload = Directory.Exists(Path.Combine(extractedDir, "bin"));
+        var swapTargetName = hasBinPayload ? "bin" : "jukepi";
         var newDir = Path.Combine(extractedDir, swapTargetName);
         if (!Directory.Exists(newDir)) return null;
 
-        var liveDir = Path.Combine(homeDir, swapTargetName);
-        var backupRoot = Path.Combine(homeDir, ".ota_backup");
+        // .NET bundles (bin/) install directly into appDir (e.g. /opt/jukepi);
+        // legacy jukepi/ test bundles swap into <appDir>/jukepi.
+        var liveDir = hasBinPayload ? appDir : Path.Combine(appDir, "jukepi");
+        var backupRoot = Path.Combine(dataDir, ".ota_backup");
         Directory.CreateDirectory(backupRoot);
         var backupDir = Path.Combine(backupRoot, $"backup_{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}_{Guid.NewGuid().ToString("N")[..6]}");
         Directory.CreateDirectory(backupDir);
@@ -276,13 +284,15 @@ public sealed partial class OtaUpdater
             throw new OtaUpdateException("INSTALL_ERROR", $"Update konnte nicht atomar installiert werden: {ex.Message}", ex);
         }
 
-        // Preserve runtime config.json and custom synced assets/ (mascots, splash, Piper models) inside the app dir
+        // Preserve runtime config.json, alarms.json, device_credentials.json, and custom assets/ inside liveDir
         if (movedOld)
         {
-            var prevConfig = Path.Combine(backupTarget, "config.json");
-            var liveConfig = Path.Combine(liveDir, "config.json");
-            if (File.Exists(prevConfig))
-                PiPaths.CopyFileAtomic(prevConfig, liveConfig);
+            foreach (var preservedFile in new[] { "config.json", "alarms.json", "device_credentials.json" })
+            {
+                var prevFile = Path.Combine(backupTarget, preservedFile);
+                if (File.Exists(prevFile))
+                    PiPaths.CopyFileAtomic(prevFile, Path.Combine(liveDir, preservedFile));
+            }
 
             var prevAssets = Path.Combine(backupTarget, "assets");
             if (Directory.Exists(prevAssets))
@@ -291,32 +301,17 @@ public sealed partial class OtaUpdater
                 foreach (var prevFile in Directory.EnumerateFiles(prevAssets, "*", SearchOption.AllDirectories))
                 {
                     var rel = Path.GetRelativePath(prevAssets, prevFile);
-                    var dstFile = Path.Combine(liveAssets, rel);
-                    PiPaths.CopyFileAtomic(prevFile, dstFile);
+                    PiPaths.CopyFileAtomic(prevFile, Path.Combine(liveAssets, rel));
                 }
             }
         }
 
-        // Add-only merge for bundle assets/ into live app assets/ (never into homeDir/assets/)
-        var extractedAssets = Path.Combine(extractedDir, "assets");
-        if (Directory.Exists(extractedAssets))
-        {
-            var liveAssets = Path.Combine(liveDir, "assets");
-            foreach (var srcFile in Directory.EnumerateFiles(extractedAssets, "*", SearchOption.AllDirectories))
-            {
-                var rel = Path.GetRelativePath(extractedAssets, srcFile);
-                var dstFile = Path.Combine(liveAssets, rel);
-                if (!File.Exists(dstFile))
-                    PiPaths.CopyFileAtomic(srcFile, dstFile);
-            }
-        }
-
-        // Add-only merge for Alarms/ in home directory
-        foreach (var relDir in HomeAddOnlyDirs)
+        // Add-only merge for alarms/ (lowercase) into dataDir
+        foreach (var relDir in DataAddOnlyDirs)
         {
             var srcRoot = Path.Combine(extractedDir, relDir);
             if (!Directory.Exists(srcRoot)) continue;
-            var dstRoot = Path.Combine(homeDir, relDir);
+            var dstRoot = Path.Combine(dataDir, relDir);
             foreach (var srcFile in Directory.EnumerateFiles(srcRoot, "*", SearchOption.AllDirectories))
             {
                 var rel = Path.GetRelativePath(srcRoot, srcFile);

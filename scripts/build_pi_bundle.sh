@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Build a self-contained JukePI Raspberry Pi application bundle for direct cloud distribution.
-# Usage: scripts/build_pi_bundle.sh [repo_root] [output_dir]
+# Build a self-contained JukePI Raspberry Pi (.NET 10 + Avalonia linux-arm64) bundle
+# for direct cloud distribution and OTA updates.
+# Usage: scripts/build_pi_bundle.sh [repo_root] [output_dir] [--prebuilt-bin <dir>]
 
 REPO_ROOT="${1:-.}"
-OUTPUT_DIR="${2:-cloud/pi-bundle}"
+OUTPUT_DIR="${2:-artifacts/pi-bundle}"
+PREBUILT_BIN="${3:-}"
+if [[ "$PREBUILT_BIN" == "--prebuilt-bin" ]]; then
+    PREBUILT_BIN="${4:-}"
+fi
 
 REPO_ROOT="$(cd "$REPO_ROOT" && pwd)"
 mkdir -p "$OUTPUT_DIR"
@@ -15,7 +20,7 @@ TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
 STAGE_DIR="$TMP_DIR/stage"
-mkdir -p "$STAGE_DIR/scripts" "$STAGE_DIR/music"
+mkdir -p "$STAGE_DIR/bin" "$STAGE_DIR/scripts" "$STAGE_DIR/alarms"
 
 normalize_lf() {
     local file="$1"
@@ -32,55 +37,63 @@ require_path() {
     fi
 }
 
-# Verify required runtime sources exist
-require_path "jukepi"
-require_path "jukepi/version.txt"
+require_path "src/JukePI.Pi/JukePI.Pi.csproj"
 require_path "assets"
-require_path "Alarms"
+require_path "alarms"
 require_path "scripts/setup_piper.sh"
-require_path "requirements.txt"
 require_path "jukepi-install.sh"
 require_path "config.json"
 
-# Copy runtime directories
-cp -a "$REPO_ROOT/jukepi" "$STAGE_DIR/jukepi"
-cp -a "$REPO_ROOT/assets" "$STAGE_DIR/assets"
-cp -a "$REPO_ROOT/Alarms" "$STAGE_DIR/Alarms"
+if [[ -n "$PREBUILT_BIN" ]]; then
+    if [[ ! -d "$PREBUILT_BIN" ]]; then
+        echo "ERROR: Prebuilt bin directory does not exist: $PREBUILT_BIN" >&2
+        exit 1
+    fi
+    cp -a "$PREBUILT_BIN/." "$STAGE_DIR/bin/"
+else
+    dotnet publish "$REPO_ROOT/src/JukePI.Pi/JukePI.Pi.csproj" \
+        -c Release \
+        -r linux-arm64 \
+        --self-contained true \
+        -o "$STAGE_DIR/bin"
+fi
 
-# Strip Python bytecode caches and large offline Piper ONNX voice models
-find "$STAGE_DIR/jukepi" -type d -name "__pycache__" -exec rm -rf {} +
-find "$STAGE_DIR/jukepi" -type f \( -name "*.pyc" -o -name "*.pyo" \) -delete
-find "$STAGE_DIR/assets" -type f \( -name "*.onnx" -o -name "*.onnx.json" \) -delete
+# Ensure consolidated standard images, default config.json, and version.txt are present in bin/
+mkdir -p "$STAGE_DIR/bin/assets"
+cp -a "$REPO_ROOT/assets/." "$STAGE_DIR/bin/assets/"
+cp "$REPO_ROOT/config.json" "$STAGE_DIR/bin/config.json"
 
-# Copy runtime scripts and top-level files
+SOFTWARE_VERSION="3.2.0"
+for ver_file in "$STAGE_DIR/bin/version.txt" "$REPO_ROOT/version.txt" "$REPO_ROOT/jukepi/version.txt"; do
+    if [[ -f "$ver_file" ]]; then
+        extracted="$(tr -d '\r\n' < "$ver_file" | awk '{$1=$1; print}' || true)"
+        if [[ -n "$extracted" ]]; then
+            SOFTWARE_VERSION="$extracted"
+            break
+        fi
+    fi
+done
+printf '%s\n' "$SOFTWARE_VERSION" > "$STAGE_DIR/bin/version.txt"
+
+# Strip any accidentally bundled Piper ONNX models to keep OTA/setup bundle lightweight
+find "$STAGE_DIR/bin/assets" -type f \( -name "*.onnx" -o -name "*.onnx.json" \) -delete
+
+cp -a "$REPO_ROOT/alarms/." "$STAGE_DIR/alarms/"
 cp "$REPO_ROOT/scripts/setup_piper.sh" "$STAGE_DIR/scripts/setup_piper.sh"
-cp "$REPO_ROOT/requirements.txt" "$STAGE_DIR/requirements.txt"
 cp "$REPO_ROOT/jukepi-install.sh" "$STAGE_DIR/jukepi-install.sh"
-cp "$REPO_ROOT/config.json" "$STAGE_DIR/config.json"
 
-# Normalize LF line endings and executable permissions for shell scripts inside the bundle
 for sh_file in "$STAGE_DIR/jukepi-install.sh" "$STAGE_DIR/scripts/setup_piper.sh"; do
     normalize_lf "$sh_file"
     chmod 0755 "$sh_file"
 done
+chmod 0755 "$STAGE_DIR/bin/JukePI.Pi" 2>/dev/null || true
 
-# Read SOFTWARE_VERSION from jukepi/version.txt
-SOFTWARE_VERSION="unknown"
-if [[ -f "$REPO_ROOT/jukepi/version.txt" ]]; then
-    extracted="$(tr -d '\r\n' < "$REPO_ROOT/jukepi/version.txt" | awk '{$1=$1; print}' || true)"
-    if [[ -n "$extracted" ]]; then
-        SOFTWARE_VERSION="$extracted"
-    fi
-fi
-
-# Pack tar.gz archive
 BUNDLE_PATH="$OUTPUT_DIR/jukepi-pi-bundle.tar.gz"
 SHA256_PATH="$OUTPUT_DIR/jukepi-pi-bundle.sha256"
 MANIFEST_PATH="$OUTPUT_DIR/bundle-manifest.json"
 
 tar -czf "$BUNDLE_PATH" -C "$STAGE_DIR" .
 
-# Compute SHA-256 checksum (64-char lowercase hex) and size
 if command -v sha256sum >/dev/null 2>&1; then
     BUNDLE_SHA256="$(sha256sum "$BUNDLE_PATH" | awk '{print tolower($1)}')"
 elif command -v shasum >/dev/null 2>&1; then
@@ -104,7 +117,6 @@ cat > "$MANIFEST_PATH" <<EOF
 }
 EOF
 
-# Copy bootstrap-pi.sh with guaranteed LF line endings if present in repository
 if [[ -f "$REPO_ROOT/scripts/bootstrap-pi.sh" ]]; then
     cp "$REPO_ROOT/scripts/bootstrap-pi.sh" "$OUTPUT_DIR/bootstrap-pi.sh"
     normalize_lf "$OUTPUT_DIR/bootstrap-pi.sh"

@@ -1,20 +1,19 @@
 <#
 .SYNOPSIS
-    Semi-manual SSH deployment script for updating JukePI on the Raspberry Pi.
+    Deploys the JukePI .NET 10 + Avalonia Raspberry Pi application via SSH.
 
 .DESCRIPTION
-    Compiles local Python modules as a pre-flight check, packages runtime code
-    and assets into a tar.gz archive (excluding caches, tests, and local album
-    folders), uploads via scp, extracts atomically on the Raspberry Pi while
-    preserving existing albums, config.json, and device_credentials.json,
-    optionally sets cloud.server_url / unpairs the device, ensures required
-    Python cloud dependencies (websockets, segno, httpx) are installed, and
-    restarts the JukePI service or standalone process.
+    Publishes JukePI.Pi self-contained for linux-arm64, packages bin/, alarms/,
+    scripts/setup_piper.sh, and jukepi-install.sh into a tar.gz archive, uploads
+    via scp, installs the app cleanly into $AppDir (/opt/jukepi) with symlink
+    /usr/local/bin/jukepi and data directories under $DataDir (/var/lib/jukepi),
+    preserving config.json, alarms.json, device_credentials.json, custom assets,
+    music/, and alarms/, and restarts jukepi.service.
 
 .EXAMPLE
     .\deploy.ps1 -TargetHost 192.168.178.50
-    .\deploy.ps1 192.168.178.50 -CloudServerUrl http://192.168.178.20:5000 -Unpair
-    .\deploy.ps1 -TargetHost jukepi.local -CloudHost https://jukepi.example.com
+    .\deploy.ps1 192.168.178.50 -CloudServerUrl https://jukepi.example.com -Unpair
+    .\deploy.ps1 -TargetHost jukepi.local -Provision
 #>
 [CmdletBinding()]
 param(
@@ -23,13 +22,14 @@ param(
     [string]$TargetHost = $(if ($env:JUKEPI_SSH_HOST) { $env:JUKEPI_SSH_HOST } else { "jukepi" }),
     [string]$User = $(if ($env:JUKEPI_SSH_USER) { $env:JUKEPI_SSH_USER } else { "jukepi" }),
     [int]$Port = 22,
-    [string]$RemoteDir = "/home/jukepi",
+    [Alias("RemoteDir")]
+    [string]$AppDir = "/opt/jukepi",
+    [string]$DataDir = "/var/lib/jukepi",
     [string]$ServiceName = "jukepi.service",
     [Alias("CloudHost", "ServerUrl")]
     [string]$CloudServerUrl = $(if ($env:JUKEPI_CLOUD_URL) { $env:JUKEPI_CLOUD_URL } else { "" }),
     [switch]$OverwriteConfig,
     [switch]$Unpair,
-    [switch]$SkipDeps,
     [switch]$SkipRestart,
     [Alias("RunInstall")]
     [switch]$Provision,
@@ -59,8 +59,6 @@ function Normalize-CloudServerUrl {
     return $trimmed
 }
 
-$NormalizedCloudUrl = Normalize-CloudServerUrl -Value $CloudServerUrl
-
 function Assert-ToolAvailable {
     param([Parameter(Mandatory = $true)][string]$Name)
     $cmd = Get-Command $Name -ErrorAction SilentlyContinue
@@ -82,54 +80,50 @@ function Invoke-CheckedCommand {
     }
 }
 
-$pythonExe = Assert-ToolAvailable -Name "python"
+$NormalizedCloudUrl = Normalize-CloudServerUrl -Value $CloudServerUrl
+$dotnetExe = Assert-ToolAvailable -Name "dotnet"
 $tarExe = Assert-ToolAvailable -Name "tar.exe"
 $scpExe = Assert-ToolAvailable -Name "scp.exe"
 $sshExe = Assert-ToolAvailable -Name "ssh.exe"
 
-Write-Host "==> Step 1/4: Running local Python syntax pre-flight check..." -ForegroundColor Cyan
-Push-Location $RepoRoot
-try {
-    Invoke-CheckedCommand -Executable $pythonExe -Arguments @("-m", "compileall", "-q", "jukepi") `
-        -FailureMessage "Local Python syntax check failed"
-}
-finally {
-    Pop-Location
+$piProject = Join-Path $RepoRoot "src\JukePI.Pi\JukePI.Pi.csproj"
+if (-not (Test-Path $piProject)) {
+    throw "Could not find JukePI.Pi project at $piProject."
 }
 
+$stageDir = Join-Path ([System.IO.Path]::GetTempPath()) ("jukepi_stage_{0}" -f ([Guid]::NewGuid().ToString("N")))
+$binStage = Join-Path $stageDir "bin"
 $archivePath = Join-Path ([System.IO.Path]::GetTempPath()) ("jukepi_deploy_{0}.tar.gz" -f ([Guid]::NewGuid().ToString("N")))
 $configLocalPath = Join-Path $RepoRoot "config.json"
 
 try {
-    Write-Host "==> Step 2/4: Packaging runtime files into $archivePath..." -ForegroundColor Cyan
-    $includeItems = New-Object System.Collections.Generic.List[string]
-    foreach ($candidate in @("jukepi", "assets", "Alarms", "scripts", "requirements.txt", "jukepi-install.sh", "music/idle_mascot_day.jpg", "music/idle_mascot_evening.jpg", "music/bedtime_mascot.jpg")) {
-        $fullCandidate = Join-Path $RepoRoot $candidate
-        if (Test-Path $fullCandidate) {
-            $includeItems.Add($candidate)
+    Write-Host "==> Step 1/4: Publishing JukePI.Pi (linux-arm64 self-contained)..." -ForegroundColor Cyan
+    New-Item -ItemType Directory -Path $binStage -Force | Out-Null
+    Invoke-CheckedCommand -Executable $dotnetExe -Arguments @(
+        "publish", $piProject,
+        "-c", "Release",
+        "-r", "linux-arm64",
+        "--self-contained", "true",
+        "-o", $binStage
+    ) -FailureMessage "dotnet publish failed"
+
+    Write-Host "==> Step 2/4: Packaging runtime bundle into $archivePath..." -ForegroundColor Cyan
+    foreach ($dirName in @("alarms", "scripts")) {
+        $src = Join-Path $RepoRoot $dirName
+        if (Test-Path $src) {
+            Copy-Item -Path $src -Destination (Join-Path $stageDir $dirName) -Recurse -Force
         }
     }
-    if (-not $includeItems.Contains("jukepi")) {
-        throw "Could not find 'jukepi/' directory in $RepoRoot."
+    $installScript = Join-Path $RepoRoot "jukepi-install.sh"
+    if (Test-Path $installScript) {
+        Copy-Item -Path $installScript -Destination (Join-Path $stageDir "jukepi-install.sh") -Force
     }
 
-    $tarArgs = @(
-        "--exclude=__pycache__",
-        "--exclude=*.pyc",
-        "--exclude=*.pyo",
-        "--exclude=*.onnx",
-        "--exclude=*.onnx.json",
-        "-czf", $archivePath
-    ) + $includeItems.ToArray()
-
-    Push-Location $RepoRoot
-    try {
-        Invoke-CheckedCommand -Executable $tarExe -Arguments $tarArgs `
-            -FailureMessage "Failed to create deployment archive"
-    }
-    finally {
-        Pop-Location
-    }
+    Invoke-CheckedCommand -Executable $tarExe -Arguments @(
+        "-czf", $archivePath,
+        "-C", $stageDir,
+        "."
+    ) -FailureMessage "Failed to create deployment archive"
 
     Write-Host "==> Step 3/4: Uploading package to ${SshTarget}:${Port}..." -ForegroundColor Cyan
     $remoteArchive = "/tmp/jukepi_deploy.tar.gz"
@@ -151,84 +145,126 @@ try {
         ) -FailureMessage "Failed to upload config.json via scp"
     }
 
-    Write-Host "==> Step 4/4: Installing files on Raspberry Pi and updating runtime..." -ForegroundColor Cyan
+    Write-Host "==> Step 4/4: Installing app into ${AppDir} and data into ${DataDir} on Raspberry Pi..." -ForegroundColor Cyan
     $overwriteFlag = if ($OverwriteConfig) { "1" } else { "0" }
     $skipRestartFlag = if ($SkipRestart) { "1" } else { "0" }
     $provisionFlag = if ($Provision) { "1" } else { "0" }
     $kioskOnlyFlag = if ($KioskOnly) { "1" } else { "0" }
     $unpairFlag = if ($Unpair) { "1" } else { "0" }
-    $skipDepsFlag = if ($SkipDeps) { "1" } else { "0" }
 
     $remoteScript = @'
 set -euo pipefail
-REMOTE_DIR="$1"
-SERVICE_NAME="$2"
-OVERWRITE_CFG="$3"
-SKIP_RESTART="$4"
-PROVISION="$5"
-KIOSK_ONLY="$6"
-CLOUD_URL="$7"
-UNPAIR="$8"
-SKIP_DEPS="$9"
+APP_DIR="$1"
+DATA_DIR="$2"
+SERVICE_NAME="$3"
+OVERWRITE_CFG="$4"
+SKIP_RESTART="$5"
+PROVISION="$6"
+KIOSK_ONLY="$7"
+CLOUD_URL="$8"
+UNPAIR="$9"
+SSH_USER="$(id -un)"
+SSH_GROUP="$(id -gn)"
 ARCHIVE="/tmp/jukepi_deploy.tar.gz"
 TMP_CFG="/tmp/jukepi_deploy_config.json"
+EXTRACT_DIR="/tmp/jukepi_extract_$$"
+
+run_root() {
+  if [ "$(id -u)" -eq 0 ]; then
+    "$@"
+  else
+    sudo "$@"
+  fi
+}
 
 cleanup() {
-  rm -f "$ARCHIVE" "$TMP_CFG"
+  rm -rf "$ARCHIVE" "$TMP_CFG" "$EXTRACT_DIR"
 }
 trap cleanup EXIT
 
-mkdir -p "$REMOTE_DIR" "$REMOTE_DIR/music" "$REMOTE_DIR/assets" "$REMOTE_DIR/assets/piper" "$REMOTE_DIR/Alarms" "$REMOTE_DIR/scripts"
-rm -rf "$REMOTE_DIR/jukepi"
-tar -xzf "$ARCHIVE" -C "$REMOTE_DIR"
-chmod +x "$REMOTE_DIR/jukepi/main.py"
-chmod +x "$REMOTE_DIR/jukepi-install.sh" 2>/dev/null || true
-chmod +x "$REMOTE_DIR/scripts/setup_piper.sh" 2>/dev/null || true
+run_root mkdir -p "$APP_DIR" "$DATA_DIR/music" "$DATA_DIR/alarms"
+run_root chown -R "${SSH_USER}:${SSH_GROUP}" "$APP_DIR" "$DATA_DIR"
+mkdir -p "$EXTRACT_DIR"
+tar -xzf "$ARCHIVE" -C "$EXTRACT_DIR"
 
+if [ -d "$EXTRACT_DIR/bin" ]; then
+  BACKUP_DIR="/tmp/jukepi_preserve_$$"
+  mkdir -p "$BACKUP_DIR"
+
+  for cfg_name in config.json alarms.json device_credentials.json .installed_bundle_sha256; do
+    if [ -f "$APP_DIR/$cfg_name" ]; then
+      cp -a "$APP_DIR/$cfg_name" "$BACKUP_DIR/$cfg_name"
+    fi
+  done
+  if [ -d "$APP_DIR/assets" ]; then
+    cp -a "$APP_DIR/assets" "$BACKUP_DIR/assets"
+  fi
+  if [ -d "$APP_DIR/scripts" ]; then
+    cp -a "$APP_DIR/scripts" "$BACKUP_DIR/scripts"
+  fi
+
+  run_root rm -rf "$APP_DIR"
+  run_root mv "$EXTRACT_DIR/bin" "$APP_DIR"
+  chmod +x "$APP_DIR/JukePI.Pi" 2>/dev/null || true
+
+  if [ -d "$BACKUP_DIR/assets" ]; then
+    mkdir -p "$APP_DIR/assets"
+    cp -a "$BACKUP_DIR/assets/." "$APP_DIR/assets/"
+  fi
+  if [ -d "$BACKUP_DIR/scripts" ]; then
+    mkdir -p "$APP_DIR/scripts"
+    cp -a "$BACKUP_DIR/scripts/." "$APP_DIR/scripts/"
+  fi
+  for cfg_name in config.json alarms.json device_credentials.json .installed_bundle_sha256; do
+    if [ -f "$BACKUP_DIR/$cfg_name" ]; then
+      mv "$BACKUP_DIR/$cfg_name" "$APP_DIR/$cfg_name"
+    fi
+  done
+  rm -rf "$BACKUP_DIR"
+
+  run_root ln -sfn "$APP_DIR/JukePI.Pi" /usr/local/bin/jukepi
+fi
+
+if [ -d "$EXTRACT_DIR/alarms" ]; then
+  cp -an "$EXTRACT_DIR/alarms/." "$DATA_DIR/alarms/" 2>/dev/null || cp -a "$EXTRACT_DIR/alarms/." "$DATA_DIR/alarms/"
+fi
+if [ -d "$EXTRACT_DIR/scripts" ]; then
+  mkdir -p "$APP_DIR/scripts"
+  cp -a "$EXTRACT_DIR/scripts/." "$APP_DIR/scripts/"
+  chmod +x "$APP_DIR/scripts/"*.sh 2>/dev/null || true
+fi
+if [ -f "$EXTRACT_DIR/jukepi-install.sh" ]; then
+  tr -d '\r' < "$EXTRACT_DIR/jukepi-install.sh" > "$APP_DIR/jukepi-install.sh"
+  chmod +x "$APP_DIR/jukepi-install.sh"
+fi
+
+CFG_PATH="$APP_DIR/config.json"
 if [ -f "$TMP_CFG" ]; then
-  if [ "$OVERWRITE_CFG" = "1" ] || [ ! -f "$REMOTE_DIR/config.json" ]; then
-    mv "$TMP_CFG" "$REMOTE_DIR/config.json"
-    echo "[Pi] Installed config.json into $REMOTE_DIR/config.json"
+  if [ "$OVERWRITE_CFG" = "1" ] || [ ! -f "$CFG_PATH" ]; then
+    mv "$TMP_CFG" "$CFG_PATH"
+    echo "[Pi] Installed config.json into $CFG_PATH"
   else
-    echo "[Pi] Preserved existing $REMOTE_DIR/config.json (use -OverwriteConfig to replace)"
+    echo "[Pi] Preserved existing $CFG_PATH (use -OverwriteConfig to replace)"
   fi
 fi
 
-if [ -n "$CLOUD_URL" ] && [ -f "$REMOTE_DIR/config.json" ]; then
-  python3 - "$REMOTE_DIR/config.json" "$CLOUD_URL" <<'PY'
-import json, sys
-cfg_path, cloud_url = sys.argv[1], sys.argv[2]
-with open(cfg_path, "r", encoding="utf-8") as f:
-    data = json.load(f)
-data.pop("network", None)
-cloud = data.get("cloud")
-if not isinstance(cloud, dict):
-    cloud = {}
-cloud["server_url"] = cloud_url
-data["cloud"] = cloud
-with open(cfg_path, "w", encoding="utf-8") as f:
-    json.dump(data, f, indent=2, ensure_ascii=False)
-    f.write("\n")
-PY
-  echo "[Pi] Updated cloud.server_url in $REMOTE_DIR/config.json -> $CLOUD_URL"
+if [ -n "$CLOUD_URL" ] && [ -f "$CFG_PATH" ] && command -v jq >/dev/null 2>&1; then
+  TMP_JQ="$(mktemp)"
+  jq --arg url "$CLOUD_URL" 'del(.network) | .cloud = ((.cloud // {}) + {server_url: $url})' "$CFG_PATH" > "$TMP_JQ"
+  mv "$TMP_JQ" "$CFG_PATH"
+  echo "[Pi] Updated cloud.server_url in $CFG_PATH -> $CLOUD_URL"
 fi
 
 if [ "$UNPAIR" = "1" ]; then
-  if [ -f "$REMOTE_DIR/device_credentials.json" ]; then
-    rm -f "$REMOTE_DIR/device_credentials.json"
-    echo "[Pi] Removed $REMOTE_DIR/device_credentials.json (-Unpair)."
+  if [ -f "$APP_DIR/device_credentials.json" ]; then
+    rm -f "$APP_DIR/device_credentials.json"
+    echo "[Pi] Removed $APP_DIR/device_credentials.json (-Unpair)."
   else
     echo "[Pi] No existing device_credentials.json to remove (-Unpair)."
   fi
 fi
 
-if [ "$SKIP_DEPS" != "1" ]; then
-  if ! python3 -c "import websockets, segno, httpx" >/dev/null 2>&1; then
-    echo "[Pi] Installing missing Python cloud dependencies (websockets, segno, httpx)..."
-    python3 -m pip install --user --break-system-packages -r "$REMOTE_DIR/requirements.txt" \
-      || python3 -m pip install --user -r "$REMOTE_DIR/requirements.txt"
-  fi
-fi
+run_root chown -R "${SSH_USER}:${SSH_GROUP}" "$APP_DIR" "$DATA_DIR"
 
 if [ "$PROVISION" = "1" ]; then
   echo "[Pi] Running idempotent provisioning script jukepi-install.sh..."
@@ -239,12 +275,12 @@ if [ "$PROVISION" = "1" ]; then
   if [ "$SKIP_RESTART" = "1" ]; then
     INSTALL_ARGS+=(--no-restart)
   fi
-  sudo JUKEPI_USER="$(id -un)" JUKEPI_DIR="$REMOTE_DIR" bash "$REMOTE_DIR/jukepi-install.sh" ${INSTALL_ARGS[@]+"${INSTALL_ARGS[@]}"}
+  sudo JUKEPI_USER="$SSH_USER" JUKEPI_APP_DIR="$APP_DIR" JUKEPI_DATA_DIR="$DATA_DIR" bash "$APP_DIR/jukepi-install.sh" ${INSTALL_ARGS[@]+"${INSTALL_ARGS[@]}"}
   exit 0
 fi
 
 if [ "$SKIP_RESTART" = "1" ]; then
-  echo "[Pi] Skipping service/process restart (-SkipRestart)."
+  echo "[Pi] Skipping service restart (-SkipRestart)."
   exit 0
 fi
 
@@ -253,32 +289,13 @@ if command -v systemctl >/dev/null 2>&1 && systemctl cat "$SERVICE_NAME" >/dev/n
   sudo systemctl restart "$SERVICE_NAME"
   sudo systemctl --no-pager -n 10 status "$SERVICE_NAME" || true
 else
-  echo "[Pi] No $SERVICE_NAME unit found; restarting standalone Python process..."
-  pkill -TERM -f 'jukepi(/main\.py|-prototype\.py)' || true
-  sleep 1
-  if pgrep -f 'jukepi(/main\.py|-prototype\.py)' >/dev/null 2>&1; then
-    pkill -KILL -f 'jukepi(/main\.py|-prototype\.py)' || true
-    sleep 0.5
-  fi
-  UID_NUM="$(id -u)"
-  nohup env DISPLAY=:0 XDG_RUNTIME_DIR="/run/user/$UID_NUM" WAYLAND_DISPLAY=wayland-0 SDL_AUDIODRIVER=dummy \
-    python3 "$REMOTE_DIR/jukepi/main.py" \
-    > "$REMOTE_DIR/jukepi.log" 2>&1 < /dev/null &
-  NEW_PID=$!
-  sleep 1
-  if kill -0 "$NEW_PID" >/dev/null 2>&1; then
-    echo "[Pi] JukePI started in background (PID $NEW_PID). Log: $REMOTE_DIR/jukepi.log"
-  else
-    echo "[Pi] ERROR: JukePI process exited unexpectedly. Last log lines:"
-    tail -n 20 "$REMOTE_DIR/jukepi.log" || true
-    exit 1
-  fi
+  echo "[Pi] NOTE: $SERVICE_NAME not found. Run with -Provision once to install services & dependencies."
 fi
 '@
 
     $lfScript = $remoteScript -replace "`r`n", "`n"
     $encodedScript = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($lfScript))
-    $remoteCmd = "printf '%s' '$encodedScript' | base64 -d | bash -s -- '$RemoteDir' '$ServiceName' '$overwriteFlag' '$skipRestartFlag' '$provisionFlag' '$kioskOnlyFlag' '$NormalizedCloudUrl' '$unpairFlag' '$skipDepsFlag'"
+    $remoteCmd = "printf '%s' '$encodedScript' | base64 -d | bash -s -- '$AppDir' '$DataDir' '$ServiceName' '$overwriteFlag' '$skipRestartFlag' '$provisionFlag' '$kioskOnlyFlag' '$NormalizedCloudUrl' '$unpairFlag'"
 
     Invoke-CheckedCommand -Executable $sshExe -Arguments @(
         "-p", "$Port",
@@ -290,6 +307,9 @@ fi
     Write-Host "==> Deployment completed successfully." -ForegroundColor Green
 }
 finally {
+    if (Test-Path $stageDir) {
+        Remove-Item -Path $stageDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
     if (Test-Path $archivePath) {
         Remove-Item -Path $archivePath -Force -ErrorAction SilentlyContinue
     }

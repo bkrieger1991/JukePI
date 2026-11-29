@@ -122,7 +122,7 @@ public sealed class StatisticsAndStateMachineTests : IDisposable
         var audio = new FakeAudioEngine();
         var display = new FakeDisplayManager();
         var stats = new StatisticsManager();
-        var alarmDir = Path.Combine(_tempRoot, "Alarms");
+        var alarmDir = Path.Combine(_tempRoot, "alarms");
         Directory.CreateDirectory(alarmDir);
         var alarmMgr = new AlarmManager(Path.Combine(_tempRoot, "alarms.json"), alarmDir);
         var annMgr = new AnnouncementManager(Path.Combine(_tempRoot, "announce"), Path.Combine(_tempRoot, "piper"));

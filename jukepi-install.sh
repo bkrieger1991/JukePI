@@ -252,7 +252,7 @@ apply_jukepi_config_overrides() {
   local config_file="$1"
   local cloud_url="${2:-}"
   local device_name="${3:-}"
-  local jukepi_dir="${4:-/home/jukepi}"
+  local app_dir="${4:-/home/jukepi/bin}"
   local config_is_new="${5:-0}"
 
   if [[ ! -f "$config_file" ]]; then
@@ -263,54 +263,26 @@ apply_jukepi_config_overrides() {
     return 0
   fi
 
+  if ! command -v jq >/dev/null 2>&1; then
+    return 0
+  fi
+
   local tmp_cfg
   tmp_cfg="$(mktemp)"
   run_root cp "$config_file" "$tmp_cfg"
 
-  JB_CLOUD_URL="$cloud_url" \
-  JB_DEVICE_NAME="$device_name" \
-  JB_DIR="$jukepi_dir" \
-  JB_IS_NEW="$config_is_new" \
-  python3 - "$tmp_cfg" <<'PYEOF'
-import json
-import os
-import sys
-
-cfg_path = sys.argv[1]
-cloud_url = os.environ.get("JB_CLOUD_URL", "")
-device_name = os.environ.get("JB_DEVICE_NAME", "")
-jukepi_dir = os.environ.get("JB_DIR", "/home/jukepi")
-is_new_flag = os.environ.get("JB_IS_NEW", "0")
-with open(cfg_path, "r", encoding="utf-8") as handle:
-    data = json.load(handle)
-
-if not isinstance(data, dict):
-    data = {}
-
-if cloud_url.strip():
-    cloud = data.get("cloud")
-    if not isinstance(cloud, dict):
-        cloud = {}
-        data["cloud"] = cloud
-    cloud["server_url"] = cloud_url.strip().rstrip("/")
-
-if device_name.strip():
-    data["device_name"] = device_name.strip()
-
-if is_new_flag == "1":
-    announcement = data.get("announcement")
-    if not isinstance(announcement, dict):
-        announcement = {}
-        data["announcement"] = announcement
-    default_static = "/home/jukepi/assets/piper/de_DE-thorsten-medium.onnx"
-    current_model = str(announcement.get("piper_model") or "").strip()
-    if not current_model or current_model == default_static:
-        announcement["piper_model"] = f"{jukepi_dir.rstrip('/')}/assets/piper/de_DE-thorsten-medium.onnx"
-
-with open(cfg_path, "w", encoding="utf-8", newline="\n") as handle:
-    json.dump(data, handle, indent=2, ensure_ascii=False)
-    handle.write("\n")
-PYEOF
+  local default_piper="${app_dir%/}/assets/piper/de_DE-thorsten-medium.onnx"
+  jq \
+    --arg url "${cloud_url}" \
+    --arg name "${device_name}" \
+    --arg piper "${default_piper}" \
+    --arg is_new "${config_is_new}" \
+    '
+      (if ($url | gsub("^\\s+|\\s+$"; "")) != "" then .cloud = ((.cloud // {}) + {server_url: ($url | gsub("^\\s+|\\s+$"; "") | sub("/+$"; ""))}) else . end)
+      | (if ($name | gsub("^\\s+|\\s+$"; "")) != "" then .device_name = ($name | gsub("^\\s+|\\s+$"; "")) else . end)
+      | (if $is_new == "1" then .announcement = ((.announcement // {}) + {piper_model: $piper}) else . end)
+    ' "$tmp_cfg" > "${tmp_cfg}.out"
+  mv "${tmp_cfg}.out" "$tmp_cfg"
 
   if ! run_root cmp -s "$tmp_cfg" "$config_file"; then
     run_root install -m 0644 "$tmp_cfg" "$config_file"
@@ -353,8 +325,8 @@ Usage: ./jukepi-install.sh [OPTIONS]
 Idempotent Raspberry Pi OS (Debian 12 Bookworm) provisioning script for JukePI.
 
 Options:
-  --kiosk-only, --skip-packages  Skip apt and pip3 package checks/installs
-  --force-packages               Force apt-get update/install and pip3 --upgrade
+  --kiosk-only, --skip-packages  Skip apt package checks/installs
+  --force-packages               Force apt-get update/install
   --no-restart                   Do not restart jukepi.service at the end
   -h, --help                     Show this help message and exit
 USAGE
@@ -381,26 +353,29 @@ fi
 
 JUKEPI_UID="$(id -u "$JUKEPI_USER")"
 JUKEPI_GROUP="$(id -gn "$JUKEPI_USER")"
-JUKEPI_DIR="${JUKEPI_DIR:-/home/$JUKEPI_USER}"
+JUKEPI_USER_HOME="$(getent passwd "$JUKEPI_USER" 2>/dev/null | cut -d: -f6 || true)"
+[[ -z "$JUKEPI_USER_HOME" || "$JUKEPI_USER_HOME" == "/" ]] && JUKEPI_USER_HOME="/home/${JUKEPI_USER}"
+APP_DIR="${JUKEPI_APP_DIR:-/opt/jukepi}"
+DATA_DIR="${JUKEPI_DATA_DIR:-/var/lib/jukepi}"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 # ---------------------------------------------------------------------------
-# [1/8] System packages via apt
+# [1/7] System packages via apt (zero Python dependencies)
 # ---------------------------------------------------------------------------
 if [[ "$KIOSK_ONLY" -eq 1 ]]; then
-  echo "==> [1/8] Skipping system package installation (--kiosk-only)."
+  echo "==> [1/7] Skipping system package installation (--kiosk-only)."
 else
-  echo "==> [1/8] Checking required system packages via apt..."
+  echo "==> [1/7] Checking required system packages via apt..."
   APT_PACKAGES=(
     mpv
-    python3
-    python3-pip
-    python3-pil
-    python3-pygame
+    ffmpeg
+    jq
     fonts-noto-color-emoji
-    python3-spidev
-    python3-rpi.gpio
-    python3-lgpio
+    fonts-dejavu-core
+    libfontconfig1
+    libice6
+    libsm6
+    libx11-6
     pipewire
     pipewire-pulse
     wireplumber
@@ -412,7 +387,6 @@ else
     plymouth-themes
   )
   OPTIONAL_APT_PACKAGES=(
-    pixbuf-loader
     plymouth-label
     unclutter
     espeak-ng
@@ -446,9 +420,9 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# [2/8] Hardware interfaces (SPI/Audio) & user groups
+# [2/7] Hardware interfaces (SPI/Audio) & user groups
 # ---------------------------------------------------------------------------
-echo "==> [2/8] Checking SPI/audio hardware interfaces and user groups..."
+echo "==> [2/7] Checking SPI/audio hardware interfaces and user groups..."
 BOOT_CONFIG=""
 for candidate in /boot/firmware/config.txt /boot/config.txt; do
   if [[ -f "$candidate" ]]; then
@@ -488,67 +462,76 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# [3/8] Python dependencies via pip3
+# [3/7] Directories (/opt/jukepi + /var/lib/jukepi), config.json & sudoers
 # ---------------------------------------------------------------------------
-if [[ "$KIOSK_ONLY" -eq 1 ]]; then
-  echo "==> [3/8] Skipping Python pip3 checks (--kiosk-only)."
-else
-  echo "==> [3/8] Checking Python dependencies for '$JUKEPI_USER'..."
-  PIP_PACKAGES=(
-    mfrc522
-    httpx
-    websockets
-    segno
-  )
-  if [[ "$FORCE_PACKAGES" -eq 1 ]] || ! run_as_jukepi python3 -c "import mfrc522, httpx, websockets, segno" >/dev/null 2>&1; then
-    echo "    Installing/updating Python packages via pip3..."
-    run_as_jukepi pip3 install --upgrade --break-system-packages "${PIP_PACKAGES[@]}"
-  else
-    echo "    All required Python pip3 packages are already available."
-  fi
-fi
+echo "==> [3/7] Preparing FHS directories ($APP_DIR, $DATA_DIR), binary, config.json, and sudoers..."
+run_root mkdir -p "$DATA_DIR/music" "$DATA_DIR/alarms" "$APP_DIR" "$APP_DIR/assets" "$APP_DIR/assets/piper" "$APP_DIR/scripts"
+run_root chmod 0755 "$DATA_DIR" "$DATA_DIR/music" "$DATA_DIR/alarms" "$APP_DIR"
 
-# ---------------------------------------------------------------------------
-# [4/8] Directories, runtime files, config.json & sudoers
-# ---------------------------------------------------------------------------
-echo "==> [4/8] Preparing directories, runtime files, config.json, and sudoers..."
-run_root mkdir -p "$JUKEPI_DIR/music" "$JUKEPI_DIR/assets" "$JUKEPI_DIR/assets/piper" "$JUKEPI_DIR/Alarms" "$JUKEPI_DIR/scripts"
-run_root chmod 0755 "$JUKEPI_DIR" "$JUKEPI_DIR/music"
+if [[ "$SCRIPT_DIR" != "$APP_DIR" ]]; then
+  if [[ -d "$SCRIPT_DIR/bin" ]]; then
+    PRESERVE_TMP="$(mktemp -d)"
+    for cfg_name in config.json alarms.json device_credentials.json .installed_bundle_sha256; do
+      [[ -f "$APP_DIR/$cfg_name" ]] && run_root cp -a "$APP_DIR/$cfg_name" "$PRESERVE_TMP/$cfg_name"
+    done
+    [[ -d "$APP_DIR/assets" ]] && run_root cp -a "$APP_DIR/assets" "$PRESERVE_TMP/assets"
 
-if [[ "$SCRIPT_DIR" != "$JUKEPI_DIR" && -d "$SCRIPT_DIR/jukepi" ]]; then
-  run_root rm -rf "$JUKEPI_DIR/jukepi"
-  run_root cp -r "$SCRIPT_DIR/jukepi" "$JUKEPI_DIR/jukepi"
+    run_root rm -rf "$APP_DIR"
+    run_root cp -a "$SCRIPT_DIR/bin" "$APP_DIR"
 
-  if [[ -d "$SCRIPT_DIR/assets" ]]; then
-    run_root cp -r "$SCRIPT_DIR/assets/." "$JUKEPI_DIR/assets/"
+    if [[ -d "$PRESERVE_TMP/assets" ]]; then
+      run_root mkdir -p "$APP_DIR/assets"
+      for existing_asset in "$PRESERVE_TMP"/assets/*; do
+        [[ -e "$existing_asset" ]] && run_root cp -a "$existing_asset" "$APP_DIR/assets/"
+      done
+    fi
+    for cfg_name in config.json alarms.json device_credentials.json .installed_bundle_sha256; do
+      [[ -f "$PRESERVE_TMP/$cfg_name" ]] && run_root cp -a "$PRESERVE_TMP/$cfg_name" "$APP_DIR/$cfg_name"
+    done
+    rm -rf "$PRESERVE_TMP"
+  elif [[ -d "$SCRIPT_DIR/assets" ]]; then
+    run_root cp -r "$SCRIPT_DIR/assets/." "$APP_DIR/assets/"
   fi
 
-  if [[ -d "$SCRIPT_DIR/Alarms" ]]; then
-    run_root cp -r "$SCRIPT_DIR/Alarms/." "$JUKEPI_DIR/Alarms/"
+  if [[ -d "$SCRIPT_DIR/alarms" ]]; then
+    run_root cp -rn "$SCRIPT_DIR/alarms/." "$DATA_DIR/alarms/" 2>/dev/null || run_root cp -r "$SCRIPT_DIR/alarms/." "$DATA_DIR/alarms/"
   fi
 
   if [[ -d "$SCRIPT_DIR/scripts" ]]; then
-    run_root cp -r "$SCRIPT_DIR/scripts/." "$JUKEPI_DIR/scripts/"
-  fi
-
-  shopt -s nullglob
-  for mascot_file in "$SCRIPT_DIR"/music/*.jpg; do
-    run_root cp "$mascot_file" "$JUKEPI_DIR/music/"
-  done
-  shopt -u nullglob
-
-  if [[ -f "$SCRIPT_DIR/INSTALL.md" ]]; then
-    run_root cp "$SCRIPT_DIR/INSTALL.md" "$JUKEPI_DIR/INSTALL.md"
+    run_root mkdir -p "$APP_DIR/scripts"
+    run_root cp -r "$SCRIPT_DIR/scripts/." "$APP_DIR/scripts/"
   fi
 fi
 
+# Clean up any legacy home-directory assets, config, or Python folders
+for legacy_path in \
+  "$JUKEPI_USER_HOME/assets" \
+  "$JUKEPI_USER_HOME/bin" \
+  "$JUKEPI_USER_HOME/jukepi"; do
+  [[ -d "$legacy_path" && "$legacy_path" != "$APP_DIR" ]] && run_root rm -rf "$legacy_path"
+done
+if [[ -f "$JUKEPI_USER_HOME/config.json" && ! -f "$APP_DIR/config.json" ]]; then
+  run_root mv "$JUKEPI_USER_HOME/config.json" "$APP_DIR/config.json"
+fi
+if [[ -f "$JUKEPI_USER_HOME/device_credentials.json" && ! -f "$APP_DIR/device_credentials.json" ]]; then
+  run_root mv "$JUKEPI_USER_HOME/device_credentials.json" "$APP_DIR/device_credentials.json"
+fi
+if [[ -f "$JUKEPI_USER_HOME/alarms.json" && ! -f "$APP_DIR/alarms.json" ]]; then
+  run_root mv "$JUKEPI_USER_HOME/alarms.json" "$APP_DIR/alarms.json"
+fi
+if [[ -d "$JUKEPI_USER_HOME/Alarms" && "$JUKEPI_USER_HOME/Alarms" != "$DATA_DIR/alarms" ]]; then
+  run_root cp -rn "$JUKEPI_USER_HOME/Alarms/." "$DATA_DIR/alarms/" 2>/dev/null || true
+  run_root rm -rf "$JUKEPI_USER_HOME/Alarms"
+fi
+
 CONFIG_WAS_CREATED=0
-if [[ ! -f "$JUKEPI_DIR/config.json" ]]; then
+APP_CONFIG_FILE="$APP_DIR/config.json"
+if [[ ! -f "$APP_CONFIG_FILE" ]]; then
   CONFIG_WAS_CREATED=1
   if [[ -f "$SCRIPT_DIR/config.json" ]]; then
-    run_root cp "$SCRIPT_DIR/config.json" "$JUKEPI_DIR/config.json"
+    run_root cp "$SCRIPT_DIR/config.json" "$APP_CONFIG_FILE"
   else
-    run_root tee "$JUKEPI_DIR/config.json" >/dev/null <<EOF
+    run_root tee "$APP_CONFIG_FILE" >/dev/null <<EOF
 {
   "version": 1,
   "device_name": "JukePI",
@@ -593,7 +576,7 @@ if [[ ! -f "$JUKEPI_DIR/config.json" ]]; then
     "chime_enabled": true,
     "display_hold_seconds": 6,
     "tts_engine": "auto",
-    "piper_model": "${JUKEPI_DIR}/assets/piper/de_DE-thorsten-medium.onnx",
+    "piper_model": "${APP_DIR}/assets/piper/de_DE-thorsten-medium.onnx",
     "piper_length_scale": 1.0
   },
   "audio_normalization": {
@@ -612,22 +595,23 @@ EOF
 fi
 
 apply_jukepi_config_overrides \
-  "$JUKEPI_DIR/config.json" \
+  "$APP_CONFIG_FILE" \
   "${JUKEPI_CLOUD_URL:-}" \
   "${JUKEPI_DEVICE_NAME:-}" \
-  "$JUKEPI_DIR" \
+  "$APP_DIR" \
   "$CONFIG_WAS_CREATED"
 
-for path in "$JUKEPI_DIR/jukepi" "$JUKEPI_DIR/music" "$JUKEPI_DIR/assets" "$JUKEPI_DIR/Alarms" "$JUKEPI_DIR/scripts" "$JUKEPI_DIR/config.json"; do
+for path in "$APP_DIR" "$DATA_DIR"; do
   if [[ -e "$path" ]]; then
     run_root chown -R "$JUKEPI_USER:$JUKEPI_GROUP" "$path"
   fi
 done
-if [[ -f "$JUKEPI_DIR/jukepi/main.py" ]]; then
-  run_root chmod +x "$JUKEPI_DIR/jukepi/main.py"
+if [[ -f "$APP_DIR/JukePI.Pi" ]]; then
+  run_root chmod +x "$APP_DIR/JukePI.Pi"
+  run_root ln -sfn "$APP_DIR/JukePI.Pi" /usr/local/bin/jukepi
 fi
-if [[ -f "$JUKEPI_DIR/scripts/setup_piper.sh" ]]; then
-  run_root chmod +x "$JUKEPI_DIR/scripts/setup_piper.sh"
+if [[ -f "$APP_DIR/scripts/setup_piper.sh" ]]; then
+  run_root chmod +x "$APP_DIR/scripts/setup_piper.sh"
 fi
 
 SUDOERS_TMP="$(mktemp)"
@@ -647,9 +631,9 @@ fi
 rm -f "$SUDOERS_TMP"
 
 # ---------------------------------------------------------------------------
-# [5/8] Silent Boot Configuration (config.txt & cmdline.txt)
+# [4/7] Silent Boot Configuration (config.txt & cmdline.txt)
 # ---------------------------------------------------------------------------
-echo "==> [5/8] Configuring silent boot in config.txt and cmdline.txt..."
+echo "==> [4/7] Configuring silent boot in config.txt and cmdline.txt..."
 if [[ -n "$BOOT_CONFIG" ]]; then
   ensure_boot_kv "$BOOT_CONFIG" "disable_splash" "1"
   ensure_boot_kv "$BOOT_CONFIG" "avoid_warnings" "1"
@@ -676,50 +660,21 @@ if command -v systemctl >/dev/null 2>&1; then
 fi
 
 # ---------------------------------------------------------------------------
-# [6/8] Custom Plymouth Boot Splash Theme (jukepi)
+# [5/7] Custom Plymouth Boot Splash Theme (jukepi)
 # ---------------------------------------------------------------------------
-echo "==> [6/8] Configuring custom Plymouth boot splash theme (jukepi)..."
+echo "==> [5/7] Configuring custom Plymouth boot splash theme (jukepi)..."
 PLYMOUTH_THEME_DIR="/usr/share/plymouth/themes/jukepi"
 run_root mkdir -p "$PLYMOUTH_THEME_DIR"
 
-SPLASH_SOURCE="$JUKEPI_DIR/assets/jukepi_splash.png"
-SPLASH_800X480="$JUKEPI_DIR/assets/jukepi_splash_800x480.png"
+SPLASH_SOURCE="$APP_DIR/assets/splash-screen.jpg"
 THEME_SPLASH="$PLYMOUTH_THEME_DIR/splash.png"
 
 if [[ -f "$SPLASH_SOURCE" ]]; then
   TMP_SPLASH="$(mktemp --suffix=.png 2>/dev/null || mktemp)"
-  python3 - "$SPLASH_SOURCE" "$TMP_SPLASH" <<'PYEOF'
-import shutil
-import sys
-
-src_path, dst_path = sys.argv[1], sys.argv[2]
-try:
-    from PIL import Image
-
-    with Image.open(src_path) as img:
-        if img.size != (800, 480):
-            img = img.convert("RGBA").resize((800, 480), Image.Resampling.LANCZOS)
-        img.save(dst_path, format="PNG")
-except Exception:
-    try:
-        import os
-        os.environ["SDL_VIDEODRIVER"] = "dummy"
-        os.environ["SDL_AUDIODRIVER"] = "dummy"
-        import pygame
-
-        pygame.init()
-        surf = pygame.image.load(src_path)
-        if surf.get_size() != (800, 480):
-            surf = pygame.transform.smoothscale(surf, (800, 480))
-        pygame.image.save(surf, dst_path)
-        pygame.quit()
-    except Exception:
-        shutil.copyfile(src_path, dst_path)
-PYEOF
-
-  if ! run_root test -f "$SPLASH_800X480" || ! run_root cmp -s "$TMP_SPLASH" "$SPLASH_800X480"; then
-    run_root install -m 0644 "$TMP_SPLASH" "$SPLASH_800X480"
-    run_root chown "$JUKEPI_USER:$JUKEPI_GROUP" "$SPLASH_800X480"
+  if command -v ffmpeg >/dev/null 2>&1; then
+    ffmpeg -y -loglevel error -i "$SPLASH_SOURCE" -vf "scale=800:480:force_original_aspect_ratio=increase,crop=800:480" "$TMP_SPLASH" || cp "$SPLASH_SOURCE" "$TMP_SPLASH"
+  else
+    cp "$SPLASH_SOURCE" "$TMP_SPLASH"
   fi
 
   if ! run_root test -f "$THEME_SPLASH" || ! run_root cmp -s "$TMP_SPLASH" "$THEME_SPLASH"; then
@@ -780,19 +735,16 @@ if command -v plymouth-set-default-theme >/dev/null 2>&1; then
 fi
 
 # ---------------------------------------------------------------------------
-# [7/8] Desktop Elimination & Splash Wallpaper Kiosk Session
+# [6/7] Desktop Elimination & Splash Wallpaper Kiosk Session
 # ---------------------------------------------------------------------------
-echo "==> [7/8] Stripping desktop taskbar/icons and setting splash wallpaper..."
+echo "==> [6/7] Stripping desktop taskbar/icons and setting splash wallpaper..."
 SPLASH_WALLPAPER="$SPLASH_SOURCE"
-if [[ -f "$SPLASH_800X480" ]]; then
-  SPLASH_WALLPAPER="$SPLASH_800X480"
-fi
 
 if [[ -f "$SPLASH_WALLPAPER" ]]; then
   for pcmanfm_conf in \
-    "$JUKEPI_DIR/.config/pcmanfm/LXDE-pi/desktop-items-0.conf" \
-    "$JUKEPI_DIR/.config/pcmanfm/LXDE-pi/desktop-items-HDMI-A-1.conf" \
-    "$JUKEPI_DIR/.config/pcmanfm/default/desktop-items-0.conf"; do
+    "$JUKEPI_USER_HOME/.config/pcmanfm/LXDE-pi/desktop-items-0.conf" \
+    "$JUKEPI_USER_HOME/.config/pcmanfm/LXDE-pi/desktop-items-HDMI-A-1.conf" \
+    "$JUKEPI_USER_HOME/.config/pcmanfm/default/desktop-items-0.conf"; do
     write_file_if_changed "$pcmanfm_conf" "0644" "${JUKEPI_USER}:${JUKEPI_GROUP}" <<EOF
 [*]
 wallpaper_mode=stretch
@@ -811,9 +763,9 @@ EOF
   done
 fi
 
-ensure_wayfire_kiosk_config "$JUKEPI_DIR/.config/wayfire.ini" "${JUKEPI_USER}:${JUKEPI_GROUP}"
+ensure_wayfire_kiosk_config "$JUKEPI_USER_HOME/.config/wayfire.ini" "${JUKEPI_USER}:${JUKEPI_GROUP}"
 
-write_file_if_changed "$JUKEPI_DIR/.config/labwc/autostart" "0755" "${JUKEPI_USER}:${JUKEPI_GROUP}" <<'EOF'
+write_file_if_changed "$JUKEPI_USER_HOME/.config/labwc/autostart" "0755" "${JUKEPI_USER}:${JUKEPI_GROUP}" <<'EOF'
 # JukePI Kiosk Labwc Autostart (panel suppressed, splash wallpaper active)
 pkill -f wf-panel-pi >/dev/null 2>&1 || true
 if command -v pcmanfm >/dev/null 2>&1; then
@@ -821,15 +773,15 @@ if command -v pcmanfm >/dev/null 2>&1; then
 fi
 EOF
 
-write_file_if_changed "$JUKEPI_DIR/.config/lxsession/LXDE-pi/autostart" "0644" "${JUKEPI_USER}:${JUKEPI_GROUP}" <<'EOF'
+write_file_if_changed "$JUKEPI_USER_HOME/.config/lxsession/LXDE-pi/autostart" "0644" "${JUKEPI_USER}:${JUKEPI_GROUP}" <<'EOF'
 @pcmanfm --desktop --profile LXDE-pi
 @xset s off
 @xset -dpms
 @xset s noblank
 EOF
 
-if [[ -d "$JUKEPI_DIR/.config" ]]; then
-  run_root chown -R "${JUKEPI_USER}:${JUKEPI_GROUP}" "$JUKEPI_DIR/.config"
+if [[ -d "$JUKEPI_USER_HOME/.config" ]]; then
+  run_root chown -R "${JUKEPI_USER}:${JUKEPI_GROUP}" "$JUKEPI_USER_HOME/.config"
 fi
 
 run_root pkill -u "$JUKEPI_USER" -f wf-panel-pi >/dev/null 2>&1 || true
@@ -847,9 +799,9 @@ if command -v raspi-config >/dev/null 2>&1 && command -v systemctl >/dev/null 2>
 fi
 
 # ---------------------------------------------------------------------------
-# [8/8] Systemd Kiosk Unit jukepi.service
+# [7/7] Systemd Kiosk Unit jukepi.service
 # ---------------------------------------------------------------------------
-echo "==> [8/8] Configuring systemd kiosk service jukepi.service..."
+echo "==> [7/7] Configuring systemd kiosk service jukepi.service..."
 write_file_if_changed /etc/systemd/system/jukepi.service "0644" "root:root" <<EOF
 [Unit]
 Description=JukePI Jukebox Kiosk Application
@@ -860,16 +812,17 @@ Wants=sound.target
 Type=simple
 User=${JUKEPI_USER}
 Group=${JUKEPI_GROUP}
-WorkingDirectory=${JUKEPI_DIR}
-Environment=JUKEPI_HOME=${JUKEPI_DIR}
+WorkingDirectory=${APP_DIR}
+Environment=JUKEPI_APP_DIR=${APP_DIR}
+Environment=JUKEPI_DATA_DIR=${DATA_DIR}
+Environment=JUKEPI_HOME=${JUKEPI_USER_HOME}
 Environment=DISPLAY=:0
 Environment=XDG_RUNTIME_DIR=/run/user/${JUKEPI_UID}
 Environment=WAYLAND_DISPLAY=wayland-0
-Environment=SDL_AUDIODRIVER=dummy
-Environment=PATH=/opt/piper:${JUKEPI_DIR}/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=PATH=/opt/piper:${JUKEPI_USER_HOME}/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 ExecStartPre=-/usr/bin/pkill -f wf-panel-pi
 ExecStartPre=-/usr/bin/pkill -f lxpanel
-ExecStart=/usr/bin/python3 ${JUKEPI_DIR}/jukepi/main.py
+ExecStart=${APP_DIR}/JukePI.Pi
 Restart=always
 RestartSec=2
 StandardOutput=journal
@@ -887,7 +840,7 @@ if ! systemctl is-enabled jukepi.service >/dev/null 2>&1; then
   run_root systemctl enable jukepi.service
 fi
 
-if [[ -f "$JUKEPI_DIR/jukepi/main.py" ]]; then
+if [[ -x "$APP_DIR/JukePI.Pi" ]]; then
   if [[ "$NO_RESTART" -eq 0 ]]; then
     run_root systemctl restart jukepi.service
   elif ! systemctl is-active --quiet jukepi.service; then
@@ -895,7 +848,7 @@ if [[ -f "$JUKEPI_DIR/jukepi/main.py" ]]; then
   fi
   run_root systemctl --no-pager -n 10 status jukepi.service || true
 else
-  echo "    NOTE: ${JUKEPI_DIR}/jukepi/main.py not found yet; deploy application files and run: sudo systemctl start jukepi.service"
+  echo "    NOTE: ${APP_DIR}/JukePI.Pi not found yet; deploy application files and run: sudo systemctl start jukepi.service"
 fi
 
 write_reboot_marker "${JUKEPI_REBOOT_MARKER:-}" "$NEEDS_REBOOT"

@@ -87,7 +87,7 @@ public sealed record DeviceRenamedEvent(
     string NewName,
     DateTimeOffset OccurredAt) : DeviceRealtimeEvent(HouseholdId, DeviceId, OccurredAt);
 
-public sealed record DeviceMascotsUpdatedEvent(
+public sealed record DeviceBackgroundsUpdatedEvent(
     Guid HouseholdId,
     Guid DeviceId,
     string Slot,

@@ -22,7 +22,7 @@ public sealed class AlarmAndAnnouncementTests : IDisposable
     public void AlarmManager_ValidatesSoundsAndTriggersOneShotAndRecurringAlarms()
     {
         var alarmsFile = Path.Combine(_tempRoot, "alarms.json");
-        var alarmsDir = Path.Combine(_tempRoot, "Alarms");
+        var alarmsDir = Path.Combine(_tempRoot, "alarms");
         Directory.CreateDirectory(alarmsDir);
         File.WriteAllBytes(Path.Combine(alarmsDir, "01_Voegel.mp3"), [1, 2, 3]);
 

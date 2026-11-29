@@ -10,7 +10,7 @@
 @inject ICompanionTokenService CompanionTokenService
 @inject IDeviceCommandService CommandService
 @inject IDeviceOtaService OtaService
-@inject IDeviceMascotService MascotService
+@inject IDeviceBackgroundService BackgroundService
 @inject IPairingService PairingService
 @inject ISyncQueueService SyncQueue
 @inject IDeviceEventBus EventBus
@@ -162,7 +162,7 @@
                                 </CardHeaderAvatar>
                                 <CardHeaderContent>
                                     <MudText Typo="Typo.h6">Display &amp; Ambient UI</MudText>
-                                    <MudText Typo="Typo.caption" Color="Color.Secondary">Ruhemodus, Farbthema &amp; Maskottchen-Zeiten</MudText>
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">Ruhemodus, Farbthema &amp; Hintergrund-Zeiten</MudText>
                                 </CardHeaderContent>
                             </MudCardHeader>
                             <MudCardContent>
@@ -183,13 +183,13 @@
                                     <MudGrid Spacing="2">
                                         <MudItem xs="6">
                                             <MudTextField @bind-Value="_config.Display.DayMascotStart"
-                                                          Label="Tag-Maskottchen ab"
+                                                          Label="Tag-Hintergrund ab"
                                                           InputType="InputType.Time"
                                                           Variant="Variant.Outlined" />
                                         </MudItem>
                                         <MudItem xs="6">
                                             <MudTextField @bind-Value="_config.Display.DayMascotEnd"
-                                                          Label="Tag-Maskottchen bis"
+                                                          Label="Tag-Hintergrund bis"
                                                           InputType="InputType.Time"
                                                           Variant="Variant.Outlined" />
                                         </MudItem>
@@ -433,7 +433,7 @@
         }
     </MudTabPanel>
 
-    <MudTabPanel Text="Bilder &amp; Maskottchen" Icon="@Icons.Material.Rounded.Wallpaper">
+    <MudTabPanel Text="Hintergrundbilder" Icon="@Icons.Material.Rounded.Wallpaper">
         <div class="px-3 pb-4">
             @if (_device is null)
             {
@@ -447,7 +447,7 @@
                 <div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-3">
                     <div>
                         <MudText Typo="Typo.subtitle1" Style="font-weight: 600;">
-                            Individuelle Display-Bilder für „@_device.Name“
+                            Individuelle Hintergrundbilder für „@_device.Name“
                         </MudText>
                         <MudText Typo="Typo.caption" Color="Color.Secondary">
                             Bilder werden automatisch auf 800 × 480 px (5:3) zugeschnitten und direkt auf diese JukePI synchronisiert. Neue Boxen nutzen standardmäßig die hinterlegten Standardbilder.
@@ -457,9 +457,9 @@
                                Color="Color.Info"
                                Size="Size.Small"
                                StartIcon="@Icons.Material.Rounded.Sync"
-                               Disabled="_syncingMascots"
-                               OnClick="SyncMascotsNowAsync">
-                        @(_syncingMascots ? "Synchronisiert …" : "Alle Bilder synchronisieren")
+                               Disabled="_syncingBackgrounds"
+                               OnClick="SyncBackgroundsNowAsync">
+                        @(_syncingBackgrounds ? "Synchronisiert …" : "Alle Bilder synchronisieren")
                     </MudButton>
                 </div>
 
@@ -471,11 +471,11 @@
                 }
 
                 <MudGrid Spacing="3">
-                    @foreach (var slot in _mascotSlots)
+                    @foreach (var slot in _backgroundSlots)
                     {
                         var slotKey = slot.Slot;
-                        var isBusy = _busyMascotSlot == slotKey;
-                        var inputId = $"jb-mascot-input-{slotKey}";
+                        var isBusy = _busyBackgroundSlot == slotKey;
+                        var inputId = $"jb-bg-input-{slotKey}";
                         <MudItem xs="12" md="6">
                             <MudCard Elevation="0" Style="border: 1px solid #2E374A; height: 100%;">
                                 <MudCardHeader>
@@ -513,7 +513,7 @@
                                         <div class="d-flex flex-wrap gap-2 pt-1">
                                             <InputFile id="@inputId"
                                                        accept="image/jpeg,image/png,image/webp,image/bmp"
-                                                       OnChange="@(e => OnMascotFileSelectedAsync(slotKey, e))"
+                                                       OnChange="@(e => OnBackgroundFileSelectedAsync(slotKey, e))"
                                                        disabled="@isBusy"
                                                        style="display: none;" />
                                             <MudButton HtmlTag="label"
@@ -530,7 +530,7 @@
                                                        Size="Size.Small"
                                                        StartIcon="@Icons.Material.Rounded.Restore"
                                                        Disabled="@(isBusy || !slot.IsCustom)"
-                                                       OnClick="@(() => ResetMascotSlotAsync(slotKey, slot.DisplayName))">
+                                                       OnClick="@(() => ResetBackgroundSlotAsync(slotKey, slot.DisplayName))">
                                                 Auf Standard zurücksetzen
                                             </MudButton>
                                         </div>
@@ -1257,9 +1257,9 @@
     private string? _createdImporterRawToken;
     private string _serverBaseUrl = string.Empty;
 
-    private IReadOnlyList<DeviceMascotSlotStatusDto> _mascotSlots = Array.Empty<DeviceMascotSlotStatusDto>();
-    private string? _busyMascotSlot;
-    private bool _syncingMascots;
+    private IReadOnlyList<DeviceBackgroundSlotStatusDto> _backgroundSlots = Array.Empty<DeviceBackgroundSlotStatusDto>();
+    private string? _busyBackgroundSlot;
+    private bool _syncingBackgrounds;
 
     private const string BackupFileInputId = "jb-backup-zip-input";
     private IJSObjectReference? _backupJsModule;
@@ -1321,7 +1321,7 @@
             _pendingSyncCount = 0;
             _otaStatus = null;
             _liveOtaProgress = null;
-            _mascotSlots = Array.Empty<DeviceMascotSlotStatusDto>();
+            _backgroundSlots = Array.Empty<DeviceBackgroundSlotStatusDto>();
             return;
         }
 
@@ -1337,7 +1337,7 @@
             _loadedDeviceId = _device.Id;
         }
 
-        _mascotSlots = await MascotService.GetDeviceMascotsAsync(scope.HouseholdId, _device.Id);
+        _backgroundSlots = await BackgroundService.GetDeviceBackgroundsAsync(scope.HouseholdId, _device.Id);
         _pendingSyncCount = await SyncQueue.GetPendingJobCountAsync(scope.HouseholdId, _device.Id);
         _otaStatus = await OtaService.GetDeviceOtaStatusAsync(scope.HouseholdId, _device.Id);
         if (_otaStatus?.ActiveJobId is null || (_liveOtaProgress is not null && _liveOtaProgress.JobId != _otaStatus.ActiveJobId))
@@ -1346,7 +1346,7 @@
         }
     }
 
-    private async Task OnMascotFileSelectedAsync(string slot, InputFileChangeEventArgs e)
+    private async Task OnBackgroundFileSelectedAsync(string slot, InputFileChangeEventArgs e)
     {
         if (_device is null) return;
         var scope = await HouseholdContext.ResolveAsync();
@@ -1355,15 +1355,15 @@
         var file = e.File;
         if (file is null) return;
 
-        _busyMascotSlot = slot;
+        _busyBackgroundSlot = slot;
         try
         {
-            await using var stream = file.OpenReadStream(DeviceMascotService.MaxInputBytes);
-            var res = await MascotService.UploadMascotAsync(scope.HouseholdId, _device.Id, slot, stream);
+            await using var stream = file.OpenReadStream(DeviceBackgroundService.MaxInputBytes);
+            var res = await BackgroundService.UploadBackgroundAsync(scope.HouseholdId, _device.Id, slot, stream);
             Snackbar.Add(res.Message, res.Succeeded ? Severity.Success : Severity.Error);
             if (res.Succeeded)
             {
-                _mascotSlots = await MascotService.GetDeviceMascotsAsync(scope.HouseholdId, _device.Id);
+                _backgroundSlots = await BackgroundService.GetDeviceBackgroundsAsync(scope.HouseholdId, _device.Id);
                 _pendingSyncCount = await SyncQueue.GetPendingJobCountAsync(scope.HouseholdId, _device.Id);
             }
         }
@@ -1373,11 +1373,11 @@
         }
         finally
         {
-            _busyMascotSlot = null;
+            _busyBackgroundSlot = null;
         }
     }
 
-    private async Task ResetMascotSlotAsync(string slot, string displayName)
+    private async Task ResetBackgroundSlotAsync(string slot, string displayName)
     {
         if (_device is null) return;
         var scope = await HouseholdContext.ResolveAsync();
@@ -1390,39 +1390,39 @@
             cancelText: "Abbrechen");
         if (confirmed != true) return;
 
-        _busyMascotSlot = slot;
+        _busyBackgroundSlot = slot;
         try
         {
-            var res = await MascotService.ResetMascotAsync(scope.HouseholdId, _device.Id, slot);
+            var res = await BackgroundService.ResetBackgroundAsync(scope.HouseholdId, _device.Id, slot);
             Snackbar.Add(res.Message, res.Succeeded ? Severity.Info : Severity.Error);
             if (res.Succeeded)
             {
-                _mascotSlots = await MascotService.GetDeviceMascotsAsync(scope.HouseholdId, _device.Id);
+                _backgroundSlots = await BackgroundService.GetDeviceBackgroundsAsync(scope.HouseholdId, _device.Id);
                 _pendingSyncCount = await SyncQueue.GetPendingJobCountAsync(scope.HouseholdId, _device.Id);
             }
         }
         finally
         {
-            _busyMascotSlot = null;
+            _busyBackgroundSlot = null;
         }
     }
 
-    private async Task SyncMascotsNowAsync()
+    private async Task SyncBackgroundsNowAsync()
     {
         if (_device is null) return;
         var scope = await HouseholdContext.ResolveAsync();
         if (scope is null) return;
 
-        _syncingMascots = true;
+        _syncingBackgrounds = true;
         try
         {
-            var res = await MascotService.SyncAllMascotsToDeviceAsync(scope.HouseholdId, _device.Id);
+            var res = await BackgroundService.SyncAllBackgroundsToDeviceAsync(scope.HouseholdId, _device.Id);
             Snackbar.Add(res.Message, res.Succeeded ? Severity.Info : Severity.Error);
             _pendingSyncCount = await SyncQueue.GetPendingJobCountAsync(scope.HouseholdId, _device.Id);
         }
         finally
         {
-            _syncingMascots = false;
+            _syncingBackgrounds = false;
         }
     }
 
@@ -1844,7 +1844,7 @@
             return;
         }
 
-        if (realtimeEvent is DevicePresenceChangedEvent or SyncJobUpdatedEvent or DevicePairedEvent or DeviceUnpairedEvent or DeviceRenamedEvent or DeviceMascotsUpdatedEvent)
+        if (realtimeEvent is DevicePresenceChangedEvent or SyncJobUpdatedEvent or DevicePairedEvent or DeviceUnpairedEvent or DeviceRenamedEvent or DeviceBackgroundsUpdatedEvent)
         {
             _ = InvokeAsync(async () =>
             {

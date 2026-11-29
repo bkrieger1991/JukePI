@@ -76,7 +76,31 @@ public static class PiPaths
         if (!string.IsNullOrEmpty(envApp))
             return Path.TrimEndingDirectorySeparator(Path.GetFullPath(envApp));
 
+        const string piOptApp = "/opt/jukepi";
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows) &&
+            FindRepoRoot() is null &&
+            Directory.Exists(piOptApp))
+        {
+            return piOptApp;
+        }
+
         return Path.TrimEndingDirectorySeparator(Path.GetFullPath(AppContext.BaseDirectory));
+    }
+
+    public static string ResolveDataDir()
+    {
+        var envData = (Environment.GetEnvironmentVariable("JUKEPI_DATA_DIR") ?? string.Empty).Trim();
+        if (!string.IsNullOrEmpty(envData))
+            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(envData));
+
+        const string piVarData = "/var/lib/jukepi";
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows) &&
+            (Directory.Exists(piVarData) || FindRepoRoot() is null))
+        {
+            return piVarData;
+        }
+
+        return ResolveJukePiHome();
     }
 
     public static string ResolveAssetsDir()
@@ -97,16 +121,16 @@ public static class PiPaths
         var repoRoot = FindRepoRoot();
         if (!string.IsNullOrEmpty(repoRoot))
         {
-            if (File.Exists(Path.Combine(repoRoot, "device_credentials.json")) ||
-                Directory.Exists(Path.Combine(repoRoot, "music")))
+            if (Directory.Exists(Path.Combine(repoRoot, "music")) ||
+                Directory.Exists(Path.Combine(repoRoot, "alarms")))
             {
                 return repoRoot;
             }
         }
 
-        const string piHome = "/home/jukepi";
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && Directory.Exists(piHome))
-            return piHome;
+        const string piVarData = "/var/lib/jukepi";
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && Directory.Exists(piVarData))
+            return piVarData;
 
         return repoRoot ?? ResolveAppDir();
     }
@@ -123,15 +147,7 @@ public static class PiPaths
         if (!string.IsNullOrWhiteSpace(env))
             return env.Trim();
 
-        var homeMusic = Path.Combine(ResolveJukePiHome(), "music");
-        if (Directory.Exists(homeMusic))
-            return homeMusic;
-
-        const string piMusic = "/home/jukepi/music";
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && Directory.Exists(piMusic))
-            return piMusic;
-
-        return homeMusic;
+        return Path.Combine(ResolveDataDir(), "music");
     }
 
     public static string ResolveMpvSocket()
@@ -148,19 +164,19 @@ public static class PiPaths
     public static string ResolveAlarmsDir()
     {
         var env = Environment.GetEnvironmentVariable("JUKEPI_ALARMS_DIR");
-        return !string.IsNullOrWhiteSpace(env) ? env.Trim() : Path.Combine(ResolveJukePiHome(), "Alarms");
+        return !string.IsNullOrWhiteSpace(env) ? env.Trim() : Path.Combine(ResolveDataDir(), "alarms");
     }
 
     public static string ResolveAlarmsFile()
     {
         var env = Environment.GetEnvironmentVariable("JUKEPI_ALARMS_FILE");
-        return !string.IsNullOrWhiteSpace(env) ? env.Trim() : Path.Combine(ResolveJukePiHome(), "alarms.json");
+        return !string.IsNullOrWhiteSpace(env) ? env.Trim() : Path.Combine(ResolveAppDir(), "alarms.json");
     }
 
     public static string ResolveCredentialsPath()
     {
         var env = Environment.GetEnvironmentVariable("JUKEPI_CREDENTIALS_PATH");
-        return !string.IsNullOrWhiteSpace(env) ? env.Trim() : Path.Combine(ResolveJukePiHome(), "device_credentials.json");
+        return !string.IsNullOrWhiteSpace(env) ? env.Trim() : Path.Combine(ResolveAppDir(), "device_credentials.json");
     }
 
     public static string ResolvePiperDir()
@@ -169,15 +185,11 @@ public static class PiPaths
         return !string.IsNullOrWhiteSpace(env) ? env.Trim() : Path.Combine(ResolveAssetsDir(), "piper");
     }
 
-    public static IReadOnlyList<string> ResolveDayMascotPaths() => ResolveAssetPaths("idle_mascot_day.jpg");
+    public static IReadOnlyList<string> ResolveDayMascotPaths() => ResolveAssetPaths("idle-screen-day.jpg");
 
-    public static IReadOnlyList<string> ResolveEveningMascotPaths() =>
-        ResolveAssetPaths("idle_mascot_evening.jpg")
-            .Concat(ResolveAssetPaths("idle_mascot.jpg"))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
+    public static IReadOnlyList<string> ResolveEveningMascotPaths() => ResolveAssetPaths("idle-screen-evening.jpg");
 
-    public static IReadOnlyList<string> ResolveBedtimeMascotPaths() => ResolveAssetPaths("bedtime_mascot.jpg");
+    public static IReadOnlyList<string> ResolveBedtimeMascotPaths() => ResolveAssetPaths("locked-screen.jpg");
 
     public static string? ResolveSplashPath()
     {
@@ -185,13 +197,11 @@ public static class PiPaths
         var repo = FindRepoRoot();
         var candidates = new List<string>
         {
-            Path.Combine(assetsDir, "jukepi_splash_800x480.png"),
-            Path.Combine(assetsDir, "jukepi_splash.png")
+            Path.Combine(assetsDir, "splash-screen.jpg")
         };
         if (!string.IsNullOrEmpty(repo))
         {
-            candidates.Add(Path.Combine(repo, "assets", "jukepi_splash_800x480.png"));
-            candidates.Add(Path.Combine(repo, "assets", "jukepi_splash.png"));
+            candidates.Add(Path.Combine(repo, "assets", "splash-screen.jpg"));
         }
 
         return candidates.FirstOrDefault(File.Exists);

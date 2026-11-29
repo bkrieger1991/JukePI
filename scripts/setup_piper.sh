@@ -8,7 +8,7 @@ if [[ "$JUKEPI_USER" == "root" ]]; then
 fi
 
 INSTALL_DIR="${JUKEPI_PIPER_INSTALL_DIR:-/opt/piper}"
-PIPER_DIR="${JUKEPI_PIPER_DIR:-/home/${JUKEPI_USER}/assets/piper}"
+PIPER_DIR="${JUKEPI_PIPER_DIR:-/opt/jukepi/assets/piper}"
 PIPER_RELEASE_TAG="${JUKEPI_PIPER_RELEASE_TAG:-2023.11.14-2}"
 PIPER_VOICES_REV="${JUKEPI_PIPER_VOICES_REV:-v1.0.0}"
 VOICE_CHOICE="thorsten"
@@ -40,7 +40,7 @@ on Raspberry Pi OS (Debian 12 Bookworm, 32-bit armv7l or 64-bit aarch64).
 
 Options:
   --voice <name>       Voice selection: thorsten (default), kerstin, or both
-  --piper-dir <path>   Destination folder for .onnx voice models (default: /home/jukepi/assets/piper)
+  --piper-dir <path>   Destination folder for .onnx voice models (default: /opt/jukepi/assets/piper)
   --install-dir <path> Destination folder for Piper binary (default: /opt/piper)
   --force              Re-download Piper binary and voice models even if present
   -h, --help           Show this help message and exit
@@ -75,22 +75,13 @@ run_root() {
 has_incompatible_phoneme_map() {
   local json_path="$1"
   [[ -s "$json_path" ]] || return 0
-  python3 - "$json_path" <<'PYEOF'
-import json
-import sys
-
-try:
-    with open(sys.argv[1], "r", encoding="utf-8") as handle:
-        data = json.load(handle)
-    pm = data.get("phoneme_id_map")
-    if not isinstance(pm, dict) or not pm:
-        sys.exit(0)
-    if any(not isinstance(k, str) or len(k) != 1 for k in pm.keys()):
-        sys.exit(0)
-    sys.exit(1)
-except Exception:
-    sys.exit(0)
-PYEOF
+  if command -v jq >/dev/null 2>&1; then
+    if jq -e '.phoneme_id_map | (type == "object") and (length > 0) and (keys | all(length == 1))' "$json_path" >/dev/null 2>&1; then
+      return 1
+    fi
+    return 0
+  fi
+  return 1
 }
 
 ARCH="$(uname -m)"

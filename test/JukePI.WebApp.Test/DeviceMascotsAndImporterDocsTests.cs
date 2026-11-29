@@ -144,7 +144,7 @@ public sealed class DeviceMascotsAndImporterDocsTests : IClassFixture<WebAppInte
 
         var piKioskResp = await piClient.GetAsync("/api/device/mascots/kiosk");
         Assert.Equal(HttpStatusCode.OK, piKioskResp.StatusCode);
-        Assert.Equal("image/png", piKioskResp.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("image/jpeg", piKioskResp.Content.Headers.ContentType?.MediaType);
         var piKioskBytes = await piKioskResp.Content.ReadAsByteArrayAsync();
         using (var kioskBmp = SKBitmap.Decode(piKioskBytes))
         {
@@ -201,7 +201,7 @@ public sealed class DeviceMascotsAndImporterDocsTests : IClassFixture<WebAppInte
 
         Assert.Contains("JukePI", settingsHtml);
         Assert.Contains("JukePI-Konfiguration", settingsHtml);
-        Assert.Contains("Bilder & Maskottchen", settingsHtml);
+        Assert.Contains("Hintergrundbilder", settingsHtml);
         Assert.Contains("Importer-API", settingsHtml);
         Assert.DoesNotContain("Desktop-Importer", settingsHtml);
         Assert.DoesNotContain("Desktop Media-Importer", settingsHtml);

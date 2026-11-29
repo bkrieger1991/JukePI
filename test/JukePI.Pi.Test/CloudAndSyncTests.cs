@@ -104,7 +104,7 @@ public sealed class CloudAndSyncTests : IDisposable
             cfgMgr,
             lib,
             new NoopAudioEngine(),
-            alarmManager: new AlarmManager(Path.Combine(_tempRoot, "alarms.json"), Path.Combine(_tempRoot, "Alarms")),
+            alarmManager: new AlarmManager(Path.Combine(_tempRoot, "alarms.json"), Path.Combine(_tempRoot, "alarms")),
             announcementManager: new AnnouncementManager(Path.Combine(_tempRoot, "ann"), Path.Combine(_tempRoot, "piper")));
 
         var executedCmds = new List<string[]>();

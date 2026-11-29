@@ -102,7 +102,7 @@ public static class DeviceSyncEndpoints
         endpoints.MapGet("/api/device/mascots/{slot}", async (
             string slot,
             HttpContext httpContext,
-            IDeviceMascotService mascotService,
+            IDeviceBackgroundService backgroundService,
             CancellationToken cancellationToken) =>
         {
             var deviceIdRaw = httpContext.User.FindFirst(DeviceAuthClaims.DeviceId)?.Value;
@@ -111,14 +111,14 @@ public static class DeviceSyncEndpoints
                 return Results.Unauthorized();
             }
 
-            var asset = await mascotService.TryResolveMascotForDeviceAsync(
+            var asset = await backgroundService.TryResolveBackgroundForDeviceAsync(
                 deviceId,
                 slot,
                 cancellationToken);
 
             if (asset is null)
             {
-                return Results.NotFound(new { error = "Mascot slot not found." });
+                return Results.NotFound(new { error = "Background slot not found." });
             }
 
             return Results.File(

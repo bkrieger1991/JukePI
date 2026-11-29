@@ -11,7 +11,7 @@ using SkiaSharp;
 
 namespace JukePI.WebApp.Services;
 
-public sealed record MascotSlotDefinition(
+public sealed record BackgroundSlotDefinition(
     string Slot,
     string CloudFileName,
     string PiTargetFileName,
@@ -20,7 +20,7 @@ public sealed record MascotSlotDefinition(
     string DisplayName,
     string Description);
 
-public sealed record DeviceMascotSlotStatusDto(
+public sealed record DeviceBackgroundSlotStatusDto(
     string Slot,
     string DisplayName,
     string Description,
@@ -31,13 +31,13 @@ public sealed record DeviceMascotSlotStatusDto(
     DateTimeOffset? UpdatedAt,
     string PreviewUrl);
 
-public sealed record MascotOperationResult(
+public sealed record BackgroundOperationResult(
     bool Succeeded,
     string Message,
-    DeviceMascotSlotStatusDto? SlotStatus = null,
+    DeviceBackgroundSlotStatusDto? SlotStatus = null,
     int HttpStatusCode = StatusCodes.Status200OK);
 
-public sealed record ResolvedMascotAsset(
+public sealed record ResolvedBackgroundAsset(
     byte[] Bytes,
     string ContentType,
     string FileName,
@@ -48,7 +48,7 @@ public sealed record ResolvedMascotAsset(
     public string ETag => $"\"{Sha256[..Math.Min(16, Sha256.Length)]}\"";
 }
 
-public sealed record SyncMascotFileDto(
+public sealed record SyncBackgroundFileDto(
     [property: JsonPropertyName("slot")] string Slot,
     [property: JsonPropertyName("filename")] string Filename,
     [property: JsonPropertyName("size")] long Size,
@@ -56,47 +56,47 @@ public sealed record SyncMascotFileDto(
     [property: JsonPropertyName("url")] string Url,
     [property: JsonPropertyName("is_custom")] bool IsCustom);
 
-public sealed record SyncMascotsPayloadDto(
-    [property: JsonPropertyName("files")] IReadOnlyList<SyncMascotFileDto> Files);
+public sealed record SyncBackgroundsPayloadDto(
+    [property: JsonPropertyName("files")] IReadOnlyList<SyncBackgroundFileDto> Files);
 
-public interface IDeviceMascotService
+public interface IDeviceBackgroundService
 {
-    Task<IReadOnlyList<DeviceMascotSlotStatusDto>> GetDeviceMascotsAsync(
+    Task<IReadOnlyList<DeviceBackgroundSlotStatusDto>> GetDeviceBackgroundsAsync(
         Guid householdId,
         Guid deviceId,
         CancellationToken cancellationToken = default);
 
-    Task<MascotOperationResult> UploadMascotAsync(
+    Task<BackgroundOperationResult> UploadBackgroundAsync(
         Guid householdId,
         Guid deviceId,
         string slot,
         Stream imageStream,
         CancellationToken cancellationToken = default);
 
-    Task<MascotOperationResult> ResetMascotAsync(
+    Task<BackgroundOperationResult> ResetBackgroundAsync(
         Guid householdId,
         Guid deviceId,
         string slot,
         CancellationToken cancellationToken = default);
 
-    Task<MascotOperationResult> SyncAllMascotsToDeviceAsync(
+    Task<BackgroundOperationResult> SyncAllBackgroundsToDeviceAsync(
         Guid householdId,
         Guid deviceId,
         CancellationToken cancellationToken = default);
 
-    Task<ResolvedMascotAsset?> TryResolveMascotForWebAsync(
+    Task<ResolvedBackgroundAsset?> TryResolveBackgroundForWebAsync(
         Guid householdId,
         Guid deviceId,
         string slot,
         CancellationToken cancellationToken = default);
 
-    Task<ResolvedMascotAsset?> TryResolveMascotForDeviceAsync(
+    Task<ResolvedBackgroundAsset?> TryResolveBackgroundForDeviceAsync(
         Guid deviceId,
         string slot,
         CancellationToken cancellationToken = default);
 }
 
-public sealed class DeviceMascotService : IDeviceMascotService
+public sealed class DeviceBackgroundService : IDeviceBackgroundService
 {
     public const int TargetWidth = 800;
     public const int TargetHeight = 480;
@@ -108,43 +108,43 @@ public sealed class DeviceMascotService : IDeviceMascotService
     public const string SlotIdleEvening = "idle_evening";
     public const string SlotBedtime = "bedtime";
 
-    public static readonly IReadOnlyList<MascotSlotDefinition> AllSlots =
+    public static readonly IReadOnlyList<BackgroundSlotDefinition> AllSlots =
     [
-        new MascotSlotDefinition(
+        new BackgroundSlotDefinition(
             Slot: SlotIdleDay,
-            CloudFileName: "idle_day.jpg",
-            PiTargetFileName: "idle_mascot_day.jpg",
+            CloudFileName: "idle-screen-day.jpg",
+            PiTargetFileName: "idle-screen-day.jpg",
             ContentType: "image/jpeg",
             EncodeAsPng: false,
             DisplayName: "Standby (Tag)",
             Description: "Wird im Standby während der eingestellten Tageszeit angezeigt (800 × 480 px)."),
-        new MascotSlotDefinition(
+        new BackgroundSlotDefinition(
             Slot: SlotIdleEvening,
-            CloudFileName: "idle_evening.jpg",
-            PiTargetFileName: "idle_mascot_evening.jpg",
+            CloudFileName: "idle-screen-evening.jpg",
+            PiTargetFileName: "idle-screen-evening.jpg",
             ContentType: "image/jpeg",
             EncodeAsPng: false,
             DisplayName: "Standby (Abend)",
             Description: "Wird im Standby abends außerhalb der Tageszeit angezeigt (800 × 480 px)."),
-        new MascotSlotDefinition(
+        new BackgroundSlotDefinition(
             Slot: SlotBedtime,
-            CloudFileName: "bedtime.jpg",
-            PiTargetFileName: "bedtime_mascot.jpg",
+            CloudFileName: "locked-screen.jpg",
+            PiTargetFileName: "locked-screen.jpg",
             ContentType: "image/jpeg",
             EncodeAsPng: false,
             DisplayName: "Schlafenszeit (Sleep)",
             Description: "Wird bei aktiver Schlafenszeit-Sperre angezeigt (800 × 480 px)."),
-        new MascotSlotDefinition(
+        new BackgroundSlotDefinition(
             Slot: SlotKiosk,
-            CloudFileName: "kiosk.png",
-            PiTargetFileName: "jukepi_splash_800x480.png",
-            ContentType: "image/png",
-            EncodeAsPng: true,
+            CloudFileName: "splash-screen.jpg",
+            PiTargetFileName: "splash-screen.jpg",
+            ContentType: "image/jpeg",
+            EncodeAsPng: false,
             DisplayName: "Kiosk-Mode / Startbildschirm",
             Description: "Wird beim Hochfahren des Raspberry Pi sowie als Kiosk-Hintergrund angezeigt (800 × 480 px).")
     ];
 
-    private static readonly Dictionary<string, MascotSlotDefinition> SlotsByName =
+    private static readonly Dictionary<string, BackgroundSlotDefinition> SlotsByName =
         AllSlots.ToDictionary(s => s.Slot, StringComparer.OrdinalIgnoreCase);
 
     private static readonly ConcurrentDictionary<string, (byte[] Bytes, string Sha256)> FallbackDefaultCache =
@@ -156,16 +156,16 @@ public sealed class DeviceMascotService : IDeviceMascotService
     private readonly IDeviceEventBus _eventBus;
     private readonly StorageOptions _storageOptions;
     private readonly IWebHostEnvironment _environment;
-    private readonly ILogger<DeviceMascotService> _logger;
+    private readonly ILogger<DeviceBackgroundService> _logger;
 
-    public DeviceMascotService(
+    public DeviceBackgroundService(
         IDbContextFactory<AppDbContext> dbFactory,
         ISyncQueueService syncQueue,
         IDeviceConnectionManager connectionManager,
         IDeviceEventBus eventBus,
         IOptions<StorageOptions> storageOptions,
         IWebHostEnvironment environment,
-        ILogger<DeviceMascotService> logger)
+        ILogger<DeviceBackgroundService> logger)
     {
         _dbFactory = dbFactory;
         _syncQueue = syncQueue;
@@ -176,7 +176,7 @@ public sealed class DeviceMascotService : IDeviceMascotService
         _logger = logger;
     }
 
-    public static bool TryGetSlot(string? slot, out MascotSlotDefinition definition)
+    public static bool TryGetSlot(string? slot, out BackgroundSlotDefinition definition)
     {
         if (!string.IsNullOrWhiteSpace(slot) &&
             SlotsByName.TryGetValue(slot.Trim(), out var found))
@@ -189,17 +189,17 @@ public sealed class DeviceMascotService : IDeviceMascotService
         return false;
     }
 
-    public async Task<IReadOnlyList<DeviceMascotSlotStatusDto>> GetDeviceMascotsAsync(
+    public async Task<IReadOnlyList<DeviceBackgroundSlotStatusDto>> GetDeviceBackgroundsAsync(
         Guid householdId,
         Guid deviceId,
         CancellationToken cancellationToken = default)
     {
         if (!await OwnsDeviceAsync(householdId, deviceId, cancellationToken))
         {
-            return Array.Empty<DeviceMascotSlotStatusDto>();
+            return Array.Empty<DeviceBackgroundSlotStatusDto>();
         }
 
-        var result = new List<DeviceMascotSlotStatusDto>(AllSlots.Count);
+        var result = new List<DeviceBackgroundSlotStatusDto>(AllSlots.Count);
         foreach (var slot in AllSlots)
         {
             var resolved = await ResolveSlotAssetAsync(deviceId, slot, cancellationToken);
@@ -209,7 +209,7 @@ public sealed class DeviceMascotService : IDeviceMascotService
         return result;
     }
 
-    public async Task<MascotOperationResult> UploadMascotAsync(
+    public async Task<BackgroundOperationResult> UploadBackgroundAsync(
         Guid householdId,
         Guid deviceId,
         string slot,
@@ -218,7 +218,7 @@ public sealed class DeviceMascotService : IDeviceMascotService
     {
         if (!TryGetSlot(slot, out var def))
         {
-            return new MascotOperationResult(
+            return new BackgroundOperationResult(
                 false,
                 "Unbekannter Bild-Slot. Erlaubt sind: idle_day, idle_evening, bedtime, kiosk.",
                 HttpStatusCode: StatusCodes.Status400BadRequest);
@@ -226,7 +226,7 @@ public sealed class DeviceMascotService : IDeviceMascotService
 
         if (!await OwnsDeviceAsync(householdId, deviceId, cancellationToken))
         {
-            return new MascotOperationResult(
+            return new BackgroundOperationResult(
                 false,
                 "JukePI nicht gefunden.",
                 HttpStatusCode: StatusCodes.Status404NotFound);
@@ -239,23 +239,23 @@ public sealed class DeviceMascotService : IDeviceMascotService
         }
         catch (InvalidDataException ex)
         {
-            return new MascotOperationResult(false, ex.Message, HttpStatusCode: StatusCodes.Status400BadRequest);
+            return new BackgroundOperationResult(false, ex.Message, HttpStatusCode: StatusCodes.Status400BadRequest);
         }
 
         byte[] processedBytes;
         string sha256;
         try
         {
-            (processedBytes, sha256) = ProcessMascotImage(rawBytes, def.EncodeAsPng);
+            (processedBytes, sha256) = ProcessBackgroundImage(rawBytes, def.EncodeAsPng);
         }
         catch (InvalidDataException ex)
         {
-            return new MascotOperationResult(false, ex.Message, HttpStatusCode: StatusCodes.Status400BadRequest);
+            return new BackgroundOperationResult(false, ex.Message, HttpStatusCode: StatusCodes.Status400BadRequest);
         }
 
         if (!TryGetCustomFilePath(deviceId, def, out var targetPath))
         {
-            return new MascotOperationResult(
+            return new BackgroundOperationResult(
                 false,
                 "Interner Speicherpfad ungültig.",
                 HttpStatusCode: StatusCodes.Status500InternalServerError);
@@ -280,9 +280,9 @@ public sealed class DeviceMascotService : IDeviceMascotService
         await EnqueueSyncJobAsync(deviceId, cancellationToken);
 
         var now = DateTimeOffset.UtcNow;
-        _eventBus.Publish(new DeviceMascotsUpdatedEvent(householdId, deviceId, def.Slot, now));
+        _eventBus.Publish(new DeviceBackgroundsUpdatedEvent(householdId, deviceId, def.Slot, now));
 
-        var resolved = new ResolvedMascotAsset(
+        var resolved = new ResolvedBackgroundAsset(
             processedBytes,
             def.ContentType,
             def.PiTargetFileName,
@@ -296,16 +296,16 @@ public sealed class DeviceMascotService : IDeviceMascotService
             : $"„{def.DisplayName}“ gespeichert – wird automatisch synchronisiert, sobald die JukePI wieder online ist.";
 
         _logger.LogInformation(
-            "Updated custom mascot slot '{Slot}' for device {DeviceId} ({Bytes} B, sha256={Sha})",
+            "Updated custom background slot '{Slot}' for device {DeviceId} ({Bytes} B, sha256={Sha})",
             def.Slot,
             deviceId,
             processedBytes.Length,
             sha256[..12]);
 
-        return new MascotOperationResult(true, msg, BuildSlotStatus(deviceId, def, resolved));
+        return new BackgroundOperationResult(true, msg, BuildSlotStatus(deviceId, def, resolved));
     }
 
-    public async Task<MascotOperationResult> ResetMascotAsync(
+    public async Task<BackgroundOperationResult> ResetBackgroundAsync(
         Guid householdId,
         Guid deviceId,
         string slot,
@@ -313,7 +313,7 @@ public sealed class DeviceMascotService : IDeviceMascotService
     {
         if (!TryGetSlot(slot, out var def))
         {
-            return new MascotOperationResult(
+            return new BackgroundOperationResult(
                 false,
                 "Unbekannter Bild-Slot.",
                 HttpStatusCode: StatusCodes.Status400BadRequest);
@@ -321,7 +321,7 @@ public sealed class DeviceMascotService : IDeviceMascotService
 
         if (!await OwnsDeviceAsync(householdId, deviceId, cancellationToken))
         {
-            return new MascotOperationResult(
+            return new BackgroundOperationResult(
                 false,
                 "JukePI nicht gefunden.",
                 HttpStatusCode: StatusCodes.Status404NotFound);
@@ -335,7 +335,7 @@ public sealed class DeviceMascotService : IDeviceMascotService
         await EnqueueSyncJobAsync(deviceId, cancellationToken);
 
         var now = DateTimeOffset.UtcNow;
-        _eventBus.Publish(new DeviceMascotsUpdatedEvent(householdId, deviceId, def.Slot, now));
+        _eventBus.Publish(new DeviceBackgroundsUpdatedEvent(householdId, deviceId, def.Slot, now));
 
         var resolved = await ResolveSlotAssetAsync(deviceId, def, cancellationToken);
         var isOnline = _connectionManager.IsConnected(deviceId);
@@ -343,31 +343,31 @@ public sealed class DeviceMascotService : IDeviceMascotService
             ? $"„{def.DisplayName}“ auf Standardbild zurückgesetzt – wird jetzt auf die JukePI synchronisiert."
             : $"„{def.DisplayName}“ auf Standardbild zurückgesetzt – wird beim nächsten Reconnect synchronisiert.";
 
-        _logger.LogInformation("Reset mascot slot '{Slot}' to default for device {DeviceId}", def.Slot, deviceId);
+        _logger.LogInformation("Reset background slot '{Slot}' to default for device {DeviceId}", def.Slot, deviceId);
 
-        return new MascotOperationResult(true, msg, BuildSlotStatus(deviceId, def, resolved));
+        return new BackgroundOperationResult(true, msg, BuildSlotStatus(deviceId, def, resolved));
     }
 
-    public async Task<MascotOperationResult> SyncAllMascotsToDeviceAsync(
+    public async Task<BackgroundOperationResult> SyncAllBackgroundsToDeviceAsync(
         Guid householdId,
         Guid deviceId,
         CancellationToken cancellationToken = default)
     {
         if (!await OwnsDeviceAsync(householdId, deviceId, cancellationToken))
         {
-            return new MascotOperationResult(false, "JukePI nicht gefunden.", HttpStatusCode: StatusCodes.Status404NotFound);
+            return new BackgroundOperationResult(false, "JukePI nicht gefunden.", HttpStatusCode: StatusCodes.Status404NotFound);
         }
 
         await EnqueueSyncJobAsync(deviceId, cancellationToken);
         var isOnline = _connectionManager.IsConnected(deviceId);
         var msg = isOnline
-            ? "Alle Bilder werden jetzt auf die JukePI synchronisiert."
+            ? "Alle Hintergrundbilder werden jetzt auf die JukePI synchronisiert."
             : "Bild-Synchronisation vorgemerkt – startet automatisch, sobald die JukePI online ist.";
 
-        return new MascotOperationResult(true, msg);
+        return new BackgroundOperationResult(true, msg);
     }
 
-    public async Task<ResolvedMascotAsset?> TryResolveMascotForWebAsync(
+    public async Task<ResolvedBackgroundAsset?> TryResolveBackgroundForWebAsync(
         Guid householdId,
         Guid deviceId,
         string slot,
@@ -386,7 +386,7 @@ public sealed class DeviceMascotService : IDeviceMascotService
         return await ResolveSlotAssetAsync(deviceId, def, cancellationToken);
     }
 
-    public async Task<ResolvedMascotAsset?> TryResolveMascotForDeviceAsync(
+    public async Task<ResolvedBackgroundAsset?> TryResolveBackgroundForDeviceAsync(
         Guid deviceId,
         string slot,
         CancellationToken cancellationToken = default)
@@ -408,11 +408,11 @@ public sealed class DeviceMascotService : IDeviceMascotService
 
     private async Task EnqueueSyncJobAsync(Guid deviceId, CancellationToken cancellationToken)
     {
-        var files = new List<SyncMascotFileDto>(AllSlots.Count);
+        var files = new List<SyncBackgroundFileDto>(AllSlots.Count);
         foreach (var def in AllSlots)
         {
             var resolved = await ResolveSlotAssetAsync(deviceId, def, cancellationToken);
-            files.Add(new SyncMascotFileDto(
+            files.Add(new SyncBackgroundFileDto(
                 Slot: def.Slot,
                 Filename: def.PiTargetFileName,
                 Size: resolved.Bytes.LongLength,
@@ -421,7 +421,7 @@ public sealed class DeviceMascotService : IDeviceMascotService
                 IsCustom: resolved.IsCustom));
         }
 
-        var payload = new SyncMascotsPayloadDto(files);
+        var payload = new SyncBackgroundsPayloadDto(files);
         await _syncQueue.EnqueueJobAsync(
             deviceId,
             SyncJobType.SyncMascots,
@@ -432,9 +432,9 @@ public sealed class DeviceMascotService : IDeviceMascotService
             cancellationToken: cancellationToken);
     }
 
-    private async Task<ResolvedMascotAsset> ResolveSlotAssetAsync(
+    private async Task<ResolvedBackgroundAsset> ResolveSlotAssetAsync(
         Guid deviceId,
-        MascotSlotDefinition def,
+        BackgroundSlotDefinition def,
         CancellationToken cancellationToken)
     {
         // 1. Per-device custom uploaded image
@@ -445,7 +445,7 @@ public sealed class DeviceMascotService : IDeviceMascotService
             {
                 var sha = Convert.ToHexStringLower(SHA256.HashData(bytes));
                 var updated = new DateTimeOffset(File.GetLastWriteTimeUtc(customPath), TimeSpan.Zero);
-                return new ResolvedMascotAsset(bytes, def.ContentType, def.PiTargetFileName, sha, IsCustom: true, UpdatedAt: updated);
+                return new ResolvedBackgroundAsset(bytes, def.ContentType, def.PiTargetFileName, sha, IsCustom: true, UpdatedAt: updated);
             }
         }
 
@@ -458,13 +458,13 @@ public sealed class DeviceMascotService : IDeviceMascotService
             {
                 var sha = Convert.ToHexStringLower(SHA256.HashData(bytes));
                 var updated = new DateTimeOffset(File.GetLastWriteTimeUtc(defaultPath), TimeSpan.Zero);
-                return new ResolvedMascotAsset(bytes, def.ContentType, def.PiTargetFileName, sha, IsCustom: false, UpdatedAt: updated);
+                return new ResolvedBackgroundAsset(bytes, def.ContentType, def.PiTargetFileName, sha, IsCustom: false, UpdatedAt: updated);
             }
         }
 
         // 3. Generated clean 800x480 JukePI default graphic fallback
-        var fallback = FallbackDefaultCache.GetOrAdd(def.Slot, _ => GenerateDefaultMascotGraphic(def));
-        return new ResolvedMascotAsset(
+        var fallback = FallbackDefaultCache.GetOrAdd(def.Slot, _ => GenerateDefaultBackgroundGraphic(def));
+        return new ResolvedBackgroundAsset(
             fallback.Bytes,
             def.ContentType,
             def.PiTargetFileName,
@@ -473,7 +473,7 @@ public sealed class DeviceMascotService : IDeviceMascotService
             UpdatedAt: null);
     }
 
-    private string? TryResolveBundledDefaultAssetPath(MascotSlotDefinition def)
+    private string? TryResolveBundledDefaultAssetPath(BackgroundSlotDefinition def)
     {
         var baseCandidate = Path.Combine(AppContext.BaseDirectory, "assets", def.PiTargetFileName);
         if (File.Exists(baseCandidate))
@@ -498,7 +498,7 @@ public sealed class DeviceMascotService : IDeviceMascotService
         return null;
     }
 
-    private bool TryGetCustomFilePath(Guid deviceId, MascotSlotDefinition def, out string fullPath)
+    private bool TryGetCustomFilePath(Guid deviceId, BackgroundSlotDefinition def, out string fullPath)
     {
         var rootPath = AnnouncementService.ResolveStorageRootPath(_storageOptions.RootPath);
         var relPath = $"devices/{deviceId:D}/mascots/{def.CloudFileName}";
@@ -513,13 +513,13 @@ public sealed class DeviceMascotService : IDeviceMascotService
             cancellationToken);
     }
 
-    private static DeviceMascotSlotStatusDto BuildSlotStatus(
+    private static DeviceBackgroundSlotStatusDto BuildSlotStatus(
         Guid deviceId,
-        MascotSlotDefinition def,
-        ResolvedMascotAsset resolved)
+        BackgroundSlotDefinition def,
+        ResolvedBackgroundAsset resolved)
     {
         var shortHash = resolved.Sha256[..Math.Min(12, resolved.Sha256.Length)];
-        return new DeviceMascotSlotStatusDto(
+        return new DeviceBackgroundSlotStatusDto(
             Slot: def.Slot,
             DisplayName: def.DisplayName,
             Description: def.Description,
@@ -559,10 +559,10 @@ public sealed class DeviceMascotService : IDeviceMascotService
     }
 
     /// <summary>
-    /// Decodes an uploaded mascot/splash image (JPG/PNG/WebP/BMP), center-crops it to 5:3 (800x480),
-    /// scales to 800x480, and encodes as PNG (kiosk splash) or JPEG (standby/bedtime mascots).
+    /// Decodes an uploaded background/splash image (JPG/PNG/WebP/BMP), center-crops it to 5:3 (800x480),
+    /// scales to 800x480, and encodes as JPEG (or PNG if requested).
     /// </summary>
-    public static (byte[] Bytes, string Sha256Hex) ProcessMascotImage(byte[] rawImageBytes, bool encodeAsPng)
+    public static (byte[] Bytes, string Sha256Hex) ProcessBackgroundImage(byte[] rawImageBytes, bool encodeAsPng)
     {
         if (rawImageBytes.Length == 0)
         {
@@ -625,7 +625,7 @@ public sealed class DeviceMascotService : IDeviceMascotService
     /// <summary>
     /// Generates a clean 800x480 JukePI default image when no custom default asset file is present yet.
     /// </summary>
-    public static (byte[] Bytes, string Sha256Hex) GenerateDefaultMascotGraphic(MascotSlotDefinition def)
+    public static (byte[] Bytes, string Sha256Hex) GenerateDefaultBackgroundGraphic(BackgroundSlotDefinition def)
     {
         var (topColor, bottomColor, accentColor, headline, subtitle) = def.Slot switch
         {
@@ -673,7 +673,6 @@ public sealed class DeviceMascotService : IDeviceMascotService
             canvas.DrawRect(0, 0, TargetWidth, TargetHeight, bgPaint);
         }
 
-        // Decorative glowing badge circle
         using (var glowPaint = new SKPaint
         {
             IsAntialias = true,
@@ -694,7 +693,6 @@ public sealed class DeviceMascotService : IDeviceMascotService
             canvas.DrawCircle(TargetWidth / 2f, 185f, 70f, ringPaint);
         }
 
-        // Simple thematic vector icon inside the circle
         if (def.Slot == SlotBedtime)
         {
             using var moonPaint = new SKPaint { IsAntialias = true, Color = accentColor };
@@ -709,7 +707,6 @@ public sealed class DeviceMascotService : IDeviceMascotService
         }
         else
         {
-            // Minimalist music note icon
             using var notePaint = new SKPaint { IsAntialias = true, Color = accentColor };
             canvas.DrawCircle(TargetWidth / 2f - 14f, 206f, 14f, notePaint);
             canvas.DrawCircle(TargetWidth / 2f + 16f, 198f, 14f, notePaint);

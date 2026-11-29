@@ -157,17 +157,20 @@ public sealed class ConfigAndLibraryTests : IDisposable
         var assetsDir = PiPaths.ResolveAssetsDir();
 
         Assert.Equal(Path.Combine(appDir, "config.json"), PiPaths.ResolveConfigPath());
+        Assert.Equal(Path.Combine(appDir, "alarms.json"), PiPaths.ResolveAlarmsFile());
+        Assert.Equal(Path.Combine(appDir, "device_credentials.json"), PiPaths.ResolveCredentialsPath());
         Assert.Equal(Path.Combine(appDir, "assets"), assetsDir);
         Assert.Equal(Path.Combine(assetsDir, "piper"), PiPaths.ResolvePiperDir());
+        Assert.Equal("alarms", Path.GetFileName(PiPaths.ResolveAlarmsDir()));
 
         var dayPath = PiPaths.ResolveDayMascotPaths().FirstOrDefault(File.Exists);
         var eveningPath = PiPaths.ResolveEveningMascotPaths().FirstOrDefault(File.Exists);
         var bedtimePath = PiPaths.ResolveBedtimeMascotPaths().FirstOrDefault(File.Exists);
         var splashPath = PiPaths.ResolveSplashPath();
 
-        Assert.Equal(Path.Combine(assetsDir, "idle_mascot_day.jpg"), dayPath);
-        Assert.Equal(Path.Combine(assetsDir, "idle_mascot_evening.jpg"), eveningPath);
-        Assert.Equal(Path.Combine(assetsDir, "bedtime_mascot.jpg"), bedtimePath);
-        Assert.Equal(Path.Combine(assetsDir, "jukepi_splash_800x480.png"), splashPath);
+        Assert.Equal(Path.Combine(assetsDir, "idle-screen-day.jpg"), dayPath);
+        Assert.Equal(Path.Combine(assetsDir, "idle-screen-evening.jpg"), eveningPath);
+        Assert.Equal(Path.Combine(assetsDir, "locked-screen.jpg"), bedtimePath);
+        Assert.Equal(Path.Combine(assetsDir, "splash-screen.jpg"), splashPath);
     }
 }

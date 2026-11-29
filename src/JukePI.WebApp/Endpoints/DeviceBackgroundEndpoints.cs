@@ -5,16 +5,16 @@ using Microsoft.Net.Http.Headers;
 
 namespace JukePI.WebApp.Endpoints;
 
-public static class DeviceMascotEndpoints
+public static class DeviceBackgroundEndpoints
 {
-    public static IEndpointRouteBuilder MapDeviceMascotEndpoints(this IEndpointRouteBuilder endpoints)
+    public static IEndpointRouteBuilder MapDeviceBackgroundEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapGet("/api/devices/{deviceId:guid}/mascots/{slot}", async (
             Guid deviceId,
             string slot,
             HttpContext httpContext,
             IHouseholdContext householdContext,
-            IDeviceMascotService mascotService,
+            IDeviceBackgroundService backgroundService,
             CancellationToken cancellationToken) =>
         {
             var scope = await householdContext.ResolveAsync(cancellationToken);
@@ -23,7 +23,7 @@ public static class DeviceMascotEndpoints
                 return Results.Unauthorized();
             }
 
-            var asset = await mascotService.TryResolveMascotForWebAsync(
+            var asset = await backgroundService.TryResolveBackgroundForWebAsync(
                 scope.HouseholdId,
                 deviceId,
                 slot,
@@ -53,7 +53,7 @@ public static class DeviceMascotEndpoints
             string slot,
             HttpContext httpContext,
             IHouseholdContext householdContext,
-            IDeviceMascotService mascotService,
+            IDeviceBackgroundService backgroundService,
             CancellationToken cancellationToken) =>
         {
             var scope = await householdContext.ResolveAsync(cancellationToken);
@@ -65,7 +65,7 @@ public static class DeviceMascotEndpoints
             if (!httpContext.Request.HasFormContentType)
             {
                 return Results.Json(
-                    new MascotApiResponse(false, "Ungültige Anfrage: Bilddatei als multipart/form-data erwartet.", null),
+                    new BackgroundApiResponse(false, "Ungültige Anfrage: Bilddatei als multipart/form-data erwartet.", null),
                     statusCode: StatusCodes.Status400BadRequest);
             }
 
@@ -74,12 +74,12 @@ public static class DeviceMascotEndpoints
             if (file is null || file.Length <= 0)
             {
                 return Results.Json(
-                    new MascotApiResponse(false, "Bitte wähle eine Bilddatei aus.", null),
+                    new BackgroundApiResponse(false, "Bitte wähle eine Bilddatei aus.", null),
                     statusCode: StatusCodes.Status400BadRequest);
             }
 
             await using var stream = file.OpenReadStream();
-            var result = await mascotService.UploadMascotAsync(
+            var result = await backgroundService.UploadBackgroundAsync(
                 scope.HouseholdId,
                 deviceId,
                 slot,
@@ -87,7 +87,7 @@ public static class DeviceMascotEndpoints
                 cancellationToken);
 
             return Results.Json(
-                new MascotApiResponse(result.Succeeded, result.Message, result.SlotStatus),
+                new BackgroundApiResponse(result.Succeeded, result.Message, result.SlotStatus),
                 statusCode: result.HttpStatusCode);
         })
         .RequireAuthorization()
@@ -97,7 +97,7 @@ public static class DeviceMascotEndpoints
             Guid deviceId,
             string slot,
             IHouseholdContext householdContext,
-            IDeviceMascotService mascotService,
+            IDeviceBackgroundService backgroundService,
             CancellationToken cancellationToken) =>
         {
             var scope = await householdContext.ResolveAsync(cancellationToken);
@@ -106,14 +106,14 @@ public static class DeviceMascotEndpoints
                 return Results.Unauthorized();
             }
 
-            var result = await mascotService.ResetMascotAsync(
+            var result = await backgroundService.ResetBackgroundAsync(
                 scope.HouseholdId,
                 deviceId,
                 slot,
                 cancellationToken);
 
             return Results.Json(
-                new MascotApiResponse(result.Succeeded, result.Message, result.SlotStatus),
+                new BackgroundApiResponse(result.Succeeded, result.Message, result.SlotStatus),
                 statusCode: result.HttpStatusCode);
         })
         .RequireAuthorization()
@@ -122,8 +122,8 @@ public static class DeviceMascotEndpoints
         return endpoints;
     }
 
-    private sealed record MascotApiResponse(
+    private sealed record BackgroundApiResponse(
         [property: JsonPropertyName("ok")] bool Ok,
         [property: JsonPropertyName("message")] string Message,
-        [property: JsonPropertyName("slot")] DeviceMascotSlotStatusDto? Slot);
+        [property: JsonPropertyName("slot")] DeviceBackgroundSlotStatusDto? Slot);
 }

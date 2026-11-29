@@ -39,10 +39,10 @@ public sealed partial class SyncManager
 
     private static readonly Dictionary<string, string> MascotSlotFilenames = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["idle_day"] = "idle_mascot_day.jpg",
-        ["idle_evening"] = "idle_mascot_evening.jpg",
-        ["bedtime"] = "bedtime_mascot.jpg",
-        ["kiosk"] = "jukepi_splash_800x480.png"
+        ["idle_day"] = "idle-screen-day.jpg",
+        ["idle_evening"] = "idle-screen-evening.jpg",
+        ["bedtime"] = "locked-screen.jpg",
+        ["kiosk"] = "splash-screen.jpg"
     };
 
     [GeneratedRegex(@"[^A-Za-z0-9._\-]+")]
@@ -97,7 +97,7 @@ public sealed partial class SyncManager
         _homeDirProvider = homeDirProvider ?? PiPaths.ResolveJukePiHome;
         _assetsDirProvider = assetsDirProvider ?? PiPaths.ResolveAssetsDir;
         _uploadChunkBytes = Math.Max(1024, uploadChunkBytes);
-        _otaUpdater = otaUpdater ?? new OtaUpdater(_httpClientFactory, _freeBytesProvider, _homeDirProvider);
+        _otaUpdater = otaUpdater ?? new OtaUpdater(_httpClientFactory, _freeBytesProvider, PiPaths.ResolveAppDir, PiPaths.ResolveDataDir);
         _otaRestartCallback = otaRestartCallback;
         _otaRestartDelayMs = Math.Max(0, otaRestartDelayMs);
     }
@@ -1041,8 +1041,21 @@ public sealed partial class SyncManager
         const string plymouthTarget = "/usr/share/plymouth/themes/jukepi/splash.png";
         try
         {
-            if (Directory.Exists(Path.GetDirectoryName(plymouthTarget)))
-                PiPaths.CopyFileAtomic(splashPath, plymouthTarget);
+            var targetDir = Path.GetDirectoryName(plymouthTarget);
+            if (string.IsNullOrEmpty(targetDir) || !Directory.Exists(targetDir))
+                return;
+
+            var tmpPng = Path.Combine(Path.GetTempPath(), $"jukepi_plymouth_{Guid.NewGuid():N}.png");
+            try
+            {
+                using (var bmp = new Avalonia.Media.Imaging.Bitmap(splashPath))
+                    bmp.Save(tmpPng);
+                PiPaths.CopyFileAtomic(tmpPng, plymouthTarget);
+            }
+            finally
+            {
+                try { if (File.Exists(tmpPng)) File.Delete(tmpPng); } catch { }
+            }
         }
         catch { }
     }

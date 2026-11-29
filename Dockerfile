@@ -1,35 +1,46 @@
-# Stage 1: Build .NET 10 application (build context: repository root)
+# Stage 1: Build .NET 10 WebApp and self-contained linux-arm64 JukePI.Pi binary
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
 COPY src/JukePI.Shared/JukePI.Shared.csproj src/JukePI.Shared/
 COPY src/JukePI.WebApp/JukePI.WebApp.csproj src/JukePI.WebApp/
-RUN dotnet restore src/JukePI.WebApp/JukePI.WebApp.csproj
+COPY src/JukePI.Pi/JukePI.Pi.csproj src/JukePI.Pi/
+RUN dotnet restore src/JukePI.WebApp/JukePI.WebApp.csproj \
+    && dotnet restore src/JukePI.Pi/JukePI.Pi.csproj -r linux-arm64
 
 COPY src/JukePI.Shared/ src/JukePI.Shared/
 COPY src/JukePI.WebApp/ src/JukePI.WebApp/
+COPY src/JukePI.Pi/ src/JukePI.Pi/
 COPY assets/ assets/
+
 RUN dotnet publish src/JukePI.WebApp/JukePI.WebApp.csproj \
     -c Release \
     -o /app/publish \
     --no-restore \
-    /p:UseAppHost=false
+    /p:UseAppHost=false \
+ && dotnet publish src/JukePI.Pi/JukePI.Pi.csproj \
+    -c Release \
+    -r linux-arm64 \
+    --self-contained true \
+    --no-restore \
+    -o /pi-bin
 
-# Stage 2: Build self-contained Raspberry Pi application bundle
+# Stage 2: Package self-contained Raspberry Pi bundle (without any Python runtime)
 FROM debian:bookworm-slim AS pi-bundle
 WORKDIR /pi-src
 
-COPY jukepi/ ./jukepi/
+COPY --from=build /pi-bin ./bin/
+COPY src/JukePI.Pi/JukePI.Pi.csproj src/JukePI.Pi/
 COPY assets/ ./assets/
-COPY Alarms/ ./Alarms/
+COPY alarms/ ./alarms/
 COPY scripts/ ./scripts/
-COPY requirements.txt jukepi-install.sh config.json ./
+COPY jukepi-install.sh config.json ./
 
 RUN tr -d '\r' < /pi-src/scripts/build_pi_bundle.sh > /tmp/build_pi_bundle.sh \
     && chmod +x /tmp/build_pi_bundle.sh \
-    && bash /tmp/build_pi_bundle.sh /pi-src /app/pi-bundle
+    && bash /tmp/build_pi_bundle.sh /pi-src /app/pi-bundle --prebuilt-bin /pi-src/bin
 
-# Stage 3: Minimal runtime image (ffmpeg/ffprobe + SkiaSharp fonts + Pi bundle; no yt-dlp/deno/python3)
+# Stage 3: Minimal WebApp runtime image
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 
@@ -43,7 +54,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libfontconfig1 \
     && rm -rf /var/lib/apt/lists/*
 
-# Prepare persistent writable directories for non-root app user
 RUN mkdir -p /data/storage /data/dpkeys /app/pi-bundle \
     && chown -R $APP_UID:$APP_UID /data /app
 

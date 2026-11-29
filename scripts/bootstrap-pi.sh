@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-command Raspberry Pi bootstrap & automatic cloud pairing script for JukePI.
+# One-command Raspberry Pi bootstrap & automatic cloud pairing script for JukePI (.NET 10 / Avalonia).
 # Designed for: curl -fsSL <server>/api/setup/bootstrap.sh | bash -s -- --token <jb_prov_...> --server <url>
 set -euo pipefail
 
@@ -9,11 +9,13 @@ SKIP_PIPER=0
 PIPER_VOICE="thorsten"
 NO_REBOOT=0
 CLI_USER=""
-CLI_DIR=""
+CLI_APP_DIR=""
+CLI_DATA_DIR=""
 
 TARGET_USER=""
 TARGET_GROUP=""
-TARGET_DIR=""
+APP_DIR="/opt/jukepi"
+DATA_DIR="/var/lib/jukepi"
 
 VALIDATED_DEVICE_NAME=""
 VALIDATED_HOUSEHOLD_NAME=""
@@ -49,8 +51,9 @@ print_usage() {
   cat <<'USAGE'
 Usage: bootstrap-pi.sh --token <jb_prov_...> --server <https://...> [OPTIONS]
 
-Installs JukePI on Raspberry Pi OS (Bookworm with desktop), configures Kiosk Mode,
-Silent Boot, Plymouth, Piper TTS, and automatically pairs the device with your household.
+Installs JukePI (.NET 10 + Avalonia) under /opt/jukepi (and data under /var/lib/jukepi)
+on Raspberry Pi OS (Bookworm with desktop), configures Kiosk Mode, Silent Boot, Plymouth,
+Piper TTS, and automatically pairs the device with your household.
 
 Required:
   --token <token>        One-time provisioning token (jb_prov_...) from JukePI Cloud
@@ -60,8 +63,9 @@ Options:
   --skip-piper           Skip offline Piper TTS installation (espeak-ng fallback remains)
   --piper-voice <name>   Piper voice to install: thorsten (default), kerstin, or both
   --no-reboot            Do not automatically reboot at the end even if reboot is needed
-  --user <name>          Target Linux username on the Raspberry Pi (auto-detected)
-  --dir <path>           Target installation directory (default: user's home directory)
+  --user <name>          Target Linux username running the service (auto-detected)
+  --app-dir, --dir <p>   Target application directory (default: /opt/jukepi)
+  --data-dir <path>      Target persistent data directory (default: /var/lib/jukepi)
   -h, --help             Show this help message and exit
 USAGE
 }
@@ -73,23 +77,18 @@ parse_args() {
   PIPER_VOICE="thorsten"
   NO_REBOOT=0
   CLI_USER=""
-  CLI_DIR=""
+  CLI_APP_DIR=""
+  CLI_DATA_DIR=""
 
   while (($# > 0)); do
     case "$1" in
       --token)
-        if (($# < 2)); then
-          log_error "Missing value for --token."
-          return 1
-        fi
+        (($# < 2)) && { log_error "Missing value for --token."; return 1; }
         TOKEN="$2"
         shift
         ;;
       --server)
-        if (($# < 2)); then
-          log_error "Missing value for --server."
-          return 1
-        fi
+        (($# < 2)) && { log_error "Missing value for --server."; return 1; }
         SERVER_URL="${2%/}"
         shift
         ;;
@@ -97,10 +96,7 @@ parse_args() {
         SKIP_PIPER=1
         ;;
       --piper-voice)
-        if (($# < 2)); then
-          log_error "Missing value for --piper-voice."
-          return 1
-        fi
+        (($# < 2)) && { log_error "Missing value for --piper-voice."; return 1; }
         PIPER_VOICE="$2"
         shift
         ;;
@@ -108,19 +104,18 @@ parse_args() {
         NO_REBOOT=1
         ;;
       --user)
-        if (($# < 2)); then
-          log_error "Missing value for --user."
-          return 1
-        fi
+        (($# < 2)) && { log_error "Missing value for --user."; return 1; }
         CLI_USER="$2"
         shift
         ;;
-      --dir)
-        if (($# < 2)); then
-          log_error "Missing value for --dir."
-          return 1
-        fi
-        CLI_DIR="$2"
+      --app-dir|--dir)
+        (($# < 2)) && { log_error "Missing value for $1."; return 1; }
+        CLI_APP_DIR="$2"
+        shift
+        ;;
+      --data-dir)
+        (($# < 2)) && { log_error "Missing value for --data-dir."; return 1; }
+        CLI_DATA_DIR="$2"
         shift
         ;;
       -h|--help)
@@ -152,8 +147,7 @@ parse_args() {
     return 1
   fi
   case "$PIPER_VOICE" in
-    thorsten|kerstin|both)
-      ;;
+    thorsten|kerstin|both) ;;
     *)
       log_error "Invalid --piper-voice '$PIPER_VOICE'. Expected 'thorsten', 'kerstin', or 'both'."
       return 1
@@ -170,14 +164,6 @@ run_root() {
   fi
 }
 
-run_as_target_user() {
-  if [[ "$(id -un)" == "$TARGET_USER" ]] || [[ "${JUKEPI_NO_SUDO:-0}" == "1" ]]; then
-    "$@"
-  else
-    run_root sudo -u "$TARGET_USER" "$@"
-  fi
-}
-
 compute_sha256() {
   local file_path="$1"
   if command -v sha256sum >/dev/null 2>&1; then
@@ -185,35 +171,56 @@ compute_sha256() {
   elif command -v shasum >/dev/null 2>&1; then
     shasum -a 256 "$file_path" | awk '{print tolower($1)}'
   else
-    python3 -c 'import hashlib, sys; h = hashlib.sha256(); f = open(sys.argv[1], "rb"); [h.update(c) for c in iter(lambda: f.read(65536), b"")]; f.close(); print(h.hexdigest())' "$file_path"
+    log_error "Neither sha256sum nor shasum is available."
+    return 1
   fi
 }
 
 json_extract() {
   local json_file="$1"
   local key="$2"
-  if command -v python3 >/dev/null 2>&1; then
-    python3 - "$json_file" "$key" <<'PYEOF'
-import json
-import sys
-
-with open(sys.argv[1], "r", encoding="utf-8") as handle:
-    data = json.load(handle)
-val = data.get(sys.argv[2], "")
-if val is None:
-    print("")
-elif isinstance(val, bool):
-    print("true" if val else "false")
-else:
-    print(str(val))
-PYEOF
+  if command -v jq >/dev/null 2>&1; then
+    jq -r --arg k "$key" '.[$k] // empty' "$json_file"
   else
-    # Minimal fallback if python3 is not yet installed before apt step
     sed -nE "s/.*\"${key}\"[[:space:]]*:[[:space:]]*\"([^\"]*)\".*/\1/p" "$json_file" | head -n 1
   fi
 }
 
-resolve_target_user_and_dir() {
+get_hardware_id() {
+  if [[ -n "${JUKEPI_HARDWARE_ID:-}" ]]; then
+    printf '%s' "${JUKEPI_HARDWARE_ID:0:128}"
+    return 0
+  fi
+  if [[ -f /sys/firmware/devicetree/base/serial-number ]]; then
+    local serial
+    serial="$(tr -d '\0\r\n' < /sys/firmware/devicetree/base/serial-number | awk '{$1=$1; print}' || true)"
+    if [[ -n "$serial" ]]; then
+      printf 'rpi-%s' "${serial:0:120}"
+      return 0
+    fi
+  fi
+  if [[ -f /proc/cpuinfo ]]; then
+    local cpu_serial
+    cpu_serial="$(awk -F: '/^[[:space:]]*Serial[[:space:]]*:/ {gsub(/[[:space:]]/, "", $2); print $2; exit}' /proc/cpuinfo || true)"
+    if [[ -n "$cpu_serial" ]]; then
+      printf 'rpi-%s' "${cpu_serial:0:120}"
+      return 0
+    fi
+  fi
+  if [[ -f /etc/machine-id ]]; then
+    local mid
+    mid="$(tr -d '\r\n' < /etc/machine-id | awk '{$1=$1; print}' || true)"
+    if [[ -n "$mid" ]]; then
+      printf 'mid-%s' "${mid:0:120}"
+      return 0
+    fi
+  fi
+  local host
+  host="$(hostname 2>/dev/null || echo 'raspberrypi')"
+  printf 'host-%s' "${host:0:120}"
+}
+
+resolve_target_user_and_dirs() {
   local candidate="${CLI_USER:-${JUKEPI_USER:-}}"
   if [[ -z "$candidate" ]]; then
     candidate="${SUDO_USER:-$(id -un)}"
@@ -240,36 +247,28 @@ resolve_target_user_and_dir() {
 
   TARGET_USER="$candidate"
   TARGET_GROUP="$(id -gn "$TARGET_USER")"
-
-  if [[ -n "$CLI_DIR" ]]; then
-    TARGET_DIR="${CLI_DIR%/}"
-  else
-    local passwd_home=""
-    passwd_home="$(getent passwd "$TARGET_USER" 2>/dev/null | cut -d: -f6 || true)"
-    if [[ -n "$passwd_home" && "$passwd_home" != "/" ]]; then
-      TARGET_DIR="${passwd_home%/}"
-    else
-      TARGET_DIR="/home/${TARGET_USER}"
-    fi
-  fi
+  APP_DIR="${CLI_APP_DIR:-${JUKEPI_APP_DIR:-/opt/jukepi}}"
+  APP_DIR="${APP_DIR%/}"
+  DATA_DIR="${CLI_DATA_DIR:-${JUKEPI_DATA_DIR:-/var/lib/jukepi}}"
+  DATA_DIR="${DATA_DIR%/}"
   return 0
 }
 
 check_preflight() {
   log_step "[1/7] Running pre-flight checks..."
-  resolve_target_user_and_dir
+  resolve_target_user_and_dirs
 
-  log_info "Target user: ${TARGET_USER} (group: ${TARGET_GROUP})"
-  log_info "Install directory: ${TARGET_DIR}"
+  log_info "Service user: ${TARGET_USER} (group: ${TARGET_GROUP})"
+  log_info "App directory: ${APP_DIR}"
+  log_info "Data directory: ${DATA_DIR}"
 
-  # Verify required tools
   local missing_tools=()
   for tool in curl tar; do
     if ! command -v "$tool" >/dev/null 2>&1; then
       missing_tools+=("$tool")
     fi
   done
-  if ! command -v sha256sum >/dev/null 2>&1 && ! command -v shasum >/dev/null 2>&1 && ! command -v python3 >/dev/null 2>&1; then
+  if ! command -v sha256sum >/dev/null 2>&1 && ! command -v shasum >/dev/null 2>&1; then
     missing_tools+=("sha256sum")
   fi
   if ((${#missing_tools[@]} > 0)); then
@@ -277,7 +276,6 @@ check_preflight() {
     return 1
   fi
 
-  # Verify sudo privileges (handle piped stdin from curl | bash via /dev/tty)
   if [[ "$(id -u)" -ne 0 && "${JUKEPI_NO_SUDO:-0}" != "1" ]]; then
     if ! command -v sudo >/dev/null 2>&1; then
       log_error "sudo is required to install packages and configure systemd."
@@ -294,7 +292,6 @@ check_preflight() {
     fi
   fi
 
-  # Verify free disk space on /
   if command -v df >/dev/null 2>&1; then
     local free_mb
     free_mb="$(df -Pm / 2>/dev/null | awk 'NR==2 {print $4}' || true)"
@@ -310,7 +307,6 @@ check_preflight() {
     fi
   fi
 
-  # Check whether a graphical desktop session is installed (warn on Lite images)
   if command -v dpkg-query >/dev/null 2>&1; then
     local has_desktop=0
     local pkg status
@@ -420,7 +416,8 @@ run_system_install() {
   rm -f "$reboot_marker"
   run_root env \
     JUKEPI_USER="$TARGET_USER" \
-    JUKEPI_DIR="$TARGET_DIR" \
+    JUKEPI_APP_DIR="$APP_DIR" \
+    JUKEPI_DATA_DIR="$DATA_DIR" \
     JUKEPI_CLOUD_URL="$SERVER_URL" \
     JUKEPI_DEVICE_NAME="$VALIDATED_DEVICE_NAME" \
     JUKEPI_REBOOT_MARKER="$reboot_marker" \
@@ -432,9 +429,8 @@ run_system_install() {
     NEEDS_REBOOT=0
   fi
 
-  # Record the installed bundle SHA-256 so Cloud OTA can detect newer builds accurately.
   if [[ -n "$VALIDATED_BUNDLE_SHA256" ]]; then
-    local sha_marker="${TARGET_DIR}/.installed_bundle_sha256"
+    local sha_marker="${APP_DIR}/.installed_bundle_sha256"
     printf '%s\n' "$VALIDATED_BUNDLE_SHA256" | run_root tee "$sha_marker" >/dev/null
     if [[ "${JUKEPI_NO_SUDO:-0}" != "1" ]]; then
       run_root chown "${TARGET_USER}:${TARGET_GROUP}" "$sha_marker"
@@ -451,18 +447,19 @@ install_piper_tts() {
   fi
 
   log_step "[5/7] Installing offline Piper TTS (voice: ${PIPER_VOICE})..."
-  local piper_script="${TARGET_DIR}/scripts/setup_piper.sh"
+  local piper_script="${APP_DIR}/scripts/setup_piper.sh"
   if [[ ! -f "$piper_script" ]]; then
     log_warn "Piper installer not found at ${piper_script}; continuing with espeak-ng/chime fallback."
     return 0
   fi
 
+  local piper_dir="${APP_DIR}/assets/piper"
   if ! run_root env \
     JUKEPI_USER="$TARGET_USER" \
-    JUKEPI_PIPER_DIR="${TARGET_DIR}/assets/piper" \
+    JUKEPI_PIPER_DIR="$piper_dir" \
     bash "$piper_script" --voice "$PIPER_VOICE"; then
     log_warn "Piper TTS installation failed (network or download error). Continuing setup with espeak-ng/chime fallback."
-    log_warn "You can install Piper later with: sudo JUKEPI_USER=${TARGET_USER} JUKEPI_PIPER_DIR=${TARGET_DIR}/assets/piper ${piper_script} --voice ${PIPER_VOICE}"
+    log_warn "You can install Piper later with: sudo JUKEPI_USER=${TARGET_USER} JUKEPI_PIPER_DIR=${piper_dir} ${piper_script} --voice ${PIPER_VOICE}"
   fi
   return 0
 }
@@ -475,21 +472,17 @@ claim_device_token() {
 
   log_step "[6/7] Detecting hardware ID and claiming device credentials..."
 
-  python3 - "$payload_file" "$TARGET_DIR" <<'PYEOF'
-import json
-import sys
+  local hw_id sw_ver="3.2.0"
+  hw_id="$(get_hardware_id)"
+  if [[ -f "${APP_DIR}/version.txt" ]]; then
+    sw_ver="$(tr -d '\r\n' < "${APP_DIR}/version.txt" | awk '{$1=$1; print}' || echo "3.2.0")"
+  fi
 
-sys.path.insert(0, sys.argv[2])
-from jukepi.cloud.cloud_client import SOFTWARE_VERSION
-from jukepi.cloud.credentials import get_hardware_id
-
-payload = {
-    "hardware_id": get_hardware_id(),
-    "software_version": SOFTWARE_VERSION,
-}
-with open(sys.argv[1], "w", encoding="utf-8") as handle:
-    json.dump(payload, handle)
-PYEOF
+  if command -v jq >/dev/null 2>&1; then
+    jq -n --arg hw "$hw_id" --arg ver "$sw_ver" '{hardware_id: $hw, software_version: $ver}' > "$payload_file"
+  else
+    printf '{"hardware_id":"%s","software_version":"%s"}\n' "$hw_id" "$sw_ver" > "$payload_file"
+  fi
 
   http_code="$(curl -sS -X POST \
     -H "Authorization: Bearer ${TOKEN}" \
@@ -515,39 +508,41 @@ PYEOF
     return 1
   fi
 
-  # Prefer the reachable --server URL if server_url is empty or still the example placeholder
   local effective_server_url="$CLAIMED_SERVER_URL"
   if [[ -z "$effective_server_url" || "$effective_server_url" == "https://jukepi.example.com" ]]; then
     effective_server_url="$SERVER_URL"
   fi
   CLAIMED_SERVER_URL="$effective_server_url"
 
-  local creds_path="${TARGET_DIR}/device_credentials.json"
-  run_as_target_user env \
-    JB_DEVICE_ID="$CLAIMED_DEVICE_ID" \
-    JB_DEVICE_TOKEN="$CLAIMED_DEVICE_TOKEN" \
-    JB_SERVER_URL="$CLAIMED_SERVER_URL" \
-    python3 - "$creds_path" "$TARGET_DIR" <<'PYEOF'
-import os
-import sys
+  local creds_path="${APP_DIR}/device_credentials.json"
+  local tmp_creds
+  tmp_creds="$(mktemp)"
+  local paired_at
+  paired_at="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
 
-sys.path.insert(0, sys.argv[2])
-from jukepi.cloud.credentials import CredentialsStore, DeviceCredentials
+  if command -v jq >/dev/null 2>&1; then
+    jq -n \
+      --arg id "$CLAIMED_DEVICE_ID" \
+      --arg tok "$CLAIMED_DEVICE_TOKEN" \
+      --arg url "$CLAIMED_SERVER_URL" \
+      --arg at "$paired_at" \
+      '{device_id: $id, device_token: $tok, server_url: $url, paired_at: $at}' > "$tmp_creds"
+  else
+    cat > "$tmp_creds" <<EOF
+{
+  "device_id": "${CLAIMED_DEVICE_ID}",
+  "device_token": "${CLAIMED_DEVICE_TOKEN}",
+  "server_url": "${CLAIMED_SERVER_URL}",
+  "paired_at": "${paired_at}"
+}
+EOF
+  fi
 
-store = CredentialsStore(path=sys.argv[1])
-creds = DeviceCredentials(
-    device_id=os.environ["JB_DEVICE_ID"],
-    device_token=os.environ["JB_DEVICE_TOKEN"],
-    server_url=os.environ["JB_SERVER_URL"],
-)
-if not store.save(creds):
-    sys.exit(1)
-PYEOF
-
+  run_root install -m 0600 "$tmp_creds" "$creds_path"
+  rm -f "$tmp_creds"
   if [[ "${JUKEPI_NO_SUDO:-0}" != "1" ]]; then
     run_root chown "${TARGET_USER}:${TARGET_GROUP}" "$creds_path"
   fi
-  run_root chmod 0600 "$creds_path"
 
   log_info "Device paired successfully (device_id=${CLAIMED_DEVICE_ID}) and credentials saved with chmod 0600."
   return 0
@@ -560,7 +555,8 @@ finalize_and_reboot() {
   echo "    Household:    ${VALIDATED_HOUSEHOLD_NAME:-n/a}"
   echo "    Device ID:    ${CLAIMED_DEVICE_ID}"
   echo "    Server URL:   ${CLAIMED_SERVER_URL:-$SERVER_URL}"
-  echo "    Install Dir:  ${TARGET_DIR}"
+  echo "    App Dir:      ${APP_DIR} (CLI: jukepi)"
+  echo "    Data Dir:     ${DATA_DIR} (music/, alarms/)"
   echo "    Service Logs: journalctl -u jukepi.service -f"
   echo "    ------------------------------------------------------------"
 
