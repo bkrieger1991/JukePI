@@ -1,0 +1,98 @@
+@page "/login"
+@attribute [AllowAnonymous]
+@using JukePI.WebApp.Options
+@using Microsoft.Extensions.Options
+@inject IAuthProvider AuthProvider
+@inject ILocalAuthService LocalAuthService
+@inject IOptionsMonitor<AuthOptions> AuthOptionsMonitor
+@inject NavigationManager Navigation
+
+<PageTitle>@AuthUiStrings.LoginPageTitle</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.ExtraSmall" Class="d-flex flex-column align-center justify-center py-12">
+    <MudPaper Class="pa-8" Elevation="4" Style="width: 100%; border: 1px solid #2E374A;">
+        <div class="text-center mb-6">
+            <img src="/icons/icon-192.png" alt="JukePI Logo" style="width: 64px; height: 64px; border-radius: 14px;" class="mb-3" />
+            <MudText Typo="Typo.h5" Style="font-weight: 700;">@AuthUiStrings.LoginHeading</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-2">
+                @AuthUiStrings.LoginIntro
+            </MudText>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(Error))
+        {
+            <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true" Class="mb-4">
+                @Error
+            </MudAlert>
+        }
+
+        <form method="post" action="/account/login">
+            <AntiforgeryToken />
+            <input type="hidden" name="returnUrl" value="@SafeReturnUrl" />
+
+            <MudStack Spacing="3">
+                <div>
+                    <label class="mud-typography mud-typography-caption d-block mb-1" for="login-username">
+                        @AuthUiStrings.FieldUsernameOrEmail
+                    </label>
+                    <input id="login-username"
+                           name="username"
+                           type="text"
+                           required
+                           maxlength="320"
+                           autocomplete="username"
+                           style="width: 100%; padding: 10px 12px; border-radius: 6px; border: 1px solid #2E374A; background: #12151C; color: #F5F7FA;" />
+                </div>
+
+                <div>
+                    <label class="mud-typography mud-typography-caption d-block mb-1" for="login-password">
+                        @AuthUiStrings.FieldPassword
+                    </label>
+                    <input id="login-password"
+                           name="password"
+                           type="password"
+                           required
+                           autocomplete="current-password"
+                           style="width: 100%; padding: 10px 12px; border-radius: 6px; border: 1px solid #2E374A; background: #12151C; color: #F5F7FA;" />
+                </div>
+
+                <button type="submit"
+                        class="mud-button-root mud-button mud-button-filled mud-button-filled-primary mud-button-filled-size-large mud-width-full mt-2"
+                        style="width: 100%; padding: 12px; font-weight: 600;">
+                    @AuthUiStrings.LoginButton
+                </button>
+            </MudStack>
+        </form>
+
+        @if (_allowRegistration)
+        {
+            <div class="text-center mt-4">
+                <MudLink Href="/register" Typo="Typo.body2">@AuthUiStrings.RegisterLinkText</MudLink>
+            </div>
+        }
+    </MudPaper>
+</MudContainer>
+
+@code {
+    [SupplyParameterFromQuery(Name = "error")] public string? Error { get; set; }
+    [SupplyParameterFromQuery(Name = "returnUrl")] public string? ReturnUrl { get; set; }
+
+    private bool _allowRegistration;
+    private string SafeReturnUrl => Endpoints.AuthEndpoints.SanitizeReturnUrl(ReturnUrl);
+
+    protected override async Task OnInitializedAsync()
+    {
+        _allowRegistration = AuthOptionsMonitor.CurrentValue.Local.AllowRegistration;
+
+        if (AuthProvider.Mode != AuthMode.Local)
+        {
+            Navigation.NavigateTo($"/account/login?returnUrl={Uri.EscapeDataString(SafeReturnUrl)}", forceLoad: true);
+            return;
+        }
+
+        if (!await LocalAuthService.HasAnyUsersAsync())
+        {
+            Navigation.NavigateTo($"/setup?returnUrl={Uri.EscapeDataString(SafeReturnUrl)}", replace: true);
+        }
+    }
+}

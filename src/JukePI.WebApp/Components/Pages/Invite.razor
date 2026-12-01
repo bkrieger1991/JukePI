@@ -1,5 +1,7 @@
 @page "/invite/{Token}"
 @attribute [AllowAnonymous]
+@using JukePI.WebApp.Options
+@inject IAuthProvider AuthProvider
 @inject IHouseholdInviteService InviteService
 @inject IHouseholdContext HouseholdContext
 @inject NavigationManager Navigation
@@ -81,14 +83,37 @@
 
             @if (_scope is null)
             {
-                <MudButton OnClick="LoginAndAccept"
-                           Variant="Variant.Filled"
-                           Color="Color.Primary"
-                           FullWidth="true"
-                           Size="Size.Large"
-                           StartIcon="@Icons.Material.Rounded.Login">
-                    Anmelden &amp; beitreten
-                </MudButton>
+                @if (AuthProvider.Mode == AuthMode.Local)
+                {
+                    <MudStack Spacing="2">
+                        <MudButton Href="@($"/register?invite={Uri.EscapeDataString(Token)}")"
+                                   Variant="Variant.Filled"
+                                   Color="Color.Primary"
+                                   FullWidth="true"
+                                   Size="Size.Large"
+                                   StartIcon="@Icons.Material.Rounded.PersonAdd">
+                            Konto erstellen &amp; beitreten
+                        </MudButton>
+                        <MudButton OnClick="LoginAndAccept"
+                                   Variant="Variant.Outlined"
+                                   Color="Color.Primary"
+                                   FullWidth="true"
+                                   StartIcon="@Icons.Material.Rounded.Login">
+                            Anmelden mit bestehendem Konto
+                        </MudButton>
+                    </MudStack>
+                }
+                else
+                {
+                    <MudButton OnClick="LoginAndAccept"
+                               Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               FullWidth="true"
+                               Size="Size.Large"
+                               StartIcon="@Icons.Material.Rounded.Login">
+                        Anmelden &amp; beitreten
+                    </MudButton>
+                }
             }
             else
             {

@@ -1,0 +1,163 @@
+@page "/register"
+@attribute [AllowAnonymous]
+@using JukePI.WebApp.Options
+@using Microsoft.Extensions.Options
+@inject IAuthProvider AuthProvider
+@inject ILocalAuthService LocalAuthService
+@inject IHouseholdInviteService InviteService
+@inject IOptionsMonitor<AuthOptions> AuthOptionsMonitor
+@inject NavigationManager Navigation
+
+<PageTitle>@AuthUiStrings.RegisterPageTitle</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.ExtraSmall" Class="d-flex flex-column align-center justify-center py-12">
+    <MudPaper Class="pa-8" Elevation="4" Style="width: 100%; border: 1px solid #2E374A;">
+        <div class="text-center mb-6">
+            <img src="/icons/icon-192.png" alt="JukePI Logo" style="width: 64px; height: 64px; border-radius: 14px;" class="mb-3" />
+            <MudText Typo="Typo.h5" Style="font-weight: 700;">@AuthUiStrings.RegisterHeading</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-2">
+                @if (_validInvite is not null)
+                {
+                    <span>@AuthUiStrings.RegisterInviteIntro (<strong>„@_validInvite.HouseholdName“</strong>)</span>
+                }
+                else
+                {
+                    @AuthUiStrings.RegisterPublicIntro
+                }
+            </MudText>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(Error))
+        {
+            <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true" Class="mb-4">
+                @Error
+            </MudAlert>
+        }
+
+        @if (!_canRegister)
+        {
+            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="mb-4">
+                @(_inviteErrorMessage ?? AuthUiStrings.RegisterDisabledNotice)
+            </MudAlert>
+            <MudButton Href="/login" Variant="Variant.Outlined" Color="Color.Primary" FullWidth="true">
+                @AuthUiStrings.BackToLoginLink
+            </MudButton>
+        }
+        else
+        {
+            <form method="post" action="/account/register">
+                <AntiforgeryToken />
+                <input type="hidden" name="invite" value="@(InviteToken ?? string.Empty)" />
+
+                <MudStack Spacing="3">
+                    <div>
+                        <label class="mud-typography mud-typography-caption d-block mb-1" for="reg-username">
+                            @AuthUiStrings.FieldUsernameOrEmail
+                        </label>
+                        <input id="reg-username"
+                               name="username"
+                               type="text"
+                               required
+                               maxlength="320"
+                               autocomplete="username"
+                               style="width: 100%; padding: 10px 12px; border-radius: 6px; border: 1px solid #2E374A; background: #12151C; color: #F5F7FA;" />
+                    </div>
+
+                    <div>
+                        <label class="mud-typography mud-typography-caption d-block mb-1" for="reg-displayname">
+                            @AuthUiStrings.FieldDisplayName
+                        </label>
+                        <input id="reg-displayname"
+                               name="displayName"
+                               type="text"
+                               required
+                               maxlength="200"
+                               autocomplete="name"
+                               style="width: 100%; padding: 10px 12px; border-radius: 6px; border: 1px solid #2E374A; background: #12151C; color: #F5F7FA;" />
+                    </div>
+
+                    <div>
+                        <label class="mud-typography mud-typography-caption d-block mb-1" for="reg-password">
+                            @AuthUiStrings.FieldPassword (mind. @_minPasswordLength Zeichen)
+                        </label>
+                        <input id="reg-password"
+                               name="password"
+                               type="password"
+                               required
+                               minlength="@_minPasswordLength"
+                               autocomplete="new-password"
+                               style="width: 100%; padding: 10px 12px; border-radius: 6px; border: 1px solid #2E374A; background: #12151C; color: #F5F7FA;" />
+                    </div>
+
+                    <div>
+                        <label class="mud-typography mud-typography-caption d-block mb-1" for="reg-confirm">
+                            @AuthUiStrings.FieldPasswordConfirm
+                        </label>
+                        <input id="reg-confirm"
+                               name="confirmPassword"
+                               type="password"
+                               required
+                               minlength="@_minPasswordLength"
+                               autocomplete="new-password"
+                               style="width: 100%; padding: 10px 12px; border-radius: 6px; border: 1px solid #2E374A; background: #12151C; color: #F5F7FA;" />
+                    </div>
+
+                    <button type="submit"
+                            class="mud-button-root mud-button mud-button-filled mud-button-filled-primary mud-button-filled-size-large mud-width-full mt-2"
+                            style="width: 100%; padding: 12px; font-weight: 600;">
+                        @AuthUiStrings.RegisterButton
+                    </button>
+                </MudStack>
+            </form>
+
+            <div class="text-center mt-4">
+                <MudLink Href="/login" Typo="Typo.body2">@AuthUiStrings.BackToLoginLink</MudLink>
+            </div>
+        }
+    </MudPaper>
+</MudContainer>
+
+@code {
+    [SupplyParameterFromQuery(Name = "invite")] public string? InviteToken { get; set; }
+    [SupplyParameterFromQuery(Name = "error")] public string? Error { get; set; }
+
+    private int _minPasswordLength = 8;
+    private bool _canRegister;
+    private InviteValidationResult? _validInvite;
+    private string? _inviteErrorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var localOptions = AuthOptionsMonitor.CurrentValue.Local;
+        _minPasswordLength = Math.Max(6, localOptions.MinPasswordLength);
+
+        if (AuthProvider.Mode != AuthMode.Local)
+        {
+            Navigation.NavigateTo("/account/login", forceLoad: true);
+            return;
+        }
+
+        if (!await LocalAuthService.HasAnyUsersAsync())
+        {
+            Navigation.NavigateTo("/setup", replace: true);
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(InviteToken))
+        {
+            var validation = await InviteService.ValidateInviteAsync(InviteToken);
+            if (validation.Status == InviteValidationStatus.Valid)
+            {
+                _validInvite = validation;
+                _canRegister = true;
+                return;
+            }
+
+            _inviteErrorMessage = AuthUiStrings.InvalidInvite;
+            _canRegister = false;
+            return;
+        }
+
+        _canRegister = localOptions.AllowRegistration;
+    }
+}
