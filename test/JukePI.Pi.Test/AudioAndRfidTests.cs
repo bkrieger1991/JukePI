@@ -10,10 +10,39 @@ public sealed class AudioAndRfidTests
     public void MpvAudioEngine_MapsVirtualVolumeWithHardwareLimit()
     {
         Assert.Equal(0.0, MpvAudioEngine.VirtualToRealVolume(-10, 80));
+        Assert.Equal(0.0, MpvAudioEngine.VirtualToRealVolume(0, 80));
         Assert.Equal(40.0, MpvAudioEngine.VirtualToRealVolume(50, 80));
         Assert.Equal(80.0, MpvAudioEngine.VirtualToRealVolume(100, 80));
         Assert.Equal(80.0, MpvAudioEngine.VirtualToRealVolume(150, 80));
         Assert.Equal(50.0, MpvAudioEngine.VirtualToRealVolume(50, 100));
+        Assert.Equal(0.5, MpvAudioEngine.VirtualToRealVolume(50, 0));
+        Assert.Equal(33.33, MpvAudioEngine.VirtualToRealVolume(33.333, 100));
+        Assert.Equal(50.0, MpvAudioEngine.RealToVirtualVolume(40.0, 80));
+    }
+
+    [Fact]
+    public void MpvAudioEngine_SetVirtualVolumeAndAddVolume_ClampAndEnforceHardwareLimit()
+    {
+        var engine = new MpvAudioEngine(
+            socketPath: Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}.sock"),
+            startupVolume: 30,
+            maxHardwareLimit: 60);
+
+        Assert.Equal(30, engine.StartupVolume);
+        Assert.Equal(30.0, engine.VirtualVolume);
+        Assert.Equal(60, engine.MaxHardwareLimit);
+
+        Assert.Equal(30.0, engine.SetVirtualVolume(50.0));
+        Assert.Equal(50.0, engine.VirtualVolume);
+
+        Assert.Equal(45.0, engine.AddVolume(25));
+        Assert.Equal(75.0, engine.VirtualVolume);
+
+        Assert.Equal(60.0, engine.AddVolume(50));
+        Assert.Equal(100.0, engine.VirtualVolume);
+
+        Assert.Equal(40.0, engine.SetVirtualVolume(100.0, maxHardwareLimit: 40));
+        Assert.Equal(40, engine.MaxHardwareLimit);
     }
 
     [Fact]
@@ -26,7 +55,8 @@ public sealed class AudioAndRfidTests
             PreampDb = 1.5,
             UntaggedFallbackDb = -3.0,
             PreventClipping = true,
-            RadioLevelingEnabled = true
+            RadioLevelingEnabled = true,
+            RadioGainDb = -4.0
         };
 
         var props = MpvAudioEngine.BuildMpvReplayGainProperties(cfg);
@@ -35,12 +65,53 @@ public sealed class AudioAndRfidTests
         Assert.Equal("-3", props["replaygain-fallback"]);
         Assert.Equal("no", props["replaygain-clip"]);
 
+        var fallbackModeProps = MpvAudioEngine.BuildMpvReplayGainProperties(new AudioNormalizationConfigDto
+        {
+            Enabled = true,
+            Mode = "unknown",
+            PreventClipping = false
+        });
+        Assert.Equal("album", fallbackModeProps["replaygain"]);
+        Assert.Equal("yes", fallbackModeProps["replaygain-clip"]);
+
         var disabledProps = MpvAudioEngine.BuildMpvReplayGainProperties(new AudioNormalizationConfigDto { Enabled = false });
         Assert.Equal("no", disabledProps["replaygain"]);
 
         var radioFilter = MpvAudioEngine.BuildRadioAudioFilter(cfg);
+        Assert.Contains("volume=-4.0dB", radioFilter);
         Assert.Contains("dynaudnorm", radioFilter);
+
+        var positiveGainFilter = MpvAudioEngine.BuildRadioAudioFilter(new AudioNormalizationConfigDto
+        {
+            Enabled = true,
+            RadioLevelingEnabled = true,
+            RadioGainDb = 2.5
+        });
+        Assert.Contains("volume=+2.5dB", positiveGainFilter);
+
+        var zeroGainFilter = MpvAudioEngine.BuildRadioAudioFilter(new AudioNormalizationConfigDto
+        {
+            Enabled = true,
+            RadioLevelingEnabled = true,
+            RadioGainDb = 0.0
+        });
+        Assert.DoesNotContain("volume=", zeroGainFilter);
+        Assert.Contains("dynaudnorm", zeroGainFilter);
+
         Assert.Equal(string.Empty, MpvAudioEngine.BuildRadioAudioFilter(new AudioNormalizationConfigDto { Enabled = false }));
+        Assert.Equal(string.Empty, MpvAudioEngine.BuildRadioAudioFilter(new AudioNormalizationConfigDto { Enabled = true, RadioLevelingEnabled = false }));
+    }
+
+    [Fact]
+    public void MpvAudioEngine_RejectsInvalidStreamUrlsWithoutStartingMpv()
+    {
+        var engine = new MpvAudioEngine(
+            socketPath: Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}.sock"));
+
+        Assert.False(engine.LoadStream(string.Empty));
+        Assert.False(engine.LoadStream("file:///etc/passwd"));
+        Assert.False(engine.LoadStream("ftp://example.com/stream.mp3"));
+        Assert.False(engine.IsProcessRunning);
     }
 
     [Fact]
