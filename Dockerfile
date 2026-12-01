@@ -64,6 +64,8 @@ ENV ASPNETCORE_URLS=http://+:8080 \
     DOTNET_EnableDiagnostics=0 \
     Database__Provider=Sqlite \
     ConnectionStrings__Default="Data Source=/data/jukepi.db" \
+    Auth__Mode=Local \
+    Auth__Local__AllowRegistration=false \
     Storage__RootPath=/data/storage \
     Storage__DataProtectionKeysPath=/data/dpkeys \
     Setup__BundleDirectory=/app/pi-bundle

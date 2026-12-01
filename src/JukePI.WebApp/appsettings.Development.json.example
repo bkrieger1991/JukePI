@@ -17,12 +17,22 @@
   "Cloud": {
     "PublicBaseUrl": "https://localhost:5001"
   },
-  "Keycloak": {
-    "Authority": "https://auth.example.com/realms/jukepi",
-    "ClientId": "jukepi-cloud",
-    "ClientSecret": "replace-with-keycloak-client-secret",
-    "RequireHttpsMetadata": true,
-    "MetadataAddress": ""
+  "Auth": {
+    "Mode": "Local",
+    "Local": {
+      "AllowRegistration": false,
+      "MinPasswordLength": 8,
+      "MaxFailedLoginAttempts": 5,
+      "LockoutMinutes": 15
+    },
+    "Oidc": {
+      "Authority": "",
+      "ClientId": "",
+      "ClientSecret": "",
+      "Scopes": "openid profile email",
+      "RequireHttpsMetadata": true,
+      "MetadataAddress": ""
+    }
   },
   "Storage": {
     "RootPath": "./.local-data/storage",

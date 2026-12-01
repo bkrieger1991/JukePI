@@ -200,7 +200,6 @@ Also bump the Pi `<Version>` (only in the `.csproj`) when Pi behavior changes an
 - “Tag removed → grace/pause” logic does not apply in browser mode; the player screen gets explicit pause/stop/back.
 - Items without a tag are visible in browser mode (the `_albumsByFolder` index already covers unassigned albums). In tile mode, unassigned items remain hidden from the box.
 - Optional parental restriction: only items flagged “visible on box” (**open question** — keep v1 simple: all items visible).
-- Both modes could optionally coexist (`tiles_enabled` + `browse_enabled`)? **Decision for v1:** a single switch; if tiles are off, RFID is ignored. Revisit later.
 - **Tests:** state machine start-from-browse, config sync, ViewModel navigation; screen-mode FSM additions documented in `PROJECT.md`.
 
 ### 4.3 F3 — Optional Auth Provider & Local Credential Storage
@@ -209,7 +208,7 @@ Also bump the Pi `<Version>` (only in the `.csproj`) when Pi behavior changes an
 
 **Design (proposed):**
 
-- Config: `Auth:Mode` = `Local` (**default**) | `Oidc`. (`Keycloak` section becomes a generic `Oidc` section: `Authority`, `ClientId`, `ClientSecret`, scopes, `RequireHttpsMetadata`, `MetadataAddress`; keep reading the old `Keycloak__*` variables for backward compatibility with a deprecation log.)
+- Config: `Auth:Mode` = `Local` (**default**) | `Oidc`. (`Keycloak` section becomes a generic `Oidc` section: `Authority`, `ClientId`, `ClientSecret`, scopes, `RequireHttpsMetadata`, `MetadataAddress`; don't keep reading the old `Keycloak__*` variables. We don't need backward compatibility.)
 - Introduce `IAuthProvider`/setup abstraction in `Auth/`; `Program.cs` only registers the selected provider. `UserProvisioningService` is reused (JIT household creation), keyed by `(Provider, Subject)` instead of `OidcSub` only.
 - **Local mode:** ASP.NET Core Identity-style (or a minimal custom) account store in the application DB: email/username + password hashed with **PBKDF2/Argon2 via `PasswordHasher`**, cookie auth (`HttpOnly`, `SameSite=Lax`, DataProtection keys persisted), lockout/rate limiting on login, CSRF protection.
 - **First-run setup wizard:** if no user exists, `/setup` creates the first admin + household (disabled after first user). Registration policy option: `Auth:Local:AllowRegistration` (default `false`; additional users via existing 24h **invite** links).
@@ -299,7 +298,7 @@ Needed for a clean public release (small tasks, Phase 6):
 |---|---|---|---|
 | 0 | Documentation baseline: sync `PROJECT.md`/`INSTALL.md` with the real C# layout, test counts (`27 + 88 + 18 = 133`), commands | — | ☑ |
 | 1 | SQLite default + optional PostgreSQL (F7) — `27 + 101 + 18 = 146` tests | 0 | ☑ |
-| 2 | Auth abstraction: local accounts + optional OIDC (F3) | 1 | ☐ |
+| 2 | Auth abstraction: local accounts + optional OIDC (F3) — `27 + 112 + 18 = 157` tests | 1 | ☑ |
 | 3 | Playback backend abstraction (`IPlaybackBackend`) refactor, no behavior change | 0 | ☐ |
 | 4 | Sleep timer (F6) | 3 | ☐ |
 | 5 | Tile toggle + on-device library browser (F2) | 3 | ☐ |

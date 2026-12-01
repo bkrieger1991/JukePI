@@ -32,11 +32,19 @@ services:
       Database__AutoMigrate: ${Database__AutoMigrate:-true}
       Database__SqliteBusyTimeoutMs: ${Database__SqliteBusyTimeoutMs:-5000}
       Cloud__PublicBaseUrl: ${Cloud__PublicBaseUrl:-https://jukepi.example.com}
-      Keycloak__Authority: ${Keycloak__Authority:-}
-      Keycloak__ClientId: ${Keycloak__ClientId:-}
-      Keycloak__ClientSecret: ${Keycloak__ClientSecret:-}
-      Keycloak__RequireHttpsMetadata: ${Keycloak__RequireHttpsMetadata:-true}
-      Keycloak__MetadataAddress: ${Keycloak__MetadataAddress:-}
+      Auth__Mode: ${Auth__Mode:-Local}
+      Auth__Local__AllowRegistration: ${Auth__Local__AllowRegistration:-false}
+      Auth__Local__MinPasswordLength: ${Auth__Local__MinPasswordLength:-8}
+      Auth__Local__MaxFailedLoginAttempts: ${Auth__Local__MaxFailedLoginAttempts:-5}
+      Auth__Local__LockoutMinutes: ${Auth__Local__LockoutMinutes:-15}
+      Auth__Local__EmergencyResetEmail: ${Auth__Local__EmergencyResetEmail:-}
+      Auth__Local__EmergencyResetPassword: ${Auth__Local__EmergencyResetPassword:-}
+      Auth__Oidc__Authority: ${Auth__Oidc__Authority:-}
+      Auth__Oidc__ClientId: ${Auth__Oidc__ClientId:-}
+      Auth__Oidc__ClientSecret: ${Auth__Oidc__ClientSecret:-}
+      Auth__Oidc__Scopes: ${Auth__Oidc__Scopes:-openid profile email}
+      Auth__Oidc__RequireHttpsMetadata: ${Auth__Oidc__RequireHttpsMetadata:-true}
+      Auth__Oidc__MetadataAddress: ${Auth__Oidc__MetadataAddress:-}
       Storage__RootPath: /data/storage
       Storage__DataProtectionKeysPath: /data/dpkeys
       Storage__DefaultQuotaBytes: ${Storage__DefaultQuotaBytes:-5368709120}

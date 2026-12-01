@@ -16,14 +16,14 @@
 │  (src/JukePI.DesktopImporter        │         │  Desktop + iOS Safari + Android Chrome Web NFC  │
 │   + .Core, .NET 10 WPF)             │         └────────────────────────┬────────────────────────┘
 │  • YT Music, ARD, Podcasts,         │                                  │ HTTPS + Blazor Server
-│    LibriVox, Direct Links           │                                  │ (Keycloak OIDC + Cookie)
+│    LibriVox, Direct Links           │                                  │ (Local Cookie or OIDC)
 │  • Local yt-dlp/ffmpeg/ReplayGain   │  HTTPS Bearer jb_imp_...         ▼
 │  • 5 MiB Chunked Upload             ├──────────────────┐   ┌────────────────────────────────────┐
 └─────────────────────────────────────┘                  ▼   │  JukePI Cloud Server (VPS)         │
                                              ┌───────────────┴──  src/JukePI.WebApp (.NET 10       │
                                              │  ASP.NET Core + Blazor Server + MudBlazor 9)       │
                                              │  • SQLite default (/data/jukepi.db) / Postgres opt.│
-                                             │  • Keycloak OIDC + Multi-Tenant Households (5 GiB) │
+                                             │  • Local Auth default / Optional OIDC (5 GiB HH)   │
                                              │  • Bundled /app/pi-bundle (Setup + OTA)            │
                                              │  • NO yt-dlp / NO deno / NO python3                │
                                              └───────────────▲────────────────────────────────────┘
@@ -48,7 +48,7 @@ All shared DTOs, JSON serializer conventions, WebSocket protocol constants (`Dev
 | **Offline-First Playback** | All synced albums, audiobooks, covers, `config.json`, `alarms.json`, custom mascots, and Piper ONNX voice models live on the Pi SD card (`/opt/jukepi` + `/var/lib/jukepi`). Playback, alarms, bedtime locks, and touch controls work 100% offline. |
 | **Zero Open Ports on Pi** | The Raspberry Pi runs **no local HTTP server, no SMB share, and no reverse proxy**. All Cloud communication uses outbound HTTPS and a single persistent outbound `WSS /ws/device` connection. |
 | **No Media Scraping on VPS** | The root `Dockerfile` runtime image contains only `.NET 10`, `ffmpeg`/`ffprobe`, and fonts (`SkiaSharp`). Online media discovery/downloads (`yt-dlp`, `deno`, `ffmpeg`) run exclusively on the parent's Windows PC (`src/JukePI.DesktopImporter`) to avoid datacenter IP blocks and legal/CPU overhead on the VPS. |
-| **Strict Multi-Tenant Isolation** | Every user belongs to a `Household` (JIT-provisioned via Keycloak OIDC or joined via 24h single-use invite). Every database query, file access, WebSocket event, and backup export is strictly scoped by `HouseholdId`. |
+| **Strict Multi-Tenant Isolation** | Every user belongs to a `Household` (created via `/setup` first-run wizard, `AllowRegistration`, OIDC JIT-provisioning, or 24h single-use invite). Every database query, file access, WebSocket event, and backup export is strictly scoped by `HouseholdId`. |
 | **5 GiB Household Storage Quota** | Default `5_368_709_120` bytes per household, enforced atomically across `Albums.TotalBytes` plus active `UploadSessions.TotalExpectedBytes`. Radio tiles consume `0` audio bytes. |
 | **Hardware Volume Protection** | Virtual UI volume (`0–100%`) is always scaled through `MpvAudioEngine.VirtualToRealVolume` with `max_hardware_limit` before reaching `mpv`. ReplayGain 2.0 (`-18.0 LUFS`) operates upstream with anti-clipping enabled. |
 | **Single Version Source of Truth** | Pi software version lives solely in `<Version>` of [`src/JukePI.Pi/JukePI.Pi.csproj`](src/JukePI.Pi/JukePI.Pi.csproj), read at runtime from assembly metadata by `PiVersion.Current`, and extracted into `version.txt` + `bundle-manifest.json` by `scripts/build_pi_bundle.sh`. |
@@ -98,8 +98,10 @@ JoniBox/                                   # Solution: JukePI.sln (product name:
 │   │   └── Utils/                         # NfcUtils (canonical UID normalization), ByteSizeFormatter
 │   ├── JukePI.WebApp/                     # .NET 10 Cloud Server & Blazor WebApp
 │   │   ├── Program.cs                     # DI, auth schemes, rate limiters, forwarded headers, endpoints
-│   │   ├── Options/CloudOptions.cs        # Cloud, Database, Keycloak, Storage, Media, Setup options
-│   │   ├── Auth/                          # HouseholdContext, UserProvisioningService, DeviceTokenAuthHandler,
+│   │   ├── Options/CloudOptions.cs        # Cloud, Database, Auth (Local/Oidc), Storage, Media, Setup options
+│   │   ├── Auth/                          # AuthConstants, AuthUiStrings, AuthProviders (IAuthProvider),
+│   │   │                                  # AuthServiceCollectionExtensions, LocalAuthService (PBKDF2),
+│   │   │                                  # HouseholdContext, UserProvisioningService, DeviceTokenAuthHandler,
 │   │   │                                  # CompanionTokenAuthHandler, TokenCrypto
 │   │   ├── Data/                          # AppDbContext, SqliteAppDbContext, AppDbContextFactory,
 │   │   │                                  # SqliteAppDbContextFactory, SqlitePragmaConnectionInterceptor,
@@ -116,7 +118,8 @@ JoniBox/                                   # Solution: JukePI.sln (product name:
 │   │   ├── Workers/StorageCleanupWorker.cs# Periodic cleanup (5 min) of expired blobs/sessions/tokens
 │   │   ├── Components/
 │   │   │   ├── Layout/                    # MainLayout, DeviceSelector, LoginPrompt, QuotaBar, JukePITheme (Theme/)
-│   │   │   ├── Pages/                     # Dashboard, Library, UploadAndRadio, Announce, Alarms, Settings, Pair, Invite, Error
+│   │   │   ├── Pages/                     # Dashboard, Library, UploadAndRadio, Announce, Alarms, Settings,
+│   │   │   │                              # Pair, Invite, Setup, Login, Register, Error
 │   │   │   ├── Dialogs/                   # AlbumEditorDialog, TrackListEditor, RadioBuilder, NfcTagDialog,
 │   │   │   │                              # AlarmEditorDialog, BoxMediaImportDialog
 │   │   │   └── Shared/ImporterApiDocs.razor
@@ -133,9 +136,9 @@ JoniBox/                                   # Solution: JukePI.sln (product name:
 │       ├── Converters/ValueConverters.cs
 │       ├── Helpers/WindowDarkModeHelper.cs
 │       └── Themes/DarkTheme.xaml
-├── test/                                  # xUnit Test Suites (146 tests total)
+├── test/                                  # xUnit Test Suites (157 tests total)
 │   ├── JukePI.Pi.Test/                    # 27 tests (FSM, audio, config, RFID, OTA, sync, announcements, alarms)
-│   ├── JukePI.WebApp.Test/                # 101 tests (SqliteDbFixture, multi-provider & concurrency, Postgres CI suite)
+│   ├── JukePI.WebApp.Test/                # 112 tests (SqliteDbFixture, multi-provider & concurrency, LocalAuth/OIDC, Postgres CI suite)
 │   └── JukePI.DesktopImporter.Test/       # 18 tests (discovery providers, packaging, DPAPI/transport)
 ├── scripts/
 │   ├── bootstrap-pi.sh                    # 1-command Raspberry Pi installer fetched from Cloud /api/setup/bootstrap.sh
@@ -373,7 +376,10 @@ For web radio tiles (`"media_type": "radio"`), `tracks` is omitted and `"station
   * `Cloud`: `PublicBaseUrl`
   * `Database`: `Provider` (`Sqlite` default \| `Postgres`), `AutoMigrate` (default `true`; applies EF Core migrations on startup for both `SqliteAppDbContext` and PostgreSQL), `SqliteBusyTimeoutMs` (default `5000`)
   * `ConnectionStrings`: `Default` (default `Data Source=/data/jukepi.db` for SQLite)
-  * `Keycloak`: `Authority`, `ClientId`, `ClientSecret`, `RequireHttpsMetadata`, `MetadataAddress`
+  * `Auth`:
+    * `Mode` (`Local` default \| `Oidc`)
+    * `Local`: `AllowRegistration` (`false` default), `MinPasswordLength` (`8`), `MaxFailedLoginAttempts` (`5`), `LockoutMinutes` (`15`), `EmergencyResetEmail`, `EmergencyResetPassword`
+    * `Oidc`: `Authority`, `ClientId`, `ClientSecret`, `Scopes` (`"openid profile email"`), `RequireHttpsMetadata` (`true`), `MetadataAddress`
   * `Storage`: `RootPath` (`/data/storage`), `DataProtectionKeysPath` (`/data/dpkeys`), `DefaultQuotaBytes` (`5 GiB`), `MaxSingleFileBytes` (`150 MiB`), `MaxUploadSessionBytes` (`2 GiB`), `UploadChunkMaxBytes` (`16 MiB`), `EphemeralBlobTtlMinutes` (`5`)
   * `Media`: `FfmpegPath`, `FfprobePath`
   * `Setup`: `BundleDirectory` (`/app/pi-bundle`), `TokenTtlMinutes` (`60`), `MaxActiveTokensPerHousehold` (`5`)
@@ -386,12 +392,13 @@ For web radio tiles (`"media_type": "radio"`), `tracks` is omitted and `"station
 
 | Actor | Auth Scheme | Token Format / Storage | Lifecycle & Scoping |
 |---|---|---|---|
-| **Parent Browser / PWA** | Keycloak OIDC (Auth Code + PKCE) + Cookie (`HttpOnly`, `SameSite=Lax`) | Session cookie protected by `/data/dpkeys` | `OnTokenValidated` JIT-provisions `User` and default 5 GiB `Household` (or redeems `PendingInvite` cookie). Scoped via `IHouseholdContext`. |
+| **Parent Browser / PWA (`Local`, default)** | `LocalAuthProvider` + `LocalAuthService` + Cookie (`HttpOnly`, `SameSite=Lax`) | PBKDF2 (`PasswordHasher<LocalCredential>`), lockout, CSRF (`IAntiforgery`), `"auth-login"` rate limit | First-run `/setup` creates admin + 5 GiB `Household`; additional users join via 24h invite links (or `/register` when `AllowRegistration=true`). Owners/Admins can reset member passwords in `/settings`; emergency reset via env vars. |
+| **Parent Browser / PWA (`Oidc`, optional)** | `OidcAuthProvider` (Auth Code + PKCE) + Cookie (`HttpOnly`, `SameSite=Lax`) | Session cookie protected by `/data/dpkeys` | Configured via `Auth:Oidc:*`. `OnTokenValidated` JIT-provisions `User` and default 5 GiB `Household` (or redeems `PendingInvite` cookie). Scoped via `IHouseholdContext`. |
 | **Raspberry Pi Device** | `DeviceTokenAuthHandler` (`Bearer`) | `jb_dev_<random>` (SHA-256 hashed in `Devices.TokenHash`) | Long-lived until unpaired/revoked; revoke closes WSS with code `4001`. |
 | **Pi 1-Command Setup** | `ProvisioningService` (`Bearer`) | `jb_prov_<random>` (SHA-256 hashed in `DeviceProvisioningTokens.TokenHash`) | `60 min` TTL, max `5` active/household, single-use atomic claim exchanges it for a `Device` + `jb_dev_...` token. |
 | **Desktop Importer** | `CompanionTokenAuthHandler` (`Bearer`) | `jb_imp_<random>` (SHA-256 hashed in `CompanionTokens.TokenHash`) | Created/revoked in `Settings → Desktop-Importer`; scoped strictly to its `HouseholdId`. |
 
-### 5.3 Multi-Provider EF Core Schema (`Data/AppDbContext.cs` — 14 Entities)
+### 5.3 Multi-Provider EF Core Schema (`Data/AppDbContext.cs` — 15 Entities)
 
 `AppDbContext` serves PostgreSQL (`Data/Migrations/`), while `SqliteAppDbContext` (`Data/Migrations/Sqlite/`) targets SQLite and applies `DateTimeOffsetToBinaryConverter` so `ORDER BY` and range predicates on `DateTimeOffset` translate natively in SQLite. Both providers enforce partial unique indexes (`WHERE Status = 'Pending'`, `WHERE TagId <> ''`). Write-critical operations (`QuotaService`, `ProvisioningService`) use `DatabaseTransactionHelper.BeginWriteTransactionAsync` (`BEGIN IMMEDIATE` on SQLite; `FOR UPDATE` / conditional `ExecuteUpdateAsync` on PostgreSQL). `SqlitePragmaConnectionInterceptor` enables `PRAGMA foreign_keys = ON`, `PRAGMA busy_timeout`, and `PRAGMA journal_mode = WAL` (file-backed DBs) on every opened SQLite connection.
 
@@ -403,7 +410,8 @@ dotnet ef migrations add <Name> --context SqliteAppDbContext --output-dir Data/M
 
 | Entity (`DbSet`) | Primary Key | Key Columns & JSONB Fields | Critical Indexes & Constraints |
 |---|---|---|---|
-| `Users` | `Id` (Guid) | `OidcSub`, `Email`, `DisplayName` | `UNIQUE(OidcSub)` |
+| `Users` | `Id` (Guid) | `AuthProvider` (`local`\|`oidc`), `AuthSubject`, `Email`, `DisplayName`, `IsAdmin` | `UNIQUE(AuthProvider, AuthSubject)` |
+| `LocalCredentials` | `UserId` (Guid, PK/FK) | `NormalizedUsername`, `PasswordHash` (PBKDF2), `FailedLoginAttempts`, `LockoutEnd`, `UpdatedAt` | `UNIQUE(NormalizedUsername)`, Cascade delete from `Users` |
 | `Households` | `Id` (Guid) | `Name`, `StorageQuotaBytes` (default `5 GiB`) | — |
 | `HouseholdMembers` | `(HouseholdId, UserId)` | `Role` (`Owner` \| `Member`) | Cascade delete from Household/User |
 | `HouseholdInvites` | `Id` (Guid) | `HouseholdId`, `TokenHash`, `ExpiresAt` (24h), `UsedByUserId` | `UNIQUE(TokenHash)`, `INDEX(ExpiresAt)` |
@@ -456,7 +464,8 @@ dotnet ef migrations add <Name> --context SqliteAppDbContext --output-dir Data/M
 | Area | Method & Route | Auth / Rate Limit | Purpose |
 |---|---|---|---|
 | **Health & Auth** | `GET /health` | Public | Container health check |
-| | `GET /account/login`, `GET /account/logout` | OIDC / Cookie | Keycloak login/logout + pending invite handling |
+| | `GET /account/login`, `GET\|POST /account/logout` | `IAuthProvider` / Cookie | Mode-dispatched login (`/setup` \| `/login` \| OIDC) and logout |
+| | `POST /account/setup`, `POST /account/login`, `POST /account/register` | Public (`10/min/IP` + CSRF) | Local first-run admin setup, credential login + lockout, invite/open registration |
 | **Pi Setup & OTA** | `GET /api/setup/bootstrap.sh` | Public (`30/min/IP`) | Serves LF-normalized `scripts/bootstrap-pi.sh` |
 | | `POST /api/setup/validate` | `jb_prov_...` (`20/min/IP`) | Validates provisioning token before download |
 | | `GET /api/setup/bundle.tar.gz`, `.../bundle.sha256` | `jb_prov_...` OR `jb_dev_...` (`20/min/IP`) | Serves Pi bundle + SHA-256 (used by 1-command setup & OTA) |
@@ -516,12 +525,12 @@ Lightweight `.NET 10` WPF companion dedicated solely to online media discovery, 
 ### Local Verification Commands
 
 ```powershell
-# 1. Run entire solution test suite (146 tests total)
+# 1. Run entire solution test suite (157 tests total)
 dotnet test JukePI.sln
 
 # Or run individual xUnit test suites:
 dotnet test test/JukePI.Pi.Test                  # 27 tests
-dotnet test test/JukePI.WebApp.Test              # 101 tests (SQLite/unit/integration; Postgres test skips unless JUKEPI_TEST_POSTGRES_CONNECTION is set)
+dotnet test test/JukePI.WebApp.Test              # 112 tests (SQLite/unit/integration; Postgres test skips unless JUKEPI_TEST_POSTGRES_CONNECTION is set)
 dotnet test test/JukePI.DesktopImporter.Test     # 18 tests
 
 # 2. Build Windows Desktop Media-Importer WPF app
@@ -567,5 +576,5 @@ docker build -t jukepi-cloud:local .
    * OTA updates (`OtaUpdater.cs`) must validate SHA-256, block tar path traversal/symlinks/hardlinks/device nodes via `SafeExtractTarGz`, verify the bundle structure (`bin/`), and **never** overwrite `config.json`, `device_credentials.json`, `alarms.json`, `.installed_bundle_sha256`, `uninstall.sh`, `assets/` (including `assets/piper/`), `scripts/`, `music/`, or existing files in `alarms/`.
    * Whenever changing the Pi version, edit only `<Version>` in [`src/JukePI.Pi/JukePI.Pi.csproj`](src/JukePI.Pi/JukePI.Pi.csproj) — never hardcode version strings elsewhere.
 5. **Documentation & Verification Discipline:**
-   * Any change to setup scripts, Docker/VPS deployment, Keycloak config, or hardware setup must also update [INSTALL.md](INSTALL.md).
+   * Any change to setup scripts, Docker/VPS deployment, Auth/OIDC config, or hardware setup must also update [INSTALL.md](INSTALL.md).
    * Follow Conventional Commits (`feat:`, `fix:`, `refactor:`, `docs:`, `chore:`) and run the relevant .NET xUnit test suites (`test/JukePI.Pi.Test`, `test/JukePI.WebApp.Test`, `test/JukePI.DesktopImporter.Test`) before committing.

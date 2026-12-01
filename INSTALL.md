@@ -2,7 +2,7 @@
 
 This guide covers the complete production and development setup for the **3-part JukePI Cloud Architecture**:
 
-1. **JukePI Cloud Server (`src/JukePI.WebApp`)** — `.NET 10 LTS` ASP.NET Core + Blazor Server + MudBlazor 9, **SQLite by default** (`/data/jukepi.db`) or optional PostgreSQL 16, Keycloak (OIDC), Docker on VPS (handles local uploads, web radio, live control, alarms, voice announcements, 5 GiB household library, cloud backups, and resumable Pi sync).
+1. **JukePI Cloud Server (`src/JukePI.WebApp`)** — `.NET 10 LTS` ASP.NET Core + Blazor Server + MudBlazor 9, **SQLite by default** (`/data/jukepi.db`) or optional PostgreSQL 16, **built-in Local Auth by default** (or optional OIDC), Docker on VPS (handles local uploads, web radio, live control, alarms, voice announcements, 5 GiB household library, cloud backups, and resumable Pi sync).
 2. **JukePI Raspberry Pi 3B Player (`src/JukePI.Pi`)** — Offline-first `.NET 10` + Avalonia (`11.2.5`) `linux-arm64` kiosk appliance with a slim outgoing `WSS` + `HTTPS` Device Agent (**no local web server, no open ports, no Samba, no local Caddy/CA certificates**).
 3. **JukePI Media Importer (`src/JukePI.DesktopImporter` + `.Core`)** — Slim `.NET 10` WPF Windows companion app (`JukePIMediaImporter`) for online media discovery & local downloading (YouTube Music, ARD Audiothek, Podcasts, LibriVox, Direct Links using your home IP) with local ReplayGain 2.0 normalization and chunked upload to the Cloud Server.
 
@@ -45,12 +45,12 @@ A freshly flashed 64-bit Raspberry Pi 3B can be provisioned completely with **a 
 
 ---
 
-## 2. JukePI Cloud Server Setup (VPS Docker + SQLite / Optional PostgreSQL + Keycloak)
+## 2. JukePI Cloud Server Setup (VPS Docker + SQLite / Optional PostgreSQL + Local Auth / OIDC)
 
 ### 2.1 Architecture & Prerequisites
 - **VPS / Linux Server** with Docker Engine + Docker Compose v2 (`docker compose`).
 - **Database:** Embedded **SQLite** is enabled by default (`Database__Provider=Sqlite`, `Data Source=/data/jukepi.db` inside the single `jukepi_data:/data` volume) — **zero external database setup required**. External **PostgreSQL 16** (or the bundled `postgres` Docker service via `--profile postgres`) remains supported as an opt-in option.
-- **Keycloak** realm with an OpenID Connect (OIDC) client.
+- **Authentication:** Built-in **Local Accounts** (`Auth__Mode=Local`, PBKDF2 password hashing, Cookie sessions, rate limiting & lockout) are enabled by default — **no external Identity Provider required**. External **OIDC** (Keycloak, Authentik, Pocket ID, etc.) remains supported via `Auth__Mode=Oidc`.
 - **Public HTTPS Domain** (e.g., `https://jukepi.example.com`). Public HTTPS automatically enables PWA installation, mobile `MediaRecorder` voice announcements, and Android Chrome Web NFC (`NDEFReader`) without installing custom CA certificates.
 
 > **Important architectural boundary:** The Cloud Server intentionally does **not** include `yt-dlp`, `deno`, or `python3`. Only `ffmpeg`/`ffprobe` (for ReplayGain 2.0 and `.m4b` chapter splitting on local browser uploads) and `libfontconfig1`/`fonts-dejavu-core` (for `SkiaSharp` fallback covers) are installed in the slim Docker runtime image.
@@ -73,22 +73,34 @@ If you prefer PostgreSQL 16 (or are **upgrading an existing PostgreSQL installat
 2. **Bundled PostgreSQL Docker service:**
    Set `Database__Provider=Postgres` and `ConnectionStrings__Default=Host=postgres;Port=5432;Database=jukepi;Username=jukepi;Password=changeme` in `.env`, then start Compose with `--profile postgres`.
 
-### 2.4 Keycloak OpenID Connect Client Setup
-In your Keycloak Admin Console (target realm, e.g. `jukepi`):
+### 2.4 Authentication Setup
 
-1. **Create Client:**
-   - **Client type:** `OpenID Connect`
-   - **Client ID:** `jukepi-cloud`
-   - **Client authentication:** `On` (Confidential Client — copy the generated Client Secret) or `Off` (Public Client with PKCE)
+#### Quick Start: Local Auth (Default, Zero External IdP)
+1. Start JukePI with `Auth__Mode=Local` (default).
+2. Open `https://jukepi.example.com` in a browser — you are automatically redirected to `/setup`.
+3. Create the first parent/administrator account and your default **5 GiB** `Household`. Once created, `/setup` is permanently disabled.
+4. Public self-registration is disabled by default (`Auth__Local__AllowRegistration=false`). To add a second parent to the same household, generate a one-time 24h invite link (`/invite/{token}`) under **Einstellungen → Haushalt & Speicher**; they can register via `/register?invite={token}` or sign in with an existing account.
+5. **Password Reset:** Logged-in users can change their password and household Owners/Admins can reset member passwords under **Einstellungen → Haushalt & Speicher → Passwort & Konten**. For an emergency admin lockout recovery, temporarily set `Auth__Local__EmergencyResetEmail` and `Auth__Local__EmergencyResetPassword`, restart the container, verify login, and **remove both variables immediately**.
+
+#### Advanced: OIDC (Keycloak / Authentik / Pocket ID / etc.)
+To delegate authentication to an external OpenID Connect provider instead of local accounts:
+1. **Create an OIDC Client** in your Identity Provider:
+   - **Client type:** `OpenID Connect` (Confidential Client or Public Client with PKCE)
    - **Standard flow:** `Enabled` (Authorization Code + PKCE)
-   - **Valid redirect URIs:**
-     - `https://jukepi.example.com/signin-oidc`
-     - `https://localhost:5001/signin-oidc` *(optional, for local development)*
-   - **Valid post logout redirect URIs:**
-     - `https://jukepi.example.com/signout-callback-oidc`
-     - `https://localhost:5001/signout-callback-oidc` *(optional, for local development)*
-2. **Realm Settings → Login:** Disable **User registration** so only manually created or invited parent accounts can sign in.
-3. **Household Provisioning:** The first login automatically provisions a `User` and a `Household` with a **5 GiB** default storage quota (`Storage__DefaultQuotaBytes=5368709120`). To add a second parent to the same household, generate a one-time 24h invite link (`/invite/{token}`) under **Einstellungen → Haushalt & Speicher**.
+   - **Valid redirect URIs:** `https://jukepi.example.com/signin-oidc` *(plus `https://localhost:5001/signin-oidc` for local dev)*
+   - **Valid post logout redirect URIs:** `https://jukepi.example.com/signout-callback-oidc` *(plus `https://localhost:5001/signout-callback-oidc` for local dev)*
+   - Disable self-registration in your IdP if you only want invited/manual parent accounts.
+2. **Configure `.env`:**
+   ```dotenv
+   Auth__Mode=Oidc
+   Auth__Oidc__Authority=https://auth.example.com/realms/jukepi
+   Auth__Oidc__ClientId=jukepi-cloud
+   Auth__Oidc__ClientSecret=replace-with-oidc-client-secret
+   Auth__Oidc__Scopes=openid profile email
+   Auth__Oidc__RequireHttpsMetadata=true
+   ```
+   > **Breaking change from earlier Keycloak-only releases:** Legacy `Keycloak__*` configuration keys are no longer read. Migrate existing `Keycloak__*` variables to `Auth__Mode=Oidc` and `Auth__Oidc__*`. Existing `Users` rows are preserved automatically via EF Core migration (`OidcSub` → `AuthSubject` with `AuthProvider = 'oidc'`).
+3. **Household Provisioning:** The first OIDC login JIT-provisions a `User` and a **5 GiB** `Household` (`Storage__DefaultQuotaBytes=5368709120`), or redeems a pending 24h `/invite/{token}`.
 
 ### 2.5 Configure `.env` in Repository Root
 Copy the template from the repository root and fill in your real production values (**never commit `.env` to Git**):
@@ -116,11 +128,15 @@ Database__SqliteBusyTimeoutMs=5000
 # Database__Provider=Postgres
 # ConnectionStrings__Default=Host=host.docker.internal;Port=5432;Database=jukepi;Username=jukepi;Password=replace-with-strong-password
 
-# Keycloak OIDC:
-Keycloak__Authority=https://auth.example.com/realms/jukepi
-Keycloak__ClientId=jukepi-cloud
-Keycloak__ClientSecret=replace-with-keycloak-client-secret
-Keycloak__RequireHttpsMetadata=true
+# Authentication (Local by default; OIDC optional):
+Auth__Mode=Local
+Auth__Local__AllowRegistration=false
+
+# Optional OIDC (when Auth__Mode=Oidc):
+# Auth__Oidc__Authority=https://auth.example.com/realms/jukepi
+# Auth__Oidc__ClientId=jukepi-cloud
+# Auth__Oidc__ClientSecret=replace-with-oidc-client-secret
+# Auth__Oidc__RequireHttpsMetadata=true
 
 # Default 5 GiB household storage quota:
 Storage__DefaultQuotaBytes=5368709120
@@ -227,7 +243,7 @@ The Raspberry Pi runs **no local web server, no SMB share, and no local TLS cert
 
 4. **Pair the JukePI with Your Cloud Household:**
    - On first start without `/opt/jukepi/device_credentials.json`, the Pi displays the **800×480 Pairing Screen** (`PairingView`) with a large QR code and a 6-digit code (`XXX-XXX`).
-   - Scan the QR code with your smartphone (or open `https://jukepi.example.com/pair` in any browser), sign in via Keycloak, name your box (e.g., *„Kinderzimmer“*), and confirm.
+   - Scan the QR code with your smartphone (or open `https://jukepi.example.com/pair` in any browser), sign in, name your box (e.g., *„Kinderzimmer“*), and confirm.
    - The Pi receives its one-time device token, saves `/opt/jukepi/device_credentials.json` (`chmod 600`), connects via `WSS /ws/device`, and appears **Online** in the Cloud WebApp.
    - To unpair later, click **„JukePI aus Haushalt entkoppeln“** in the WebApp (immediately resets the Pi back to the Pairing Screen) or run `.\deploy.ps1 -TargetHost 192.168.178.50 -Unpair`.
 
@@ -346,14 +362,14 @@ dotnet publish src/JukePI.DesktopImporter/JukePI.DesktopImporter.csproj -c Relea
 
 ### 4.4 Running All Automated Test Suites
 ```powershell
-# Run all three .NET 10 xUnit suites via solution (146 tests total)
+# Run all three .NET 10 xUnit suites via solution (157 tests total)
 dotnet test JukePI.sln
 
 # Or run each suite individually:
 # 1. Raspberry Pi Appliance & Cloud Agent (27 tests)
 dotnet test test/JukePI.Pi.Test
 
-# 2. Cloud Server & Blazor WebApp (101 tests; Postgres integration test runs when JUKEPI_TEST_POSTGRES_CONNECTION is set)
+# 2. Cloud Server & Blazor WebApp (112 tests; Postgres integration test runs when JUKEPI_TEST_POSTGRES_CONNECTION is set)
 dotnet test test/JukePI.WebApp.Test
 
 # 3. Windows Desktop Media-Importer (18 tests)
