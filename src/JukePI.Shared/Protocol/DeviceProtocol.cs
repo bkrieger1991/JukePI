@@ -32,6 +32,8 @@ public static class DeviceActions
     // Commands (Cloud -> Pi)
     public const string SyncWakeup = "SYNC_WAKEUP";
     public const string SetVolume = "SET_VOLUME";
+    public const string SetSleepTimer = "SET_SLEEP_TIMER";
+    public const string CancelSleepTimer = "CANCEL_SLEEP_TIMER";
     public const string ApplyConfig = "APPLY_CONFIG";
     public const string ApplyAlarms = "APPLY_ALARMS";
     public const string AlarmTest = "ALARM_TEST";

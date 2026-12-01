@@ -86,6 +86,13 @@ public sealed class DeviceConfigDto
 
         Playback.GracePeriodSeconds = Math.Clamp(Playback.GracePeriodSeconds, 1, 300);
         Playback.SeekStepSeconds = Math.Clamp(Playback.SeekStepSeconds, 1, 120);
+        var normalizedPresets = (Playback.SleepTimerPresetsMinutes ?? [])
+            .Where(m => m >= 1 && m <= 240)
+            .Distinct()
+            .OrderBy(m => m)
+            .ToList();
+        Playback.SleepTimerPresetsMinutes = normalizedPresets.Count > 0 ? normalizedPresets : [15, 30, 45, 60];
+        Playback.SleepTimerFadeOutSeconds = Math.Clamp(Playback.SleepTimerFadeOutSeconds, 0, 120);
 
         Display.IdleTimeoutSeconds = Math.Clamp(Display.IdleTimeoutSeconds, 10, 3600);
         Display.DayMascotStart = NormalizeTimeOrDefault(Display.DayMascotStart, "08:00");
@@ -169,6 +176,12 @@ public sealed class PlaybackConfigDto
 
     [JsonPropertyName("seek_step_seconds")]
     public int SeekStepSeconds { get; set; } = 15;
+
+    [JsonPropertyName("sleep_timer_presets_minutes")]
+    public List<int> SleepTimerPresetsMinutes { get; set; } = [15, 30, 45, 60];
+
+    [JsonPropertyName("sleep_timer_fade_out_seconds")]
+    public int SleepTimerFadeOutSeconds { get; set; } = 30;
 }
 
 public sealed class DisplayConfigDto
@@ -362,6 +375,9 @@ public sealed class DeviceStatusDto
 
     [JsonPropertyName("max_hardware_limit")]
     public int MaxHardwareLimit { get; set; } = 60;
+
+    [JsonPropertyName("sleep_timer_remaining_seconds")]
+    public int SleepTimerRemainingSeconds { get; set; }
 
     [JsonPropertyName("uptime_seconds")]
     public long? UptimeSeconds { get; set; }
