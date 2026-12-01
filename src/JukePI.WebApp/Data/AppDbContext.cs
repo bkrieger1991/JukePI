@@ -2,12 +2,17 @@ using JukePI.WebApp.Data.Entities;
 using JukePI.WebApp.Options;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace JukePI.WebApp.Data;
 
-public sealed class AppDbContext : DbContext
+public class AppDbContext : DbContext
 {
     public AppDbContext(DbContextOptions<AppDbContext> options) : base(options)
+    {
+    }
+
+    protected AppDbContext(DbContextOptions options) : base(options)
     {
     }
 
@@ -46,6 +51,26 @@ public sealed class AppDbContext : DbContext
         ConfigureCompanionToken(modelBuilder.Entity<CompanionToken>());
         ConfigureUploadSession(modelBuilder.Entity<UploadSession>());
         ConfigureDeviceProvisioningToken(modelBuilder.Entity<DeviceProvisioningToken>());
+
+        if (Database.IsSqlite())
+        {
+            ApplySqliteDateTimeOffsetConverters(modelBuilder);
+        }
+    }
+
+    private static void ApplySqliteDateTimeOffsetConverters(ModelBuilder modelBuilder)
+    {
+        var converter = new DateTimeOffsetToBinaryConverter();
+        foreach (var entityType in modelBuilder.Model.GetEntityTypes())
+        {
+            foreach (var property in entityType.GetProperties())
+            {
+                if (property.ClrType == typeof(DateTimeOffset) || property.ClrType == typeof(DateTimeOffset?))
+                {
+                    property.SetValueConverter(converter);
+                }
+            }
+        }
     }
 
     private static void ConfigureJsonColumn(PropertyBuilder<string> property, bool isPostgres, string defaultValue)

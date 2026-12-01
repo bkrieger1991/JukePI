@@ -7,11 +7,39 @@ public sealed class CloudOptions
     public string PublicBaseUrl { get; set; } = "https://jukepi.example.com";
 }
 
+public enum DatabaseProvider
+{
+    Sqlite,
+    Postgres
+}
+
 public sealed class DatabaseOptions
 {
     public const string SectionName = "Database";
+    public const string DefaultSqliteConnectionString = "Data Source=/data/jukepi.db";
 
+    public string Provider { get; set; } = "Sqlite";
     public bool AutoMigrate { get; set; } = true;
+    public int SqliteBusyTimeoutMs { get; set; } = 5000;
+
+    /// <summary>
+    /// Validates and resolves the configured database provider (defaults to SQLite).
+    /// </summary>
+    public DatabaseProvider ResolveProvider()
+    {
+        if (string.IsNullOrWhiteSpace(Provider))
+        {
+            return DatabaseProvider.Sqlite;
+        }
+
+        return Provider.Trim().ToLowerInvariant() switch
+        {
+            "sqlite" => DatabaseProvider.Sqlite,
+            "postgres" or "postgresql" or "npgsql" => DatabaseProvider.Postgres,
+            _ => throw new InvalidOperationException(
+                $"Unsupported Database:Provider '{Provider}'. Expected 'Sqlite' or 'Postgres'.")
+        };
+    }
 }
 
 public sealed class KeycloakOptions

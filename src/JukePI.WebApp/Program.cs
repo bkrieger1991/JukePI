@@ -62,13 +62,7 @@ catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         .PersistKeysToFileSystem(new DirectoryInfo(fallbackPath));
 }
 
-var connectionString = builder.Configuration.GetConnectionString("Default")
-    ?? "Host=localhost;Port=5432;Database=jukepi;Username=jukepi;Password=changeme";
-
-builder.Services.AddDbContextFactory<AppDbContext>(options =>
-    options.UseNpgsql(connectionString));
-builder.Services.AddScoped(sp =>
-    sp.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContext());
+builder.Services.AddJukePiDatabase(builder.Configuration);
 
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddHttpClient();
@@ -238,16 +232,7 @@ builder.Services.AddMudServices();
 
 var app = builder.Build();
 
-var databaseOptions = builder.Configuration.GetSection(DatabaseOptions.SectionName).Get<DatabaseOptions>() ?? new DatabaseOptions();
-if (databaseOptions.AutoMigrate)
-{
-    using var scope = app.Services.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    if (db.Database.IsNpgsql())
-    {
-        await db.Database.MigrateAsync();
-    }
-}
+await app.Services.ApplyDatabaseMigrationsAsync(builder.Configuration);
 
 app.UseForwardedHeaders();
 

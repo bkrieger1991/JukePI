@@ -7,10 +7,12 @@
     }
   },
   "ConnectionStrings": {
-    "Default": "Host=localhost;Port=5432;Database=jukepi;Username=jukepi;Password=changeme"
+    "Default": "Data Source=./.local-data/jukepi.db"
   },
   "Database": {
-    "AutoMigrate": true
+    "Provider": "Sqlite",
+    "AutoMigrate": true,
+    "SqliteBusyTimeoutMs": 5000
   },
   "Cloud": {
     "PublicBaseUrl": "https://localhost:5001"

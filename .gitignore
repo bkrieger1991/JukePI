@@ -100,7 +100,10 @@ test/**/*.suo
 src/JukePI.WebApp/appsettings.Development.json
 src/JukePI.WebApp/appsettings.Local.json
 !src/JukePI.WebApp/appsettings.Development.json.example
-data/
+/data/
+*.db
+*.db-wal
+*.db-shm
 pi-bundle/
 **/.local-data/
 **/dpkeys/
