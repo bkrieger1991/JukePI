@@ -39,7 +39,7 @@ public sealed class App : Application
                     _runtime.StateMachine,
                     _runtime.RfidService,
                     _runtime.SimulatedReader,
-                    _runtime.AudioEngine);
+                    _runtime.PlaybackBackend);
             }
 
             var mainWindow = new MainWindow(
@@ -90,7 +90,7 @@ public sealed class App : Application
             _runtime.StateMachine,
             _runtime.RfidService,
             _runtime.SimulatedReader,
-            _runtime.AudioEngine);
+            _runtime.PlaybackBackend);
 
         _simulatorWindow = new RfidSimulatorWindow
         {
@@ -114,7 +114,7 @@ public sealed class App : Application
         var libraryScanner = new LibraryScanner();
         libraryScanner.Scan();
 
-        var audioEngine = new MpvAudioEngine(
+        IPlaybackBackend playbackBackend = new MpvPlaybackBackend(
             startupVolume: cfg.Volume.StartupVolume,
             maxHardwareLimit: cfg.Volume.MaxHardwareLimit,
             normalizationConfig: cfg.AudioNormalization);
@@ -127,7 +127,7 @@ public sealed class App : Application
         var stateMachine = new StateMachine(
             configManager,
             libraryScanner,
-            audioEngine,
+            playbackBackend,
             displayManager,
             statisticsManager,
             alarmManager,
@@ -171,7 +171,7 @@ public sealed class App : Application
         return new JukePiRuntime(
             configManager,
             libraryScanner,
-            audioEngine,
+            playbackBackend,
             displayManager,
             stateMachine,
             syncManager,
@@ -194,7 +194,7 @@ public sealed class App : Application
     {
         public ConfigManager ConfigManager { get; }
         public LibraryScanner LibraryScanner { get; }
-        public MpvAudioEngine AudioEngine { get; }
+        public IPlaybackBackend PlaybackBackend { get; }
         public DisplayManager DisplayManager { get; }
         public StateMachine StateMachine { get; }
         public SyncManager SyncManager { get; }
@@ -205,7 +205,7 @@ public sealed class App : Application
         public JukePiRuntime(
             ConfigManager configManager,
             LibraryScanner libraryScanner,
-            MpvAudioEngine audioEngine,
+            IPlaybackBackend playbackBackend,
             DisplayManager displayManager,
             StateMachine stateMachine,
             SyncManager syncManager,
@@ -215,7 +215,7 @@ public sealed class App : Application
         {
             ConfigManager = configManager;
             LibraryScanner = libraryScanner;
-            AudioEngine = audioEngine;
+            PlaybackBackend = playbackBackend;
             DisplayManager = displayManager;
             StateMachine = stateMachine;
             SyncManager = syncManager;
@@ -226,18 +226,18 @@ public sealed class App : Application
 
         public void StartAll()
         {
-            AudioEngine.Start();
+            PlaybackBackend.Start();
             CloudClient.Start();
             RfidService.Start();
         }
 
         public void StopAll()
         {
-            // Strict reverse dependency shutdown order matching jukepi/main.py
+            // Strict reverse dependency shutdown order
             RfidService.Stop();
             CloudClient.Stop();
             StateMachine.Shutdown();
-            AudioEngine.StopProcess();
+            PlaybackBackend.StopBackend();
             DisplayManager.Dispose();
         }
     }

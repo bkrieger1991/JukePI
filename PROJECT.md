@@ -50,7 +50,7 @@ All shared DTOs, JSON serializer conventions, WebSocket protocol constants (`Dev
 | **No Media Scraping on VPS** | The root `Dockerfile` runtime image contains only `.NET 10`, `ffmpeg`/`ffprobe`, and fonts (`SkiaSharp`). Online media discovery/downloads (`yt-dlp`, `deno`, `ffmpeg`) run exclusively on the parent's Windows PC (`src/JukePI.DesktopImporter`) to avoid datacenter IP blocks and legal/CPU overhead on the VPS. |
 | **Strict Multi-Tenant Isolation** | Every user belongs to a `Household` (created via `/setup` first-run wizard, `AllowRegistration`, OIDC JIT-provisioning, or 24h single-use invite). Every database query, file access, WebSocket event, and backup export is strictly scoped by `HouseholdId`. |
 | **5 GiB Household Storage Quota** | Default `5_368_709_120` bytes per household, enforced atomically across `Albums.TotalBytes` plus active `UploadSessions.TotalExpectedBytes`. Radio tiles consume `0` audio bytes. |
-| **Hardware Volume Protection** | Virtual UI volume (`0–100%`) is always scaled through `MpvAudioEngine.VirtualToRealVolume` with `max_hardware_limit` before reaching `mpv`. ReplayGain 2.0 (`-18.0 LUFS`) operates upstream with anti-clipping enabled. |
+| **Hardware Volume Protection** | Virtual UI volume (`0–100%`) is always scaled through `VolumeScaler.VirtualToRealVolume` with `max_hardware_limit` before reaching `IPlaybackBackend` (`mpv`). ReplayGain 2.0 (`-18.0 LUFS`) operates upstream with anti-clipping enabled. |
 | **Single Version Source of Truth** | Pi software version lives solely in `<Version>` of [`src/JukePI.Pi/JukePI.Pi.csproj`](src/JukePI.Pi/JukePI.Pi.csproj), read at runtime from assembly metadata by `PiVersion.Current`, and extracted into `version.txt` + `bundle-manifest.json` by `scripts/build_pi_bundle.sh`. |
 
 ---
@@ -68,7 +68,9 @@ JoniBox/                                   # Solution: JukePI.sln (product name:
 │   │   │   ├── PiPaths.cs                 # PiVersion, FHS path resolution (/opt/jukepi, /var/lib/jukepi), WriteTextAtomic
 │   │   │   ├── ConfigManager.cs           # Validated DeviceConfigDto, deep-merge updates, atomic config.json save
 │   │   │   ├── StateMachine.cs            # Deterministic ScreenMode FSM, playback/bedtime/alarm/announcement lifecycle
-│   │   │   ├── AudioEngine.cs             # IAudioEngine + MpvAudioEngine (mpv Unix IPC, volume cap, ReplayGain, radio)
+│   │   │   ├── IPlaybackBackend.cs        # Backend-agnostic playback contract + PlaybackStatus record
+│   │   │   ├── MpvPlaybackBackend.cs      # mpv Unix IPC backend (ReplayGain, radio leveling, StateChanged)
+│   │   │   ├── VolumeScaler.cs            # Shared VirtualToRealVolume / RealToVirtualVolume hardware cap math
 │   │   │   ├── RfidService.cs             # IRfidReader, IRfidService, Mfrc522HardwareReader (Iot.Device.Bindings)
 │   │   │   ├── SimulatedRfidReader.cs     # Software RFID simulator for desktop/dev testing
 │   │   │   ├── LibraryScanner.cs          # Dual-index (tag_id + folder + album_id) scanner, .staging/ ignore
@@ -136,8 +138,8 @@ JoniBox/                                   # Solution: JukePI.sln (product name:
 │       ├── Converters/ValueConverters.cs
 │       ├── Helpers/WindowDarkModeHelper.cs
 │       └── Themes/DarkTheme.xaml
-├── test/                                  # xUnit Test Suites (157 tests total)
-│   ├── JukePI.Pi.Test/                    # 27 tests (FSM, audio, config, RFID, OTA, sync, announcements, alarms)
+├── test/                                  # xUnit Test Suites (161 tests total)
+│   ├── JukePI.Pi.Test/                    # 31 tests (FSM, IPlaybackBackend/VolumeScaler, config, RFID, OTA, sync, announcements, alarms)
 │   ├── JukePI.WebApp.Test/                # 112 tests (SqliteDbFixture, multi-provider & concurrency, LocalAuth/OIDC, Postgres CI suite)
 │   └── JukePI.DesktopImporter.Test/       # 18 tests (discovery providers, packaging, DPAPI/transport)
 ├── scripts/
@@ -280,10 +282,10 @@ JoniBox/                                   # Solution: JukePI.sln (product name:
 }
 ```
 
-### 4.2 Audio Engine & Normalization (`Core/AudioEngine.cs`)
+### 4.2 Playback Backends & Normalization (`Core/IPlaybackBackend.cs`, `Core/MpvPlaybackBackend.cs`, `Core/VolumeScaler.cs`)
 
-* `IAudioEngine` / `MpvAudioEngine` manages a persistent headless `mpv` child process (`--idle=yes --no-video --input-ipc-server=/tmp/mpvsocket` on Linux, per-process temp socket on Windows).
-* **Volume Safety Formula (`MpvAudioEngine.VirtualToRealVolume`):** `Math.Round(Math.Clamp(virtualVolume, 0.0, 100.0) * (Math.Clamp(maxHardwareLimit, 1, 100) / 100.0), 2)`.
+* `StateMachine` and UI components depend solely on `IPlaybackBackend`. `MpvPlaybackBackend` implements `IPlaybackBackend` (`BackendName = "mpv"`) and manages a persistent headless `mpv` child process (`--idle=yes --no-video --input-ipc-server=/tmp/mpvsocket` on Linux, per-process temp socket on Windows), raising `StateChanged` on playback state transitions.
+* **Volume Safety Formula (`VolumeScaler.VirtualToRealVolume`):** `Math.Round(Math.Clamp(virtualVolume, 0.0, 100.0) * (Math.Clamp(maxHardwareLimit, 1, 100) / 100.0), 2)`.
 * **Local Media Normalization (ReplayGain 2.0):** Configured dynamically via `mpv` IPC (`replaygain` = `"album"` / `"track"` / `"no"`, `replaygain-preamp`, `replaygain-fallback` default `-3.0 dB`, `replaygain-clip="no"`). Zero dynamic range compression on audiobooks/albums; ~0% extra CPU.
 * **Web Radio Leveling:** Only when playing a live radio stream, applies a mild `mpv` `af` chain (`lavfi=[volume=...dB,dynaudnorm=f=500:g=31:p=0.9:m=6.0:s=12.0]`, default `radio_gain_db = -4.0`) and clears `af` immediately when switching back to local files.
 * **Radio Metadata & Resilience:** Reads `media-title` / ICY stream tags for live track display; reconnects automatically up to `reconnect_attempts` with `reconnect_delay_seconds`.
@@ -525,11 +527,11 @@ Lightweight `.NET 10` WPF companion dedicated solely to online media discovery, 
 ### Local Verification Commands
 
 ```powershell
-# 1. Run entire solution test suite (157 tests total)
+# 1. Run entire solution test suite (161 tests total)
 dotnet test JukePI.sln
 
 # Or run individual xUnit test suites:
-dotnet test test/JukePI.Pi.Test                  # 27 tests
+dotnet test test/JukePI.Pi.Test                  # 31 tests
 dotnet test test/JukePI.WebApp.Test              # 112 tests (SQLite/unit/integration; Postgres test skips unless JUKEPI_TEST_POSTGRES_CONNECTION is set)
 dotnet test test/JukePI.DesktopImporter.Test     # 18 tests
 
@@ -562,7 +564,7 @@ docker build -t jukepi-cloud:local .
    * **English only:** Source code, identifiers, docstrings, XML docs, comments, logs, test names, commit messages, config keys, and technical documentation (`PROJECT.md`, `INSTALL.md`, `docs/*`).
    * **German only:** Every user-facing string (Pi 800×480 UI, Cloud Blazor WebApp, Desktop Importer WPF UI, TTS announcements, user-visible error messages).
 2. **Pi Hardware & Runtime Invariants:**
-   * Every playback path (music, audiobook, radio, alarm, announcement) **must** pass through `MpvAudioEngine.VirtualToRealVolume(..., maxHardwareLimit)`.
+   * Every playback path (music, audiobook, radio, alarm, announcement) **must** pass through `VolumeScaler.VirtualToRealVolume(..., maxHardwareLimit)`.
    * Never open listening TCP/UDP ports on the Raspberry Pi.
    * Keep touch targets on the `800×480` screen at `≥ 60×60 px` (`≥ 80 px` for alarm dismissal/snooze).
    * Persist local Pi JSON files (`config.json`, `alarms.json`, `album.json`, `statistics.json`, `device_credentials.json`) atomically via `PiPaths.WriteTextAtomic` (temp file + `Flush(flushToDisk: true)` + atomic `File.Move`).

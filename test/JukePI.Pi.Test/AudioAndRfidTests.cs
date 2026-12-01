@@ -7,46 +7,50 @@ namespace JukePI.Pi.Test;
 public sealed class AudioAndRfidTests
 {
     [Fact]
-    public void MpvAudioEngine_MapsVirtualVolumeWithHardwareLimit()
+    public void VolumeScaler_And_MpvPlaybackBackend_MapVirtualVolumeWithHardwareLimit()
     {
-        Assert.Equal(0.0, MpvAudioEngine.VirtualToRealVolume(-10, 80));
-        Assert.Equal(0.0, MpvAudioEngine.VirtualToRealVolume(0, 80));
-        Assert.Equal(40.0, MpvAudioEngine.VirtualToRealVolume(50, 80));
-        Assert.Equal(80.0, MpvAudioEngine.VirtualToRealVolume(100, 80));
-        Assert.Equal(80.0, MpvAudioEngine.VirtualToRealVolume(150, 80));
-        Assert.Equal(50.0, MpvAudioEngine.VirtualToRealVolume(50, 100));
-        Assert.Equal(0.5, MpvAudioEngine.VirtualToRealVolume(50, 0));
-        Assert.Equal(33.33, MpvAudioEngine.VirtualToRealVolume(33.333, 100));
-        Assert.Equal(50.0, MpvAudioEngine.RealToVirtualVolume(40.0, 80));
+        Assert.Equal(0.0, VolumeScaler.VirtualToRealVolume(-10, 80));
+        Assert.Equal(0.0, VolumeScaler.VirtualToRealVolume(0, 80));
+        Assert.Equal(40.0, VolumeScaler.VirtualToRealVolume(50, 80));
+        Assert.Equal(80.0, VolumeScaler.VirtualToRealVolume(100, 80));
+        Assert.Equal(80.0, VolumeScaler.VirtualToRealVolume(150, 80));
+        Assert.Equal(50.0, VolumeScaler.VirtualToRealVolume(50, 100));
+        Assert.Equal(0.5, VolumeScaler.VirtualToRealVolume(50, 0));
+        Assert.Equal(33.33, VolumeScaler.VirtualToRealVolume(33.333, 100));
+        Assert.Equal(50.0, VolumeScaler.RealToVirtualVolume(40.0, 80));
+
+        Assert.Equal(40.0, MpvPlaybackBackend.VirtualToRealVolume(50, 80));
+        Assert.Equal(50.0, MpvPlaybackBackend.RealToVirtualVolume(40.0, 80));
     }
 
     [Fact]
-    public void MpvAudioEngine_SetVirtualVolumeAndAddVolume_ClampAndEnforceHardwareLimit()
+    public void MpvPlaybackBackend_SetVirtualVolumeAndAddVolume_ClampAndEnforceHardwareLimit()
     {
-        var engine = new MpvAudioEngine(
+        var backend = new MpvPlaybackBackend(
             socketPath: Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}.sock"),
             startupVolume: 30,
             maxHardwareLimit: 60);
 
-        Assert.Equal(30, engine.StartupVolume);
-        Assert.Equal(30.0, engine.VirtualVolume);
-        Assert.Equal(60, engine.MaxHardwareLimit);
+        Assert.Equal("mpv", backend.BackendName);
+        Assert.Equal(30, backend.StartupVolume);
+        Assert.Equal(30.0, backend.VirtualVolume);
+        Assert.Equal(60, backend.MaxHardwareLimit);
 
-        Assert.Equal(30.0, engine.SetVirtualVolume(50.0));
-        Assert.Equal(50.0, engine.VirtualVolume);
+        Assert.Equal(30.0, backend.SetVirtualVolume(50.0));
+        Assert.Equal(50.0, backend.VirtualVolume);
 
-        Assert.Equal(45.0, engine.AddVolume(25));
-        Assert.Equal(75.0, engine.VirtualVolume);
+        Assert.Equal(45.0, backend.AddVolume(25));
+        Assert.Equal(75.0, backend.VirtualVolume);
 
-        Assert.Equal(60.0, engine.AddVolume(50));
-        Assert.Equal(100.0, engine.VirtualVolume);
+        Assert.Equal(60.0, backend.AddVolume(50));
+        Assert.Equal(100.0, backend.VirtualVolume);
 
-        Assert.Equal(40.0, engine.SetVirtualVolume(100.0, maxHardwareLimit: 40));
-        Assert.Equal(40, engine.MaxHardwareLimit);
+        Assert.Equal(40.0, backend.SetVirtualVolume(100.0, maxHardwareLimit: 40));
+        Assert.Equal(40, backend.MaxHardwareLimit);
     }
 
     [Fact]
-    public void MpvAudioEngine_BuildsReplayGainAndRadioFilterProperties()
+    public void MpvPlaybackBackend_BuildsReplayGainAndRadioFilterProperties()
     {
         var cfg = new AudioNormalizationConfigDto
         {
@@ -59,13 +63,13 @@ public sealed class AudioAndRfidTests
             RadioGainDb = -4.0
         };
 
-        var props = MpvAudioEngine.BuildMpvReplayGainProperties(cfg);
+        var props = MpvPlaybackBackend.BuildMpvReplayGainProperties(cfg);
         Assert.Equal("track", props["replaygain"]);
         Assert.Equal("1.5", props["replaygain-preamp"]);
         Assert.Equal("-3", props["replaygain-fallback"]);
         Assert.Equal("no", props["replaygain-clip"]);
 
-        var fallbackModeProps = MpvAudioEngine.BuildMpvReplayGainProperties(new AudioNormalizationConfigDto
+        var fallbackModeProps = MpvPlaybackBackend.BuildMpvReplayGainProperties(new AudioNormalizationConfigDto
         {
             Enabled = true,
             Mode = "unknown",
@@ -74,14 +78,14 @@ public sealed class AudioAndRfidTests
         Assert.Equal("album", fallbackModeProps["replaygain"]);
         Assert.Equal("yes", fallbackModeProps["replaygain-clip"]);
 
-        var disabledProps = MpvAudioEngine.BuildMpvReplayGainProperties(new AudioNormalizationConfigDto { Enabled = false });
+        var disabledProps = MpvPlaybackBackend.BuildMpvReplayGainProperties(new AudioNormalizationConfigDto { Enabled = false });
         Assert.Equal("no", disabledProps["replaygain"]);
 
-        var radioFilter = MpvAudioEngine.BuildRadioAudioFilter(cfg);
+        var radioFilter = MpvPlaybackBackend.BuildRadioAudioFilter(cfg);
         Assert.Contains("volume=-4.0dB", radioFilter);
         Assert.Contains("dynaudnorm", radioFilter);
 
-        var positiveGainFilter = MpvAudioEngine.BuildRadioAudioFilter(new AudioNormalizationConfigDto
+        var positiveGainFilter = MpvPlaybackBackend.BuildRadioAudioFilter(new AudioNormalizationConfigDto
         {
             Enabled = true,
             RadioLevelingEnabled = true,
@@ -89,7 +93,7 @@ public sealed class AudioAndRfidTests
         });
         Assert.Contains("volume=+2.5dB", positiveGainFilter);
 
-        var zeroGainFilter = MpvAudioEngine.BuildRadioAudioFilter(new AudioNormalizationConfigDto
+        var zeroGainFilter = MpvPlaybackBackend.BuildRadioAudioFilter(new AudioNormalizationConfigDto
         {
             Enabled = true,
             RadioLevelingEnabled = true,
@@ -98,20 +102,36 @@ public sealed class AudioAndRfidTests
         Assert.DoesNotContain("volume=", zeroGainFilter);
         Assert.Contains("dynaudnorm", zeroGainFilter);
 
-        Assert.Equal(string.Empty, MpvAudioEngine.BuildRadioAudioFilter(new AudioNormalizationConfigDto { Enabled = false }));
-        Assert.Equal(string.Empty, MpvAudioEngine.BuildRadioAudioFilter(new AudioNormalizationConfigDto { Enabled = true, RadioLevelingEnabled = false }));
+        Assert.Equal(string.Empty, MpvPlaybackBackend.BuildRadioAudioFilter(new AudioNormalizationConfigDto { Enabled = false }));
+        Assert.Equal(string.Empty, MpvPlaybackBackend.BuildRadioAudioFilter(new AudioNormalizationConfigDto { Enabled = true, RadioLevelingEnabled = false }));
     }
 
     [Fact]
-    public void MpvAudioEngine_RejectsInvalidStreamUrlsWithoutStartingMpv()
+    public void MpvPlaybackBackend_RejectsInvalidStreamUrlsWithoutStartingMpv()
     {
-        var engine = new MpvAudioEngine(
+        var backend = new MpvPlaybackBackend(
             socketPath: Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}.sock"));
 
-        Assert.False(engine.LoadStream(string.Empty));
-        Assert.False(engine.LoadStream("file:///etc/passwd"));
-        Assert.False(engine.LoadStream("ftp://example.com/stream.mp3"));
-        Assert.False(engine.IsProcessRunning);
+        Assert.False(backend.LoadStream(string.Empty));
+        Assert.False(backend.LoadStream("file:///etc/passwd"));
+        Assert.False(backend.LoadStream("ftp://example.com/stream.mp3"));
+        Assert.False(backend.IsRunning);
+    }
+
+    [Fact]
+    public void MpvPlaybackBackend_PollStatus_RaisesStateChangedOnFirstPollAndTransitions()
+    {
+        var backend = new MpvPlaybackBackend(
+            socketPath: Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}.sock"));
+
+        var events = new List<PlaybackStatus>();
+        backend.StateChanged += status => events.Add(status);
+
+        // First poll observes initial state and raises StateChanged once; second identical poll does not.
+        backend.PollStatus();
+        backend.PollStatus();
+
+        Assert.Single(events);
     }
 
     [Fact]

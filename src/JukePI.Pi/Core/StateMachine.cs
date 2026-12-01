@@ -105,7 +105,7 @@ public sealed partial class StateMachine
 
     public ConfigManager ConfigManager { get; }
     public LibraryScanner LibraryScanner { get; }
-    public IAudioEngine AudioEngine { get; }
+    public IPlaybackBackend PlaybackBackend { get; }
     public IDisplayManager DisplayManager { get; }
     public StatisticsManager StatisticsManager { get; }
     public AlarmManager AlarmManager { get; }
@@ -139,7 +139,7 @@ public sealed partial class StateMachine
     public StateMachine(
         ConfigManager configManager,
         LibraryScanner libraryScanner,
-        IAudioEngine audioEngine,
+        IPlaybackBackend playbackBackend,
         IDisplayManager? displayManager = null,
         StatisticsManager? statisticsManager = null,
         AlarmManager? alarmManager = null,
@@ -147,7 +147,7 @@ public sealed partial class StateMachine
     {
         ConfigManager = configManager;
         LibraryScanner = libraryScanner;
-        AudioEngine = audioEngine;
+        PlaybackBackend = playbackBackend;
         DisplayManager = displayManager ?? new DisplayManager(configManager);
         StatisticsManager = statisticsManager ?? new StatisticsManager();
         AlarmManager = alarmManager ?? new AlarmManager(
@@ -158,9 +158,9 @@ public sealed partial class StateMachine
         var cfg = configManager.GetConfig();
         VolumeVal = cfg.Volume.StartupVolume;
         _appliedHardwareLimit = cfg.Volume.MaxHardwareLimit;
-        AudioEngine.MaxHardwareLimit = _appliedHardwareLimit;
-        AudioEngine.VirtualVolume = VolumeVal;
-        AudioEngine.ApplyNormalizationConfig(cfg.AudioNormalization, isRadioActive: false, force: false);
+        PlaybackBackend.MaxHardwareLimit = _appliedHardwareLimit;
+        PlaybackBackend.VirtualVolume = VolumeVal;
+        PlaybackBackend.ApplyNormalizationConfig(cfg.AudioNormalization, isRadioActive: false, force: false);
         StatisticsManager.OnStatsSaved = OnStatsSaved;
     }
 
@@ -311,7 +311,7 @@ public sealed partial class StateMachine
     public double GetRealVolume()
     {
         lock (_lock)
-            return MpvAudioEngine.VirtualToRealVolume(VolumeVal, ConfigManager.GetConfig().Volume.MaxHardwareLimit);
+            return VolumeScaler.VirtualToRealVolume(VolumeVal, ConfigManager.GetConfig().Volume.MaxHardwareLimit);
     }
 
     public double SetVirtualVolume(double virtualVolume, bool persist = false)
@@ -333,7 +333,7 @@ public sealed partial class StateMachine
                 maxLimit = cfg.Volume.MaxHardwareLimit;
             }
             _appliedHardwareLimit = maxLimit;
-            var realVol = AudioEngine.SetVirtualVolume(clamped, maxLimit);
+            var realVol = PlaybackBackend.SetVirtualVolume(clamped, maxLimit);
             MaybeEmitStatusSnapshot();
             return realVol;
         }
@@ -424,7 +424,7 @@ public sealed partial class StateMachine
                 savedTrackIdx = prev.SavedTrackIndex;
                 savedPos = prev.SavedTimePos;
                 savedRadioIdx = prev.SavedRadioStationIndex;
-                AudioEngine.Stop();
+                PlaybackBackend.Stop();
                 CleanupAnnouncementFiles(prev.CleanupPaths);
             }
             else
@@ -443,14 +443,14 @@ public sealed partial class StateMachine
             DisplayManager.NotifyActivity(currentTime);
             var boosted = Math.Max(prevVol, cfg.Announcement.MinVolume);
             _appliedHardwareLimit = cfg.Volume.MaxHardwareLimit;
-            AudioEngine.SetVirtualVolume(boosted, _appliedHardwareLimit);
+            PlaybackBackend.SetVirtualVolume(boosted, _appliedHardwareLimit);
 
             var cleanFiles = (audioFiles ?? []).Where(f => !string.IsNullOrWhiteSpace(f)).Select(f => f.Trim()).ToList();
             string phase;
             double audioFinishedAt;
             if (cleanFiles.Count > 0)
             {
-                AudioEngine.LoadAlbumFiles(cleanFiles, 0, 0.0);
+                PlaybackBackend.LoadAlbumFiles(cleanFiles, 0, 0.0);
                 phase = "playing";
                 audioFinishedAt = 0.0;
             }
@@ -511,7 +511,7 @@ public sealed partial class StateMachine
                 CleanupAnnouncementFiles(_announcement.CleanupPaths);
                 var prevVol = _announcement.PreviousVirtualVolume;
                 _announcement = null;
-                AudioEngine.Stop();
+                PlaybackBackend.Stop();
                 StartAlarm(alarm, currentTime, isTest: true, overridePreviousVolume: prevVol);
             }
             else
@@ -532,10 +532,10 @@ public sealed partial class StateMachine
             if (_activeAlarm.SnoozeCount >= _activeAlarm.Alarm.MaxSnoozeCount) return false;
 
             DisplayManager.NotifyActivity(currentTime);
-            AudioEngine.ClearLoop();
-            AudioEngine.Stop();
+            PlaybackBackend.ClearLoop();
+            PlaybackBackend.Stop();
             _appliedHardwareLimit = ConfigManager.GetConfig().Volume.MaxHardwareLimit;
-            AudioEngine.SetVirtualVolume(_activeAlarm.PreviousVirtualVolume, _appliedHardwareLimit);
+            PlaybackBackend.SetVirtualVolume(_activeAlarm.PreviousVirtualVolume, _appliedHardwareLimit);
 
             _activeAlarm.State = "snoozed";
             _activeAlarm.SnoozeCount += 1;
@@ -554,12 +554,12 @@ public sealed partial class StateMachine
             var active = _activeAlarm;
             _activeAlarm = null;
             DisplayManager.NotifyActivity(currentTime);
-            AudioEngine.ClearLoop();
-            AudioEngine.Stop();
+            PlaybackBackend.ClearLoop();
+            PlaybackBackend.Stop();
 
             _appliedHardwareLimit = ConfigManager.GetConfig().Volume.MaxHardwareLimit;
             VolumeVal = active.PreviousVirtualVolume;
-            AudioEngine.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
+            PlaybackBackend.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
             MaybeEmitStatusSnapshot(currentTime);
             return true;
         }
@@ -635,7 +635,7 @@ public sealed partial class StateMachine
                     }
                     else if (IsPlaying)
                     {
-                        var posNow = AudioEngine.GetTimePos();
+                        var posNow = PlaybackBackend.GetTimePos();
                         if (posNow.HasValue) SavedTimePos = Math.Max(0.0, posNow.Value);
                     }
                     StatisticsManager.EndAlbumSession(currentTime, SavedTimePos, Duration);
@@ -659,7 +659,7 @@ public sealed partial class StateMachine
                         var cfg = ConfigManager.GetConfig();
                         if (!cfg.Radio.Enabled)
                         {
-                            AudioEngine.Stop();
+                            PlaybackBackend.Stop();
                             IsPlaying = false;
                             RadioState = "error";
                             ErrorMessage = "Webradio ist gerade ausgeschaltet.";
@@ -670,7 +670,7 @@ public sealed partial class StateMachine
                         }
 
                         _appliedHardwareLimit = cfg.Volume.MaxHardwareLimit;
-                        AudioEngine.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
+                        PlaybackBackend.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
                         StartRadioStation(0, currentTime, resetRetries: true);
                         StatisticsManager.StartAlbumSession(album, 0, 0.0, currentTime, IsPlaying);
                         MaybeEmitStatusSnapshot(currentTime);
@@ -700,19 +700,19 @@ public sealed partial class StateMachine
                     _lastAudiobookSaveTime = currentTime;
 
                     _appliedHardwareLimit = ConfigManager.GetConfig().Volume.MaxHardwareLimit;
-                    AudioEngine.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
+                    PlaybackBackend.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
 
                     if (resumeIdx > 0 || resumePos > 0.0)
-                        AudioEngine.LoadAlbumFiles(album.Files, resumeIdx, resumePos);
+                        PlaybackBackend.LoadAlbumFiles(album.Files, resumeIdx, resumePos);
                     else
-                        AudioEngine.LoadAlbumFiles(album.Files);
+                        PlaybackBackend.LoadAlbumFiles(album.Files);
 
                     IsPlaying = true;
                     StatisticsManager.StartAlbumSession(album, resumeIdx, resumePos, currentTime, isPlaying: true);
                 }
                 else
                 {
-                    if (CurrentAlbum is not null) AudioEngine.Stop();
+                    if (CurrentAlbum is not null) PlaybackBackend.Stop();
                     ResetRadioState();
                     CurrentTag = null;
                     CurrentAlbum = null;
@@ -751,11 +751,11 @@ public sealed partial class StateMachine
                         SavedTimePos = rewound;
                         TimePos = rewound;
                         _lastPollTime = 0.0;
-                        AudioEngine.LoadAlbumFiles(CurrentAlbum.Files, SavedTrackIndex, rewound);
+                        PlaybackBackend.LoadAlbumFiles(CurrentAlbum.Files, SavedTrackIndex, rewound);
                     }
                     else
                     {
-                        AudioEngine.Play();
+                        PlaybackBackend.Play();
                     }
                     IsPlaying = true;
                     if (CurrentAlbum.Audiobook) _lastAudiobookSaveTime = currentTime;
@@ -819,7 +819,7 @@ public sealed partial class StateMachine
                 DisplayManager.Wake();
                 if (IsPlaying)
                 {
-                    AudioEngine.Stop();
+                    PlaybackBackend.Stop();
                     IsPlaying = false;
                 }
             }
@@ -853,15 +853,15 @@ public sealed partial class StateMachine
                 if (_announcement is not null)
                 {
                     var boosted = Math.Max(_announcement.PreviousVirtualVolume, cfg.Announcement.MinVolume);
-                    AudioEngine.SetVirtualVolume(boosted, _appliedHardwareLimit);
+                    PlaybackBackend.SetVirtualVolume(boosted, _appliedHardwareLimit);
                 }
                 else if (_activeAlarm is { State: "ringing" })
                 {
-                    AudioEngine.SetVirtualVolume(_activeAlarm.LastFadeVolume, _appliedHardwareLimit);
+                    PlaybackBackend.SetVirtualVolume(_activeAlarm.LastFadeVolume, _appliedHardwareLimit);
                 }
                 else
                 {
-                    AudioEngine.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
+                    PlaybackBackend.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
                 }
             }
 
@@ -889,7 +889,7 @@ public sealed partial class StateMachine
                     if (_announcementLastPoll == 0.0 || (currentTime - _announcementLastPoll) >= 0.2)
                     {
                         _announcementLastPoll = currentTime;
-                        var st = AudioEngine.PollStatus(0.0);
+                        var st = PlaybackBackend.PollStatus(0.0);
                         if (st.EofReached || st.IdleActive || (currentTime - ann.StartedAt) > 120.0)
                         {
                             ann.Phase = "holding";
@@ -949,7 +949,7 @@ public sealed partial class StateMachine
                 {
                     RadioState = "connecting";
                     _radioConnectStartedAt = currentTime;
-                    AudioEngine.LoadStream(station.StreamUrl, cfg.Radio.ConnectTimeoutSeconds);
+                    PlaybackBackend.LoadStream(station.StreamUrl, cfg.Radio.ConnectTimeoutSeconds);
                 }
             }
 
@@ -962,7 +962,7 @@ public sealed partial class StateMachine
                 return;
 
             _lastPollTime = currentTime;
-            var status = AudioEngine.PollStatus(SavedTimePos);
+            var status = PlaybackBackend.PollStatus(SavedTimePos);
 
             if (isRadio && CurrentAlbum is not null)
             {
@@ -1021,7 +1021,7 @@ public sealed partial class StateMachine
             {
                 if (IsPlaying)
                 {
-                    AudioEngine.Stop();
+                    PlaybackBackend.Stop();
                     IsPlaying = false;
                     RadioState = "paused";
                     _radioNextReconnectTime = 0.0;
@@ -1048,14 +1048,14 @@ public sealed partial class StateMachine
                 }
                 else
                 {
-                    AudioEngine.Pause();
+                    PlaybackBackend.Pause();
                     IsPlaying = false;
                     StatisticsManager.OnPlaybackPaused(currentTime, TimePos, Duration);
                 }
             }
             else
             {
-                AudioEngine.Play();
+                PlaybackBackend.Play();
                 IsPlaying = true;
                 if (CurrentAlbum is not null)
                 {
@@ -1109,11 +1109,11 @@ public sealed partial class StateMachine
             if (trackTarget != prevIdx)
                 StatisticsManager.OnTrackSkipped(trackTarget, currentTime, TimePos, Duration, wasPlaying);
 
-            var plCount = AudioEngine.GetPlaylistCount();
-            if (AudioEngine.IsProcessRunning && plCount.HasValue && plCount.Value != album.Files.Count)
-                AudioEngine.LoadAlbumFiles(album.Files, trackTarget);
+            var plCount = PlaybackBackend.GetPlaylistCount();
+            if (PlaybackBackend.IsRunning && plCount.HasValue && plCount.Value != album.Files.Count)
+                PlaybackBackend.LoadAlbumFiles(album.Files, trackTarget);
             else
-                AudioEngine.SelectTrack(trackTarget, album.Files.Count);
+                PlaybackBackend.SelectTrack(trackTarget, album.Files.Count);
 
             IsPlaying = true;
             SavedTrackIndex = trackTarget;
@@ -1144,7 +1144,7 @@ public sealed partial class StateMachine
             var clamped = Math.Max(0.0, targetSeconds);
             TimePos = clamped;
             SavedTimePos = clamped;
-            AudioEngine.SeekAbsolute(clamped);
+            PlaybackBackend.SeekAbsolute(clamped);
             PersistAudiobookProgress(now);
             StatisticsManager.OnPositionChanged(TimePos, Duration, now, IsPlaying);
         }
@@ -1243,9 +1243,9 @@ public sealed partial class StateMachine
                 VolumeVal = Math.Clamp(explicitVirtualVolume.Value, 0.0, 100.0);
 
             var radioPlaying = IsRadioActive() && IsPlaying && !IsAnnouncementActive() && !IsAlarmActive();
-            AudioEngine.ApplyNormalizationConfig(cfg.AudioNormalization, isRadioActive: radioPlaying);
+            PlaybackBackend.ApplyNormalizationConfig(cfg.AudioNormalization, isRadioActive: radioPlaying);
             _appliedHardwareLimit = cfg.Volume.MaxHardwareLimit;
-            AudioEngine.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
+            PlaybackBackend.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
         }
     }
 
@@ -1280,7 +1280,7 @@ public sealed partial class StateMachine
                 TimePos = 0.0;
                 if (IsPlaying && CurrentAlbum.Files.Count > 0)
                 {
-                    AudioEngine.LoadAlbumFiles(CurrentAlbum.Files, 0, 0.0);
+                    PlaybackBackend.LoadAlbumFiles(CurrentAlbum.Files, 0, 0.0);
                     _lastPollTime = 0.0;
                     StatisticsManager.OnPlaybackResumed(CurrentAlbum, 0, 0.0, currentTime);
                 }
@@ -1310,7 +1310,7 @@ public sealed partial class StateMachine
                               string.Equals(Path.GetFullPath(CurrentAlbum.Path), cleanPath, StringComparison.OrdinalIgnoreCase);
             if (!matchesId && !matchesPath) return false;
 
-            AudioEngine.Stop();
+            PlaybackBackend.Stop();
             IsPlaying = false;
             ResetRadioState();
             CurrentAlbum = null;
@@ -1336,14 +1336,14 @@ public sealed partial class StateMachine
             {
                 CleanupAnnouncementFiles(_announcement.CleanupPaths);
                 _announcement = null;
-                AudioEngine.Stop();
+                PlaybackBackend.Stop();
             }
             if (_activeAlarm is not null)
             {
                 VolumeVal = _activeAlarm.PreviousVirtualVolume;
                 _activeAlarm = null;
-                AudioEngine.ClearLoop();
-                AudioEngine.Stop();
+                PlaybackBackend.ClearLoop();
+                PlaybackBackend.Stop();
             }
             if (CurrentAlbum is not null)
             {
@@ -1406,7 +1406,7 @@ public sealed partial class StateMachine
         TrackAlbum = album.Titel;
 
         var cfg = ConfigManager.GetConfig();
-        if (AudioEngine.LoadStream(station.StreamUrl, cfg.Radio.ConnectTimeoutSeconds))
+        if (PlaybackBackend.LoadStream(station.StreamUrl, cfg.Radio.ConnectTimeoutSeconds))
         {
             RadioState = "connecting";
             IsPlaying = true;
@@ -1451,7 +1451,7 @@ public sealed partial class StateMachine
                 }
                 else
                 {
-                    AudioEngine.Stop();
+                    PlaybackBackend.Stop();
                     IsPlaying = false;
                     RadioState = "error";
                     RadioErrorMessage = "Sender schläft gerade oder kein WLAN.";
@@ -1496,19 +1496,19 @@ public sealed partial class StateMachine
         {
             if (CurrentAlbum.IsRadio)
             {
-                AudioEngine.Stop();
+                PlaybackBackend.Stop();
                 RadioState = "paused";
                 _radioNextReconnectTime = 0.0;
                 StatisticsManager.OnPlaybackPaused(now, TimePos, 0.0);
             }
             else
             {
-                var posNow = AudioEngine.GetTimePos();
-                var idxNow = AudioEngine.GetPlaylistPos();
-                var pathNow = AudioEngine.GetMediaPath();
+                var posNow = PlaybackBackend.GetTimePos();
+                var idxNow = PlaybackBackend.GetPlaylistPos();
+                var pathNow = PlaybackBackend.GetMediaPath();
                 if (posNow.HasValue) SavedTimePos = Math.Max(0.0, posNow.Value);
                 SavedTrackIndex = ResolveTrackIndex(CurrentAlbum, idxNow ?? SavedTrackIndex, pathNow);
-                AudioEngine.Pause();
+                PlaybackBackend.Pause();
                 PersistAudiobookProgress(now);
                 StatisticsManager.OnPlaybackPaused(now, SavedTimePos, Duration);
             }
@@ -1575,8 +1575,8 @@ public sealed partial class StateMachine
                 return;
             }
 
-            if (delta >= 0) AudioEngine.NextTrack();
-            else AudioEngine.PrevTrack();
+            if (delta >= 0) PlaybackBackend.NextTrack();
+            else PlaybackBackend.PrevTrack();
 
             if (CurrentAlbum is not null)
             {
@@ -1598,11 +1598,11 @@ public sealed partial class StateMachine
             if (ControlsLocked(now)) return;
             var cfg = ConfigManager.GetConfig();
             _appliedHardwareLimit = cfg.Volume.MaxHardwareLimit;
-            AudioEngine.MaxHardwareLimit = _appliedHardwareLimit;
-            AudioEngine.VirtualVolume = VolumeVal;
+            PlaybackBackend.MaxHardwareLimit = _appliedHardwareLimit;
+            PlaybackBackend.VirtualVolume = VolumeVal;
             VolumeVal = Math.Clamp(VolumeVal + delta, 0.0, 100.0);
             cfg.Volume.CurrentVirtualVolume = (int)Math.Round(VolumeVal);
-            AudioEngine.AddVolume(delta);
+            PlaybackBackend.AddVolume(delta);
             MaybeEmitStatusSnapshot(now);
         }
     }
@@ -1613,8 +1613,8 @@ public sealed partial class StateMachine
         if (_activeAlarm is not null)
         {
             prevVol = _activeAlarm.PreviousVirtualVolume;
-            AudioEngine.ClearLoop();
-            AudioEngine.Stop();
+            PlaybackBackend.ClearLoop();
+            PlaybackBackend.Stop();
         }
         else
         {
@@ -1657,8 +1657,8 @@ public sealed partial class StateMachine
         var initialVol = active.Alarm.FadeInSeconds <= 0 ? targetVol : Math.Min(5.0, targetVol);
         active.LastFadeVolume = initialVol;
         active.RingStartedAt = now;
-        AudioEngine.SetVirtualVolume(initialVol, _appliedHardwareLimit);
-        AudioEngine.LoadAlarmFile(soundPath, loop: true);
+        PlaybackBackend.SetVirtualVolume(initialVol, _appliedHardwareLimit);
+        PlaybackBackend.LoadAlarmFile(soundPath, loop: true);
     }
 
     private void UpdateActiveAlarm(double currentTime)
@@ -1687,7 +1687,7 @@ public sealed partial class StateMachine
                 if (Math.Abs(desired - active.LastFadeVolume) >= 0.5)
                 {
                     active.LastFadeVolume = desired;
-                    AudioEngine.SetVirtualVolume(desired, _appliedHardwareLimit);
+                    PlaybackBackend.SetVirtualVolume(desired, _appliedHardwareLimit);
                 }
             }
             return;
@@ -1710,12 +1710,12 @@ public sealed partial class StateMachine
         _announcement = null;
         _announcementLastPoll = 0.0;
 
-        if (stopAudio) AudioEngine.Stop();
+        if (stopAudio) PlaybackBackend.Stop();
 
         var cfg = ConfigManager.GetConfig();
         _appliedHardwareLimit = cfg.Volume.MaxHardwareLimit;
         VolumeVal = ann.PreviousVirtualVolume;
-        AudioEngine.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
+        PlaybackBackend.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
         CleanupAnnouncementFiles(ann.CleanupPaths);
 
         if (_pendingAlarm is not null)
@@ -1755,7 +1755,7 @@ public sealed partial class StateMachine
             SavedTimePos = targetPos;
             TimePos = targetPos;
             _lastPollTime = 0.0;
-            AudioEngine.LoadAlbumFiles(CurrentAlbum.Files, targetIdx, targetPos);
+            PlaybackBackend.LoadAlbumFiles(CurrentAlbum.Files, targetIdx, targetPos);
             IsPlaying = true;
             if (CurrentAlbum.Audiobook) _lastAudiobookSaveTime = currentTime;
             StatisticsManager.OnPlaybackResumed(CurrentAlbum, targetIdx, targetPos, currentTime);

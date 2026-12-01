@@ -7,70 +7,28 @@ using JukePI.Shared.Dtos;
 
 namespace JukePI.Pi.Core;
 
-public sealed record PlaybackStatus(
-    double TimePos = 0.0,
-    double Duration = 0.0,
-    int PlaylistPos = 0,
-    string? MediaTitle = null,
-    string? Artist = null,
-    string? Album = null,
-    double Volume = 35.0,
-    bool Paused = false,
-    string? IcyTitle = null,
-    bool PausedForCache = false,
-    bool IdleActive = false,
-    bool EofReached = false,
-    string? MediaPath = null);
-
-public interface IAudioEngine
-{
-    int StartupVolume { get; }
-    double VirtualVolume { get; set; }
-    int MaxHardwareLimit { get; set; }
-    AudioNormalizationConfigDto NormalizationConfig { get; set; }
-    bool IsProcessRunning { get; }
-
-    bool Start();
-    void StopProcess();
-    void LoadAlbumFiles(IReadOnlyList<string> files, int startIndex = 0, double startTimePos = 0.0);
-    bool LoadAlarmFile(string filePath, bool loop = true);
-    void ClearLoop();
-    bool LoadStream(string url, int connectTimeoutSeconds = 10);
-    void Play();
-    void Pause();
-    void Stop();
-    void NextTrack();
-    void PrevTrack();
-    bool SelectTrack(int index, int? playlistCount = null);
-    void SeekAbsolute(double targetSeconds);
-    double SetVirtualVolume(double virtualVolume, int? maxHardwareLimit = null);
-    double AddVolume(int delta);
-    void ApplyNormalizationConfig(AudioNormalizationConfigDto config, bool isRadioActive = false, bool force = false);
-    PlaybackStatus PollStatus(double fallbackTimePos = 0.0);
-    int? GetPlaylistCount();
-    double? GetTimePos();
-    int? GetPlaylistPos();
-    string? GetMediaPath();
-}
-
 /// <summary>
-/// Controls audio playback exclusively through an external mpv IPC Unix socket.
+/// Controls local audio and web-radio playback exclusively through an external mpv IPC Unix socket.
 /// </summary>
-public sealed class MpvAudioEngine : IAudioEngine
+public sealed class MpvPlaybackBackend : IPlaybackBackend
 {
     private readonly object _lock = new();
     private Process? _process;
     private Dictionary<string, string> _appliedReplayGainProps;
     private string _activeAudioFilter = string.Empty;
+    private PlaybackStatus? _lastObservedState;
 
+    public string BackendName => "mpv";
     public string SocketPath { get; }
     public int StartupVolume { get; }
     public double VirtualVolume { get; set; }
     public int MaxHardwareLimit { get; set; }
     public AudioNormalizationConfigDto NormalizationConfig { get; set; }
-    public bool IsProcessRunning => _process is { HasExited: false };
+    public bool IsRunning => _process is { HasExited: false };
 
-    public MpvAudioEngine(
+    public event Action<PlaybackStatus>? StateChanged;
+
+    public MpvPlaybackBackend(
         string? socketPath = null,
         int startupVolume = 35,
         int maxHardwareLimit = 100,
@@ -112,18 +70,10 @@ public sealed class MpvAudioEngine : IAudioEngine
     }
 
     public static double VirtualToRealVolume(double virtualVolume, int maxHardwareLimit)
-    {
-        var clampedVirtual = Math.Clamp(virtualVolume, 0.0, 100.0);
-        var clampedLimit = Math.Clamp(maxHardwareLimit, 1, 100);
-        return Math.Round(clampedVirtual * (clampedLimit / 100.0), 2);
-    }
+        => VolumeScaler.VirtualToRealVolume(virtualVolume, maxHardwareLimit);
 
     public static double RealToVirtualVolume(double realVolume, int maxHardwareLimit)
-    {
-        var clampedLimit = Math.Clamp(maxHardwareLimit, 1, 100);
-        var clampedReal = Math.Clamp(realVolume, 0.0, clampedLimit);
-        return Math.Round((clampedReal / clampedLimit) * 100.0, 2);
-    }
+        => VolumeScaler.RealToVirtualVolume(realVolume, maxHardwareLimit);
 
     public bool Start()
     {
@@ -181,7 +131,7 @@ public sealed class MpvAudioEngine : IAudioEngine
         }
     }
 
-    public void StopProcess()
+    public void StopBackend()
     {
         lock (_lock)
         {
@@ -412,7 +362,7 @@ public sealed class MpvAudioEngine : IAudioEngine
         var clampedPos = Math.Max(0.0, startTimePos);
 
         LoadPlaylistEntries(files);
-        if (IsProcessRunning)
+        if (IsRunning)
         {
             var loadedCount = GetPlaylistCount();
             if (loadedCount.HasValue && loadedCount.Value != files.Count)
@@ -426,7 +376,7 @@ public sealed class MpvAudioEngine : IAudioEngine
         if (clampedPos > 0.0)
         {
             var resp = SendCommand(["seek", clampedPos, "absolute"]);
-            if (IsProcessRunning && !IsSuccessReply(resp))
+            if (IsRunning && !IsSuccessReply(resp))
             {
                 var deadline = Environment.TickCount64 + 500;
                 while (Environment.TickCount64 < deadline)
@@ -513,7 +463,7 @@ public sealed class MpvAudioEngine : IAudioEngine
 
     public PlaybackStatus PollStatus(double fallbackTimePos = 0.0)
     {
-        return new PlaybackStatus(
+        var status = new PlaybackStatus(
             TimePos: ReadDouble("time-pos", fallbackTimePos),
             Duration: ReadDouble("duration", 0.0),
             PlaylistPos: ReadInt("playlist-pos", 0),
@@ -527,6 +477,31 @@ public sealed class MpvAudioEngine : IAudioEngine
             IdleActive: ReadBool("idle-active", false),
             EofReached: ReadBool("eof-reached", false),
             MediaPath: ReadString("path"));
+
+        NotifyIfStateChanged(status);
+        return status;
+    }
+
+    private void NotifyIfStateChanged(PlaybackStatus status)
+    {
+        bool changed;
+        lock (_lock)
+        {
+            var prev = _lastObservedState;
+            changed = prev is null ||
+                prev.Paused != status.Paused ||
+                prev.PlaylistPos != status.PlaylistPos ||
+                prev.IdleActive != status.IdleActive ||
+                prev.EofReached != status.EofReached ||
+                !string.Equals(prev.MediaTitle, status.MediaTitle, StringComparison.Ordinal) ||
+                !string.Equals(prev.IcyTitle, status.IcyTitle, StringComparison.Ordinal);
+
+            if (changed)
+                _lastObservedState = status;
+        }
+
+        if (changed)
+            StateChanged?.Invoke(status);
     }
 
     private double ReadDouble(string prop, double fallback)

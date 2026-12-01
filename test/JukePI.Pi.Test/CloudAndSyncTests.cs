@@ -23,16 +23,18 @@ public sealed class CloudAndSyncTests : IDisposable
             => Task.FromResult(handler(request));
     }
 
-    private sealed class NoopAudioEngine : IAudioEngine
+    private sealed class NoopPlaybackBackend : IPlaybackBackend
     {
+        public string BackendName => "noop";
         public int StartupVolume { get; set; } = 35;
         public int MaxHardwareLimit { get; set; } = 100;
         public double VirtualVolume { get; set; } = 35.0;
         public JukePI.Shared.Dtos.AudioNormalizationConfigDto NormalizationConfig { get; set; } = new();
-        public bool IsProcessRunning => true;
+        public bool IsRunning => true;
+        public event Action<PlaybackStatus>? StateChanged { add { } remove { } }
         public bool Start() => true;
-        public void StopProcess() { }
-        public double SetVirtualVolume(double v, int? max = null) { VirtualVolume = v; return v; }
+        public void StopBackend() { }
+        public double SetVirtualVolume(double v, int? max = null) { VirtualVolume = v; return VolumeScaler.VirtualToRealVolume(v, max ?? MaxHardwareLimit); }
         public double AddVolume(int delta) => SetVirtualVolume(VirtualVolume + delta);
         public void ApplyNormalizationConfig(JukePI.Shared.Dtos.AudioNormalizationConfigDto config, bool isRadioActive = false, bool force = false) { NormalizationConfig = config; }
         public void LoadAlbumFiles(IReadOnlyList<string> files, int startIndex = 0, double startTimePos = 0.0) { }
@@ -104,7 +106,7 @@ public sealed class CloudAndSyncTests : IDisposable
         var fsm = new StateMachine(
             cfgMgr,
             lib,
-            new NoopAudioEngine(),
+            new NoopPlaybackBackend(),
             alarmManager: new AlarmManager(Path.Combine(_tempRoot, "alarms.json"), Path.Combine(_tempRoot, "alarms")),
             announcementManager: new AnnouncementManager(Path.Combine(_tempRoot, "ann"), Path.Combine(_tempRoot, "piper")));
 

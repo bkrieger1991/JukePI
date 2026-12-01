@@ -40,7 +40,7 @@ public sealed partial class RfidSimulatorViewModel : ObservableObject, IDisposab
     private readonly StateMachine _stateMachine;
     private readonly RfidService _rfidService;
     private readonly SimulatedRfidReader? _simulatedReader;
-    private readonly IAudioEngine _audioEngine;
+    private readonly IPlaybackBackend _playbackBackend;
     private readonly DispatcherTimer? _statusTimer;
 
     public ObservableCollection<SimulatedCardViewModel> Cards { get; } = [];
@@ -58,14 +58,14 @@ public sealed partial class RfidSimulatorViewModel : ObservableObject, IDisposab
         StateMachine stateMachine,
         RfidService rfidService,
         SimulatedRfidReader? simulatedReader,
-        IAudioEngine audioEngine,
+        IPlaybackBackend playbackBackend,
         bool startTimer = true)
     {
         _libraryScanner = libraryScanner;
         _stateMachine = stateMachine;
         _rfidService = rfidService;
         _simulatedReader = simulatedReader;
-        _audioEngine = audioEngine;
+        _playbackBackend = playbackBackend;
         MusicDirPath = libraryScanner.MusicDir;
 
         ReloadCards();
@@ -136,11 +136,13 @@ public sealed partial class RfidSimulatorViewModel : ObservableObject, IDisposab
                             string.Equals(card.TagId, currentUid, StringComparison.OrdinalIgnoreCase);
         }
 
-        var mpvStatus = _audioEngine.IsProcessRunning ? "mpv aktiv" : "mpv nicht gestartet (UI-Testmodus)";
+        var backendStatus = _playbackBackend.IsRunning
+            ? $"{_playbackBackend.BackendName} aktiv"
+            : $"{_playbackBackend.BackendName} nicht gestartet (UI-Testmodus)";
         var readerMode = _simulatedReader is not null && !UseInstantMode
             ? "SimulatedRfidReader (1,2s Debounce aktiv)"
             : "Direktmodus (ohne Debounce)";
-        ReaderStatusText = $"{readerMode} • {mpvStatus}";
+        ReaderStatusText = $"{readerMode} • {backendStatus}";
     }
 
     public bool PlaceCardByOneBasedIndex(int oneBasedIndex)

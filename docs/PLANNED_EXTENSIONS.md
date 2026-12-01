@@ -299,7 +299,7 @@ Needed for a clean public release (small tasks, Phase 6):
 | 0 | Documentation baseline: sync `PROJECT.md`/`INSTALL.md` with the real C# layout, test counts (`27 + 88 + 18 = 133`), commands | — | ☑ |
 | 1 | SQLite default + optional PostgreSQL (F7) — `27 + 101 + 18 = 146` tests | 0 | ☑ |
 | 2 | Auth abstraction: local accounts + optional OIDC (F3) — `27 + 112 + 18 = 157` tests | 1 | ☑ |
-| 3 | Playback backend abstraction (`IPlaybackBackend`) refactor, no behavior change | 0 | ☐ |
+| 3 | Playback backend abstraction (`IPlaybackBackend`) refactor, no behavior change — `31 + 112 + 18 = 161` tests | 0 | ☑ |
 | 4 | Sleep timer (F6) | 3 | ☐ |
 | 5 | Tile toggle + on-device library browser (F2) | 3 | ☐ |
 | 6 | USB RFID reader support (F4) | 0 | ☐ |

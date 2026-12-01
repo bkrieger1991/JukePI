@@ -254,7 +254,7 @@ The Raspberry Pi runs **no local web server, no SMB share, and no local TLS cert
 - **Hardware & Groups:** Enables SPI/audio (`dtparam=spi=on`, `dtparam=audio=on`), adds `jukepi` to `spi,gpio,audio,input,video,render,netdev,tty`, and configures passwordless maintenance in `/etc/sudoers.d/jukepi` (`systemctl reboot`, `systemctl poweroff`, `systemctl restart jukepi.service`).
 
 ### 3.5 Audio Subsystem, ReplayGain 2.0 & Local Alarms
-- **Headless `mpv` IPC:** Audio is played exclusively by `mpv` over `/tmp/mpvsocket` (`MpvAudioEngine`) via the onboard 3.5mm jack.
+- **Headless `mpv` IPC:** Audio is played exclusively by `mpv` over `/tmp/mpvsocket` (`MpvPlaybackBackend` implementing `IPlaybackBackend`) via the onboard 3.5mm jack.
 - **ReplayGain 2.0:** Uses `mpv`'s built-in ReplayGain engine (`-18.0 LUFS` target, `audio_normalization` in `/opt/jukepi/config.json`) and `dynaudnorm` leveling for web radio streams — zero extra dependencies on the Pi.
 - **Local Alarm Ringtones (`alarms/`):** Place `.mp3` ringtone files into `alarms/` in the repository root. `.\deploy.ps1` syncs them to `/var/lib/jukepi/alarms/`; the Pi reports available ringtones to the Cloud in `DEVICE_HELLO` so parents can select them in **Wecker**. Alarms are persisted locally in `/opt/jukepi/alarms.json` and trigger reliably even offline.
 
@@ -362,11 +362,11 @@ dotnet publish src/JukePI.DesktopImporter/JukePI.DesktopImporter.csproj -c Relea
 
 ### 4.4 Running All Automated Test Suites
 ```powershell
-# Run all three .NET 10 xUnit suites via solution (157 tests total)
+# Run all three .NET 10 xUnit suites via solution (161 tests total)
 dotnet test JukePI.sln
 
 # Or run each suite individually:
-# 1. Raspberry Pi Appliance & Cloud Agent (27 tests)
+# 1. Raspberry Pi Appliance & Cloud Agent (31 tests)
 dotnet test test/JukePI.Pi.Test
 
 # 2. Cloud Server & Blazor WebApp (112 tests; Postgres integration test runs when JUKEPI_TEST_POSTGRES_CONNECTION is set)

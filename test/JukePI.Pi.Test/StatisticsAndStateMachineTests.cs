@@ -8,13 +8,14 @@ namespace JukePI.Pi.Test;
 
 public sealed class StatisticsAndStateMachineTests : IDisposable
 {
-    private sealed class FakeAudioEngine : IAudioEngine
+    private sealed class FakePlaybackBackend : IPlaybackBackend
     {
+        public string BackendName => "fake";
         public int StartupVolume { get; set; } = 35;
         public int MaxHardwareLimit { get; set; } = 100;
         public double VirtualVolume { get; set; } = 35.0;
         public JukePI.Shared.Dtos.AudioNormalizationConfigDto NormalizationConfig { get; set; } = new();
-        public bool IsProcessRunning { get; set; } = true;
+        public bool IsRunning { get; set; } = true;
         public PlaybackStatus NextStatus { get; set; } = new(TimePos: 0.0, Duration: 120.0, PlaylistPos: 0, Paused: false);
         public List<string> LoadedAlbums { get; } = [];
         public List<string> LoadedStreams { get; } = [];
@@ -22,13 +23,15 @@ public sealed class StatisticsAndStateMachineTests : IDisposable
         public int StopCount { get; private set; }
         public int PlaylistCount { get; set; }
 
-        public bool Start() { IsProcessRunning = true; return true; }
-        public void StopProcess() { IsProcessRunning = false; }
+        public event Action<PlaybackStatus>? StateChanged { add { } remove { } }
+
+        public bool Start() { IsRunning = true; return true; }
+        public void StopBackend() { IsRunning = false; }
         public double SetVirtualVolume(double virtualVolume, int? maxHardwareLimit = null)
         {
             if (maxHardwareLimit.HasValue) MaxHardwareLimit = maxHardwareLimit.Value;
             VirtualVolume = Math.Clamp(virtualVolume, 0.0, 100.0);
-            return MpvAudioEngine.VirtualToRealVolume(VirtualVolume, MaxHardwareLimit);
+            return VolumeScaler.VirtualToRealVolume(VirtualVolume, MaxHardwareLimit);
         }
         public double AddVolume(int delta) => SetVirtualVolume(VirtualVolume + delta);
         public void ApplyNormalizationConfig(JukePI.Shared.Dtos.AudioNormalizationConfigDto config, bool isRadioActive = false, bool force = false) { NormalizationConfig = config; }
@@ -94,7 +97,7 @@ public sealed class StatisticsAndStateMachineTests : IDisposable
         try { Directory.Delete(_tempRoot, recursive: true); } catch { }
     }
 
-    private (StateMachine fsm, FakeAudioEngine audio, LibraryScanner lib, ConfigManager cfg, AlarmManager alarm) BuildHarness()
+    private (StateMachine fsm, FakePlaybackBackend audio, LibraryScanner lib, ConfigManager cfg, AlarmManager alarm) BuildHarness()
     {
         var musicDir = Path.Combine(_tempRoot, "music");
         Directory.CreateDirectory(musicDir);
@@ -119,7 +122,7 @@ public sealed class StatisticsAndStateMachineTests : IDisposable
         var lib = new LibraryScanner(musicDir);
         lib.Scan();
 
-        var audio = new FakeAudioEngine();
+        var audio = new FakePlaybackBackend();
         var display = new FakeDisplayManager();
         var stats = new StatisticsManager();
         var alarmDir = Path.Combine(_tempRoot, "alarms");
@@ -279,5 +282,25 @@ public sealed class StatisticsAndStateMachineTests : IDisposable
         Assert.True(vm.IsPlayerVisible);
         Assert.Equal("KÜNSTLER", vm.TrackArtistDisplay);
         Assert.True(vm.CanOpenTrackList);
+    }
+
+    [Fact]
+    public void StateMachine_DependsOnlyOnIPlaybackBackend_AndAppliesHardwareVolumeLimit()
+    {
+        var ctorParams = typeof(StateMachine).GetConstructors()
+            .SelectMany(c => c.GetParameters())
+            .Select(p => p.ParameterType)
+            .ToList();
+        Assert.Contains(typeof(IPlaybackBackend), ctorParams);
+        Assert.DoesNotContain(typeof(MpvPlaybackBackend), ctorParams);
+
+        var (fsm, backend, _, cfgMgr, _) = BuildHarness();
+        cfgMgr.UpdateFromJson("""{ "volume": { "max_hardware_limit": 50 } }""");
+
+        var realVol = fsm.SetVirtualVolume(80.0);
+        Assert.Equal(40.0, realVol);
+        Assert.Equal(40.0, fsm.GetRealVolume());
+        Assert.Equal(80.0, backend.VirtualVolume);
+        Assert.Equal(50, backend.MaxHardwareLimit);
     }
 }
