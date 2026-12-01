@@ -187,8 +187,8 @@ public sealed class PhaseC6UploadAndRadioTests : IClassFixture<WebAppIntegration
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var userA = new User { OidcSub = subA, Email = "c6a@test.de", DisplayName = "Mama C6" };
-            var userB = new User { OidcSub = subB, Email = "c6b@test.de", DisplayName = "Papa C6B" };
+            var userA = new User { AuthSubject = subA, Email = "c6a@test.de", DisplayName = "Mama C6" };
+            var userB = new User { AuthSubject = subB, Email = "c6b@test.de", DisplayName = "Papa C6B" };
             var hhA = new Household { Name = "C6 Haushalt A", StorageQuotaBytes = 500_000 }; // 500 KB quota for fast quota test
             var hhB = new Household { Name = "C6 Haushalt B" };
             var devA = new Device

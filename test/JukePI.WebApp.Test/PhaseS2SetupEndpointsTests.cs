@@ -32,7 +32,7 @@ public sealed class PhaseS2SetupEndpointsTests
 
         var user = new User
         {
-            OidcSub = $"kc|s2-{Guid.NewGuid():N}",
+            AuthSubject = $"kc|s2-{Guid.NewGuid():N}",
             Email = $"s2-{Guid.NewGuid():N}@test.de",
             DisplayName = "Elternteil S2"
         };

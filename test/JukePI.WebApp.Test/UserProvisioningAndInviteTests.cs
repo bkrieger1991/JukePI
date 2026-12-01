@@ -40,7 +40,7 @@ public sealed class UserProvisioningAndInviteTests
         Assert.False(result.JoinedViaInvite);
         Assert.Equal(HouseholdRole.Owner, result.Role);
         Assert.Equal(StorageOptions.DefaultQuota5GiB, result.ActiveHousehold.StorageQuotaBytes);
-        Assert.Equal("kc-user-mama-1", result.User.OidcSub);
+        Assert.Equal("kc-user-mama-1", result.User.AuthSubject);
 
         // Repeat login should reuse the existing user and household.
         var repeat = await service.EnsureUserProvisionedAsync(CreatePrincipal("kc-user-mama-1", "mama@example.com", "Mama Neu"));
@@ -72,7 +72,7 @@ public sealed class UserProvisioningAndInviteTests
         var result = await service.EnsureUserProvisionedAsync(principal);
         Assert.Equal("papa_kc", result.User.DisplayName);
         Assert.Equal("papa@example.com", result.User.Email);
-        Assert.Equal("f81d4fae-7dec-11d0-a765-00a0c91e6bf6", result.User.OidcSub);
+        Assert.Equal("f81d4fae-7dec-11d0-a765-00a0c91e6bf6", result.User.AuthSubject);
     }
 
     [Fact]

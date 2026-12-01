@@ -43,8 +43,9 @@ public sealed class UserProvisioningService : IUserProvisioningService
         string? pendingInviteToken = null,
         CancellationToken cancellationToken = default)
     {
-        var oidcSub = ExtractClaim(principal, "sub", ClaimTypes.NameIdentifier);
-        if (string.IsNullOrWhiteSpace(oidcSub))
+        var authProvider = ExtractClaim(principal, AuthClaimTypes.Provider) ?? AuthProviders.Oidc;
+        var authSubject = ExtractClaim(principal, "sub", ClaimTypes.NameIdentifier);
+        if (string.IsNullOrWhiteSpace(authSubject))
         {
             throw new UnauthorizedAccessException("Authenticated principal is missing required 'sub' claim.");
         }
@@ -62,20 +63,26 @@ public sealed class UserProvisioningService : IUserProvisioningService
         var user = await db.Users
             .Include(u => u.HouseholdMemberships)
             .ThenInclude(m => m.Household)
-            .FirstOrDefaultAsync(u => u.OidcSub == oidcSub, cancellationToken);
+            .FirstOrDefaultAsync(
+                u => u.AuthProvider == authProvider && u.AuthSubject == authSubject,
+                cancellationToken);
 
         if (user is null)
         {
             user = new User
             {
-                OidcSub = oidcSub,
+                AuthProvider = authProvider,
+                AuthSubject = authSubject,
                 Email = email,
                 DisplayName = displayName,
                 CreatedAt = now
             };
             db.Users.Add(user);
             isNewUser = true;
-            _logger.LogInformation("Provisioning new user for OIDC subject {OidcSub}", oidcSub);
+            _logger.LogInformation(
+                "Provisioning new user for {AuthProvider} subject {AuthSubject}",
+                authProvider,
+                authSubject);
         }
         else
         {

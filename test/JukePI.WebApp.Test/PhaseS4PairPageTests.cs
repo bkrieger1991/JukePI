@@ -57,7 +57,7 @@ public sealed class PhaseS4PairPageTests
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var provisioning = scope.ServiceProvider.GetRequiredService<IProvisioningService>();
 
-            var user = new User { OidcSub = sub, Email = "pair-s4@test.de", DisplayName = "Mama S4" };
+            var user = new User { AuthSubject = sub, Email = "pair-s4@test.de", DisplayName = "Mama S4" };
             var hh = new Household { Name = "Familie S4" };
             db.AddRange(user, hh);
             db.HouseholdMembers.Add(new HouseholdMember { Household = hh, User = user, Role = HouseholdRole.Owner });

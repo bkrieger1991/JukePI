@@ -358,7 +358,7 @@ public sealed class PhaseC3ServicesAndSyncTests : IClassFixture<WebAppIntegratio
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var user = new User { OidcSub = sub, Email = "ui@test.de", DisplayName = "Mama UI" };
+            var user = new User { AuthSubject = sub, Email = "ui@test.de", DisplayName = "Mama UI" };
             var hh = new Household { Name = "UI Test Haushalt" };
             db.AddRange(user, hh);
             db.HouseholdMembers.Add(new HouseholdMember { Household = hh, User = user, Role = HouseholdRole.Owner });

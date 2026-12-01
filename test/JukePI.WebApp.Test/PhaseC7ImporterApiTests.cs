@@ -30,7 +30,7 @@ public sealed class PhaseC7ImporterApiTests : IClassFixture<WebAppIntegrationTes
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var tokenService = scope.ServiceProvider.GetRequiredService<ICompanionTokenService>();
 
-        var user = new User { OidcSub = $"kc|c7-svc-{Guid.NewGuid():N}", Email = "c7@test.de", DisplayName = "Papa C7" };
+        var user = new User { AuthSubject = $"kc|c7-svc-{Guid.NewGuid():N}", Email = "c7@test.de", DisplayName = "Papa C7" };
         var hh = new Household { Name = "Haushalt C7 Service" };
         db.AddRange(user, hh);
         db.HouseholdMembers.Add(new HouseholdMember { Household = hh, User = user, Role = HouseholdRole.Owner });
@@ -76,8 +76,8 @@ public sealed class PhaseC7ImporterApiTests : IClassFixture<WebAppIntegrationTes
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var tokenService = scope.ServiceProvider.GetRequiredService<ICompanionTokenService>();
 
-            var userA = new User { OidcSub = $"kc|c7-a-{Guid.NewGuid():N}", Email = "c7a@test.de", DisplayName = "Mama C7A" };
-            var userB = new User { OidcSub = $"kc|c7-b-{Guid.NewGuid():N}", Email = "c7b@test.de", DisplayName = "Papa C7B" };
+            var userA = new User { AuthSubject = $"kc|c7-a-{Guid.NewGuid():N}", Email = "c7a@test.de", DisplayName = "Mama C7A" };
+            var userB = new User { AuthSubject = $"kc|c7-b-{Guid.NewGuid():N}", Email = "c7b@test.de", DisplayName = "Papa C7B" };
             var hhA = new Household { Name = "Familie C7A", StorageQuotaBytes = 400_000 }; // 400 KB for fast quota check
             var hhB = new Household { Name = "Familie C7B" };
 

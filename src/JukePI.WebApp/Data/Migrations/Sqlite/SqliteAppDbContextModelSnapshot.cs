@@ -530,6 +530,38 @@ namespace JukePI.WebApp.Data.Migrations.Sqlite
                     b.ToTable("HouseholdMembers");
                 });
 
+            modelBuilder.Entity("JukePI.WebApp.Data.Entities.LocalCredential", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("FailedLoginAttempts")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("LockoutEnd")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("NormalizedUsername")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PasswordHash")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("UpdatedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("UserId");
+
+                    b.HasIndex("NormalizedUsername")
+                        .IsUnique();
+
+                    b.ToTable("LocalCredentials");
+                });
+
             modelBuilder.Entity("JukePI.WebApp.Data.Entities.PairingSession", b =>
                 {
                     b.Property<Guid>("Id")
@@ -692,6 +724,18 @@ namespace JukePI.WebApp.Data.Migrations.Sqlite
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("AuthProvider")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("oidc");
+
+                    b.Property<string>("AuthSubject")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
                     b.Property<long>("CreatedAt")
                         .HasColumnType("INTEGER");
 
@@ -705,14 +749,14 @@ namespace JukePI.WebApp.Data.Migrations.Sqlite
                         .HasMaxLength(320)
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("OidcSub")
-                        .IsRequired()
-                        .HasMaxLength(256)
-                        .HasColumnType("TEXT");
+                    b.Property<bool>("IsAdmin")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
 
                     b.HasKey("Id");
 
-                    b.HasIndex("OidcSub")
+                    b.HasIndex("AuthProvider", "AuthSubject")
                         .IsUnique();
 
                     b.ToTable("Users");
@@ -861,6 +905,17 @@ namespace JukePI.WebApp.Data.Migrations.Sqlite
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("JukePI.WebApp.Data.Entities.LocalCredential", b =>
+                {
+                    b.HasOne("JukePI.WebApp.Data.Entities.User", "User")
+                        .WithOne("LocalCredential")
+                        .HasForeignKey("JukePI.WebApp.Data.Entities.LocalCredential", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("JukePI.WebApp.Data.Entities.PairingSession", b =>
                 {
                     b.HasOne("JukePI.WebApp.Data.Entities.User", "ClaimedByUser")
@@ -948,6 +1003,8 @@ namespace JukePI.WebApp.Data.Migrations.Sqlite
             modelBuilder.Entity("JukePI.WebApp.Data.Entities.User", b =>
                 {
                     b.Navigation("HouseholdMemberships");
+
+                    b.Navigation("LocalCredential");
                 });
 #pragma warning restore 612, 618
         }

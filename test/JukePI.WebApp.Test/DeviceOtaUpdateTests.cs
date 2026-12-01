@@ -53,8 +53,8 @@ public sealed class DeviceOtaUpdateTests
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var userA = new User { OidcSub = $"kc|ota-a-{Guid.NewGuid():N}", Email = "ota-a@test.de", DisplayName = "Mama" };
-            var userB = new User { OidcSub = $"kc|ota-b-{Guid.NewGuid():N}", Email = "ota-b@test.de", DisplayName = "Fremd" };
+            var userA = new User { AuthSubject = $"kc|ota-a-{Guid.NewGuid():N}", Email = "ota-a@test.de", DisplayName = "Mama" };
+            var userB = new User { AuthSubject = $"kc|ota-b-{Guid.NewGuid():N}", Email = "ota-b@test.de", DisplayName = "Fremd" };
             var hhA = new Household { Name = "OTA Haushalt A" };
             var hhB = new Household { Name = "OTA Haushalt B" };
             var device = new Device

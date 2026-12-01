@@ -385,8 +385,8 @@ public sealed class PhaseC8BackupAndHardeningTests : IClassFixture<WebAppIntegra
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var userA = new User { OidcSub = subA, Email = "a@c8.de", DisplayName = "Mama A" };
-            var userB = new User { OidcSub = subB, Email = "b@c8.de", DisplayName = "Papa B" };
+            var userA = new User { AuthSubject = subA, Email = "a@c8.de", DisplayName = "Mama A" };
+            var userB = new User { AuthSubject = subB, Email = "b@c8.de", DisplayName = "Papa B" };
             var hhA = new Household { Name = "Haushalt A" };
             var hhB = new Household { Name = "Haushalt B" };
             var devA = new Device

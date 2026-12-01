@@ -39,8 +39,8 @@ public sealed class BoxMediaImportTests : IClassFixture<WebAppIntegrationTests.T
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var userOld = new User { OidcSub = $"kc|old-{Guid.NewGuid():N}", Email = "old@test.de", DisplayName = "Alt" };
-            var userNew = new User { OidcSub = $"kc|new-{Guid.NewGuid():N}", Email = "new@test.de", DisplayName = "Neu" };
+            var userOld = new User { AuthSubject = $"kc|old-{Guid.NewGuid():N}", Email = "old@test.de", DisplayName = "Alt" };
+            var userNew = new User { AuthSubject = $"kc|new-{Guid.NewGuid():N}", Email = "new@test.de", DisplayName = "Neu" };
             var hhOld = new Household { Name = "Alter Haushalt" };
             var hhNew = new Household { Name = "Neuer Haushalt" };
             var device = new Device
@@ -327,7 +327,7 @@ public sealed class BoxMediaImportTests : IClassFixture<WebAppIntegrationTests.T
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var user = new User { OidcSub = $"kc|relink-{Guid.NewGuid():N}", Email = "relink@test.de", DisplayName = "ReLink" };
+            var user = new User { AuthSubject = $"kc|relink-{Guid.NewGuid():N}", Email = "relink@test.de", DisplayName = "ReLink" };
             var hh = new Household { Name = "ReLink Haushalt", StorageQuotaBytes = 500 }; // Tight quota for quota test!
             var existingAlbum = new Album
             {

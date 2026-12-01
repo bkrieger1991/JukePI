@@ -1,3 +1,4 @@
+using JukePI.WebApp.Auth;
 using JukePI.WebApp.Options;
 
 namespace JukePI.WebApp.Data.Entities;
@@ -5,12 +6,27 @@ namespace JukePI.WebApp.Data.Entities;
 public sealed class User
 {
     public Guid Id { get; set; } = Guid.CreateVersion7();
-    public required string OidcSub { get; set; }
+    public string AuthProvider { get; set; } = AuthProviders.Oidc;
+    public required string AuthSubject { get; set; }
     public string Email { get; set; } = string.Empty;
     public string DisplayName { get; set; } = string.Empty;
+    public bool IsAdmin { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
+    public LocalCredential? LocalCredential { get; set; }
     public ICollection<HouseholdMember> HouseholdMemberships { get; set; } = new List<HouseholdMember>();
+}
+
+public sealed class LocalCredential
+{
+    public Guid UserId { get; set; }
+    public required string NormalizedUsername { get; set; }
+    public required string PasswordHash { get; set; }
+    public int FailedLoginAttempts { get; set; }
+    public DateTimeOffset? LockoutEnd { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    public User User { get; set; } = null!;
 }
 
 public sealed class Household

@@ -1,3 +1,4 @@
+using JukePI.WebApp.Auth;
 using JukePI.WebApp.Data.Entities;
 using JukePI.WebApp.Options;
 using Microsoft.EntityFrameworkCore;
@@ -17,6 +18,7 @@ public class AppDbContext : DbContext
     }
 
     public DbSet<User> Users => Set<User>();
+    public DbSet<LocalCredential> LocalCredentials => Set<LocalCredential>();
     public DbSet<Household> Households => Set<Household>();
     public DbSet<HouseholdMember> HouseholdMembers => Set<HouseholdMember>();
     public DbSet<HouseholdInvite> HouseholdInvites => Set<HouseholdInvite>();
@@ -38,6 +40,7 @@ public class AppDbContext : DbContext
         var isPostgres = Database.IsNpgsql();
 
         ConfigureUser(modelBuilder.Entity<User>());
+        ConfigureLocalCredential(modelBuilder.Entity<LocalCredential>());
         ConfigureHousehold(modelBuilder.Entity<Household>());
         ConfigureHouseholdMember(modelBuilder.Entity<HouseholdMember>());
         ConfigureHouseholdInvite(modelBuilder.Entity<HouseholdInvite>());
@@ -85,10 +88,28 @@ public class AppDbContext : DbContext
     private static void ConfigureUser(EntityTypeBuilder<User> entity)
     {
         entity.HasKey(e => e.Id);
-        entity.Property(e => e.OidcSub).IsRequired().HasMaxLength(256);
+        entity.Property(e => e.AuthProvider)
+            .IsRequired()
+            .HasMaxLength(32)
+            .HasDefaultValue(AuthProviders.Oidc);
+        entity.Property(e => e.AuthSubject).IsRequired().HasMaxLength(256);
         entity.Property(e => e.Email).IsRequired().HasMaxLength(320);
         entity.Property(e => e.DisplayName).IsRequired().HasMaxLength(200);
-        entity.HasIndex(e => e.OidcSub).IsUnique();
+        entity.Property(e => e.IsAdmin).HasDefaultValue(false);
+        entity.HasIndex(e => new { e.AuthProvider, e.AuthSubject }).IsUnique();
+    }
+
+    private static void ConfigureLocalCredential(EntityTypeBuilder<LocalCredential> entity)
+    {
+        entity.HasKey(e => e.UserId);
+        entity.Property(e => e.NormalizedUsername).IsRequired().HasMaxLength(320);
+        entity.Property(e => e.PasswordHash).IsRequired().HasMaxLength(512);
+        entity.HasIndex(e => e.NormalizedUsername).IsUnique();
+
+        entity.HasOne(e => e.User)
+            .WithOne(u => u.LocalCredential)
+            .HasForeignKey<LocalCredential>(e => e.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
     }
 
     private static void ConfigureHousehold(EntityTypeBuilder<Household> entity)

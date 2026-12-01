@@ -36,8 +36,8 @@ public sealed class DeviceMascotsAndImporterDocsTests : IClassFixture<WebAppInte
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var userA = new User { OidcSub = subA, Email = "mascot-a@test.de", DisplayName = "Mama A" };
-            var userB = new User { OidcSub = subB, Email = "mascot-b@test.de", DisplayName = "Papa B" };
+            var userA = new User { AuthSubject = subA, Email = "mascot-a@test.de", DisplayName = "Mama A" };
+            var userB = new User { AuthSubject = subB, Email = "mascot-b@test.de", DisplayName = "Papa B" };
             var hhA = new Household { Name = "Haushalt A" };
             var hhB = new Household { Name = "Haushalt B" };
 

@@ -44,7 +44,7 @@ public sealed class PairingAndGatewayTests : IClassFixture<WebAppIntegrationTest
             eventBus,
             NullLogger<PairingService>.Instance);
 
-        var user = new User { OidcSub = "kc|pair-owner", Email = "p@test.de", DisplayName = "Mama" };
+        var user = new User { AuthSubject = "kc|pair-owner", Email = "p@test.de", DisplayName = "Mama" };
         var household = new Household { Name = "Familie Test" };
         db.AddRange(user, household);
         await db.SaveChangesAsync();
@@ -95,7 +95,7 @@ public sealed class PairingAndGatewayTests : IClassFixture<WebAppIntegrationTest
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var user = new User { OidcSub = $"kc|ws-{Guid.NewGuid():N}", Email = "ws@test.de", DisplayName = "Papa" };
+            var user = new User { AuthSubject = $"kc|ws-{Guid.NewGuid():N}", Email = "ws@test.de", DisplayName = "Papa" };
             var household = new Household { Name = "WS Haushalt" };
             db.AddRange(user, household);
             db.HouseholdMembers.Add(new HouseholdMember { Household = household, User = user, Role = HouseholdRole.Owner });

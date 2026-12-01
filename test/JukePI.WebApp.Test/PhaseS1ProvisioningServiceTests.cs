@@ -34,7 +34,7 @@ public sealed class PhaseS1ProvisioningServiceTests
         await using var db = fixture.CreateContext();
         var user = new User
         {
-            OidcSub = $"kc|s1-{Guid.NewGuid():N}",
+            AuthSubject = $"kc|s1-{Guid.NewGuid():N}",
             Email = $"{Guid.NewGuid():N}@example.de",
             DisplayName = userDisplayName
         };

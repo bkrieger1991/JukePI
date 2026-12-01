@@ -43,8 +43,8 @@ public sealed class PhaseC4AnnouncementAndCleanupTests : IClassFixture<WebAppInt
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var userA = new User { OidcSub = subOwnerA, Email = "a@test.de", DisplayName = "Mama A" };
-            var userB = new User { OidcSub = subOwnerB, Email = "b@test.de", DisplayName = "Papa B" };
+            var userA = new User { AuthSubject = subOwnerA, Email = "a@test.de", DisplayName = "Mama A" };
+            var userB = new User { AuthSubject = subOwnerB, Email = "b@test.de", DisplayName = "Papa B" };
             var hhA = new Household { Name = "Haushalt A" };
             var hhB = new Household { Name = "Haushalt B" };
             var devA = new Device
@@ -399,7 +399,7 @@ public sealed class PhaseC4AnnouncementAndCleanupTests : IClassFixture<WebAppInt
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var user = new User { OidcSub = sub, Email = "announce@test.de", DisplayName = "Mama Announce" };
+            var user = new User { AuthSubject = sub, Email = "announce@test.de", DisplayName = "Mama Announce" };
             var hh = new Household { Name = "Durchsage Haushalt" };
             db.AddRange(user, hh);
             db.HouseholdMembers.Add(new HouseholdMember { Household = hh, User = user, Role = HouseholdRole.Owner });

@@ -87,8 +87,8 @@ public sealed class PhaseC5LibraryAndSyncTests : IClassFixture<WebAppIntegration
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var userA = new User { OidcSub = ownerSubA, Email = "c5a@test.de", DisplayName = "Mama C5" };
-            var userB = new User { OidcSub = ownerSubB, Email = "c5b@test.de", DisplayName = "Papa B" };
+            var userA = new User { AuthSubject = ownerSubA, Email = "c5a@test.de", DisplayName = "Mama C5" };
+            var userB = new User { AuthSubject = ownerSubB, Email = "c5b@test.de", DisplayName = "Papa B" };
             var hhA = new Household { Name = "C5 Haushalt A" };
             var hhB = new Household { Name = "C5 Haushalt B" };
             var devA = new Device
@@ -345,7 +345,7 @@ public sealed class PhaseC5LibraryAndSyncTests : IClassFixture<WebAppIntegration
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var user = new User { OidcSub = sub, Email = "lib@test.de", DisplayName = "Mama Lib" };
+            var user = new User { AuthSubject = sub, Email = "lib@test.de", DisplayName = "Mama Lib" };
             var hh = new Household { Name = "Mediathek Haushalt" };
             var dev = new Device
             {

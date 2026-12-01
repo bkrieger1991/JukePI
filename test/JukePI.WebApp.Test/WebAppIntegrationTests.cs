@@ -98,7 +98,7 @@ public sealed class WebAppIntegrationTests : IClassFixture<WebAppIntegrationTest
         var user = await db.Users
             .Include(u => u.HouseholdMemberships)
             .ThenInclude(m => m.Household)
-            .FirstOrDefaultAsync(u => u.OidcSub == "kc|integration-parent");
+            .FirstOrDefaultAsync(u => u.AuthSubject == "kc|integration-parent");
 
         Assert.NotNull(user);
         Assert.Single(user.HouseholdMemberships);
@@ -116,7 +116,7 @@ public sealed class WebAppIntegrationTests : IClassFixture<WebAppIntegrationTest
 
             var ownerUser = new Data.Entities.User
             {
-                OidcSub = "kc|invite-owner",
+                AuthSubject = "kc|invite-owner",
                 Email = "owner@test.de",
                 DisplayName = "Elternteil 1"
             };

@@ -56,7 +56,7 @@ public sealed class PostgresProviderTests
                 await db.Database.MigrateAsync();
 
                 var household = new Household { Name = "Postgres Familie", StorageQuotaBytes = 1000 };
-                var user = new User { OidcSub = "pg|owner", Email = "pg@test.de", DisplayName = "PG Owner" };
+                var user = new User { AuthSubject = "pg|owner", Email = "pg@test.de", DisplayName = "PG Owner" };
                 var device = new Device { Household = household, Name = "PG Box", TokenHash = "pg-dev-hash" };
                 var album1 = new Album { Household = household, FolderSlug = "pg-a1", Title = "PG 1" };
                 var album2 = new Album { Household = household, FolderSlug = "pg-a2", Title = "PG 2" };

@@ -161,7 +161,7 @@ public sealed class DatabaseProviderAndConcurrencyTests
 
             await using (var db = await factory.CreateDbContextAsync())
             {
-                var user = new User { Id = userId, OidcSub = "sub-1", Email = "u@test.de", DisplayName = "Parent" };
+                var user = new User { Id = userId, AuthSubject = "sub-1", Email = "u@test.de", DisplayName = "Parent" };
                 var household = new Household { Id = householdId, Name = "Claim Family" };
                 db.Users.Add(user);
                 db.Households.Add(household);
