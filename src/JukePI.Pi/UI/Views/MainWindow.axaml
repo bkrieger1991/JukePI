@@ -20,6 +20,7 @@
 
             <!-- Modal overlay layers -->
             <views:TrackListOverlayView IsVisible="{Binding IsTrackListVisible}" />
+            <views:SleepTimerOverlayView IsVisible="{Binding IsSleepTimerVisible}" />
             <views:AnnouncementOverlayView IsVisible="{Binding IsAnnouncementVisible}" />
             <views:AlarmOverlayView IsVisible="{Binding IsAlarmVisible}" />
         </Panel>

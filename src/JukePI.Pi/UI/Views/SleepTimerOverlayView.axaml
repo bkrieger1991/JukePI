@@ -1,0 +1,114 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:JukePI.Pi.UI.ViewModels"
+             xmlns:ui="using:JukePI.Pi.UI"
+             x:Class="JukePI.Pi.UI.Views.SleepTimerOverlayView"
+             x:DataType="vm:MainViewModel"
+             Width="800" Height="480"
+             Background="#E60C1018">
+    <Grid RowDefinitions="76,*,Auto" Margin="24,18,24,24">
+        <!-- Header -->
+        <Grid Grid.Row="0" ColumnDefinitions="56,*,Auto" Margin="0,0,0,10">
+            <Border Grid.Column="0"
+                    Width="48" Height="48"
+                    CornerRadius="12"
+                    Background="#1C222E"
+                    BorderBrush="#364259"
+                    BorderThickness="1"
+                    VerticalAlignment="Center">
+                <TextBlock Text="{x:Static ui:PiUiStrings.MoonIcon}"
+                           FontSize="24"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center" />
+            </Border>
+
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="12,0,12,0" Spacing="2">
+                <TextBlock Text="{x:Static ui:PiUiStrings.SleepTimerTitle}"
+                           FontSize="24"
+                           FontWeight="Bold"
+                           Foreground="#FFFFFF" />
+                <TextBlock Text="{Binding SleepTimerStatusText}"
+                           FontSize="15"
+                           Foreground="#9BA8C0" />
+            </StackPanel>
+
+            <Button Grid.Column="2"
+                    Classes="touch-btn"
+                    Width="136" Height="60"
+                    Background="#252D3D"
+                    BorderBrush="#3C4962"
+                    BorderThickness="1.5"
+                    Foreground="#FFFFFF"
+                    FontSize="18"
+                    Content="{x:Static ui:PiUiStrings.SleepTimerBackButton}"
+                    Command="{Binding CloseSleepTimerCommand}" />
+        </Grid>
+
+        <!-- Presets grid (>= 60px touch targets) -->
+        <StackPanel Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="16">
+            <TextBlock Text="{x:Static ui:PiUiStrings.SleepTimerSubtitle}"
+                       FontSize="16"
+                       Foreground="#B6C3D9"
+                       HorizontalAlignment="Center" />
+
+            <ItemsControl ItemsSource="{Binding SleepTimerPresets}" HorizontalAlignment="Center">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel MaxWidth="520"
+                                   Orientation="Horizontal"
+                                   HorizontalAlignment="Center" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:SleepTimerPresetItemViewModel">
+                        <Button Classes="touch-btn"
+                                Width="236" Height="88"
+                                Margin="10"
+                                CornerRadius="16"
+                                Background="#1D2638"
+                                BorderBrush="#3E547A"
+                                BorderThickness="1.5"
+                                Foreground="#FFFFFF"
+                                FontSize="24"
+                                Content="{Binding Label}"
+                                Command="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).SetSleepTimerCommand}"
+                                CommandParameter="{Binding Minutes}" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+
+        <!-- Active timer actions -->
+        <StackPanel Grid.Row="2"
+                    Orientation="Horizontal"
+                    HorizontalAlignment="Center"
+                    Spacing="18"
+                    IsVisible="{Binding IsSleepTimerActive}">
+            <Button Classes="touch-btn"
+                    Width="210" Height="64"
+                    CornerRadius="16"
+                    Background="#1F3B5C"
+                    BorderBrush="#3E76B5"
+                    BorderThickness="1.5"
+                    Foreground="#FFFFFF"
+                    FontSize="20"
+                    Content="{x:Static ui:PiUiStrings.SleepTimerExtend15Label}"
+                    Command="{Binding ExtendSleepTimerCommand}">
+                <Button.CommandParameter>
+                    <x:Int32>15</x:Int32>
+                </Button.CommandParameter>
+            </Button>
+
+            <Button Classes="touch-btn"
+                    Width="220" Height="64"
+                    CornerRadius="16"
+                    Background="#3D2129"
+                    BorderBrush="#A64657"
+                    BorderThickness="1.5"
+                    Foreground="#FFDCE2"
+                    FontSize="20"
+                    Content="{x:Static ui:PiUiStrings.SleepTimerCancelLabel}"
+                    Command="{Binding CancelSleepTimerCommand}" />
+        </StackPanel>
+    </Grid>
+</UserControl>

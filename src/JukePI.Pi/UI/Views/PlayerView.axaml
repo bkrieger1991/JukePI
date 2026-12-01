@@ -109,18 +109,34 @@
                            TextTrimming="CharacterEllipsis"
                            MaxLines="1" />
 
-                <Border HorizontalAlignment="Left"
-                        Margin="0,4,0,0"
-                        Padding="12,5"
-                        CornerRadius="12"
-                        Background="{Binding AmbientCardBrush}"
-                        BorderBrush="#2E384B"
-                        BorderThickness="1">
-                    <TextBlock Text="{Binding StatusBadgeText}"
-                               FontSize="13"
-                               FontWeight="Bold"
-                               Foreground="{Binding StatusBadgeBrush}" />
-                </Border>
+                <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
+                    <Border Grid.Column="0"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Center"
+                            Padding="12,5"
+                            CornerRadius="12"
+                            Background="{Binding AmbientCardBrush}"
+                            BorderBrush="#2E384B"
+                            BorderThickness="1">
+                        <TextBlock Text="{Binding StatusBadgeText}"
+                                   FontSize="13"
+                                   FontWeight="Bold"
+                                   Foreground="{Binding StatusBadgeBrush}" />
+                    </Border>
+
+                    <Button Grid.Column="1"
+                            Classes="touch-btn"
+                            MinWidth="64" Height="60"
+                            Padding="14,0"
+                            CornerRadius="16"
+                            Background="{Binding SleepTimerButtonBrush}"
+                            BorderBrush="{Binding SleepTimerButtonBorderBrush}"
+                            BorderThickness="1.5"
+                            Foreground="#EEF4FF"
+                            FontSize="18"
+                            Content="{Binding SleepTimerButtonText}"
+                            Command="{Binding OpenSleepTimerCommand}" />
+                </Grid>
             </StackPanel>
 
             <!-- Radio Error Panel or Spacer -->

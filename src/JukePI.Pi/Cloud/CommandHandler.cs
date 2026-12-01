@@ -86,6 +86,8 @@ public sealed partial class CommandHandler
             object? result = action switch
             {
                 DeviceActions.SetVolume => HandleSetVolume(payload),
+                DeviceActions.SetSleepTimer => HandleSetSleepTimer(payload),
+                DeviceActions.CancelSleepTimer => HandleCancelSleepTimer(),
                 DeviceActions.ApplyConfig => ApplyConfigPayload(payload),
                 DeviceActions.ApplyAlarms => ApplyAlarmsPayload(payload),
                 DeviceActions.AlarmTest => HandleAlarmTest(payload),
@@ -105,7 +107,8 @@ public sealed partial class CommandHandler
             };
 
             if (result is null && action is not (
-                DeviceActions.SetVolume or DeviceActions.ApplyConfig or DeviceActions.ApplyAlarms or
+                DeviceActions.SetVolume or DeviceActions.SetSleepTimer or DeviceActions.CancelSleepTimer or
+                DeviceActions.ApplyConfig or DeviceActions.ApplyAlarms or
                 DeviceActions.AlarmTest or DeviceActions.AlarmSnooze or DeviceActions.AlarmDismiss or
                 DeviceActions.AnnounceTts or DeviceActions.AnnounceAudio or DeviceActions.AnnounceDismiss or
                 DeviceActions.RescanLibrary or DeviceActions.ResetAlbumProgress or DeviceActions.ResetAlbumStats or
@@ -140,6 +143,31 @@ public sealed partial class CommandHandler
         var realVolume = StateMachine.SetVirtualVolume(virtualVolume, persist: true);
         EmitStatusSnapshot();
         return new { virtual_volume = (int)Math.Round(virtualVolume), real_volume = realVolume };
+    }
+
+    private object HandleSetSleepTimer(JsonElement payload)
+    {
+        if (payload.ValueKind != JsonValueKind.Object ||
+            !payload.TryGetProperty("minutes", out var minEl) ||
+            minEl.ValueKind != JsonValueKind.Number ||
+            !minEl.TryGetInt32(out var minutes) ||
+            minutes < SleepTimerService.MinMinutes ||
+            minutes > SleepTimerService.MaxMinutes)
+        {
+            throw new ArgumentException($"Missing or invalid field: minutes ({SleepTimerService.MinMinutes}-{SleepTimerService.MaxMinutes})");
+        }
+
+        var extend = GetBool(payload, "extend", fallback: false);
+        var remaining = StateMachine.SetSleepTimer(minutes, extend);
+        EmitStatusSnapshot();
+        return new { minutes, extend, sleep_timer_remaining_seconds = remaining };
+    }
+
+    private object HandleCancelSleepTimer()
+    {
+        var cancelled = StateMachine.CancelSleepTimer();
+        EmitStatusSnapshot();
+        return new { cancelled, sleep_timer_remaining_seconds = 0 };
     }
 
     public object ApplyConfigPayload(JsonElement payload)

@@ -28,6 +28,8 @@ public sealed partial class TrackListItemViewModel : ObservableObject
     public IBrush TitleBrush => IsCurrent ? Brushes.White : new SolidColorBrush(Color.FromRgb(220, 228, 240));
 }
 
+public sealed record SleepTimerPresetItemViewModel(int Minutes, string Label);
+
 public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
     private const double AmbientTransitionSeconds = 0.35;
@@ -57,6 +59,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _isUnknownTagVisible;
     [ObservableProperty] private bool _isErrorVisible;
     [ObservableProperty] private bool _isTrackListVisible;
+    [ObservableProperty] private bool _isSleepTimerVisible;
     [ObservableProperty] private bool _isAnnouncementVisible;
     [ObservableProperty] private bool _isAlarmVisible;
     [ObservableProperty] private bool _isBedtimeMode;
@@ -124,6 +127,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _trackListAlbumTitle = string.Empty;
     [ObservableProperty] private string _trackListSubtitle = string.Empty;
     public ObservableCollection<TrackListItemViewModel> TrackListItems { get; } = [];
+
+    // Sleep timer overlay & player button
+    [ObservableProperty] private bool _isSleepTimerActive;
+    [ObservableProperty] private string _sleepTimerButtonText = PiUiStrings.MoonIcon;
+    [ObservableProperty] private string _sleepTimerStatusText = PiUiStrings.SleepTimerInactiveStatus;
+    [ObservableProperty] private IBrush _sleepTimerButtonBrush = new SolidColorBrush(Color.FromRgb(34, 41, 56));
+    [ObservableProperty] private IBrush _sleepTimerButtonBorderBrush = new SolidColorBrush(Color.FromRgb(55, 67, 90));
+    public ObservableCollection<SleepTimerPresetItemViewModel> SleepTimerPresets { get; } = [];
 
     // Announcement overlay
     [ObservableProperty] private string _announcementIcon = "📢";
@@ -204,6 +215,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             UpdateAmbientTarget(null);
             IsTrackListVisible = false;
+            IsSleepTimerVisible = false;
         }
 
         RefreshOverlays(nowUnixSeconds);
@@ -395,11 +407,57 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             AlarmCanSnooze = alarm.State == "ringing" && alarm.SnoozeCount < alarm.MaxSnoozeCount;
             AlarmSnoozeButtonText = $"💤 Noch {alarm.SnoozeMinutes} Min";
             IsTrackListVisible = false;
+            IsSleepTimerVisible = false;
         }
         else if (IsAnnouncementVisible)
         {
             IsTrackListVisible = false;
+            IsSleepTimerVisible = false;
         }
+
+        RefreshSleepTimerUi(nowUnixSeconds);
+    }
+
+    private void RefreshSleepTimerUi(double? nowUnixSeconds)
+    {
+        var remaining = _stateMachine.GetSleepTimerRemainingSeconds(nowUnixSeconds);
+        IsSleepTimerActive = remaining > 0;
+
+        if (remaining > 0)
+        {
+            var formatted = FormatTime(remaining);
+            SleepTimerButtonText = PiUiStrings.FormatSleepTimerButtonCountdown(formatted);
+            SleepTimerStatusText = PiUiStrings.FormatSleepTimerOverlayCountdown(formatted);
+            SleepTimerButtonBrush = new SolidColorBrush(Color.FromRgb(27, 57, 92));
+            SleepTimerButtonBorderBrush = new SolidColorBrush(Color.FromRgb(64, 134, 214));
+        }
+        else
+        {
+            SleepTimerButtonText = PiUiStrings.MoonIcon;
+            SleepTimerStatusText = PiUiStrings.SleepTimerInactiveStatus;
+            SleepTimerButtonBrush = new SolidColorBrush(Color.FromRgb(34, 41, 56));
+            SleepTimerButtonBorderBrush = new SolidColorBrush(Color.FromRgb(55, 67, 90));
+        }
+
+        if (IsSleepTimerVisible)
+            RebuildSleepTimerPresets();
+    }
+
+    private void RebuildSleepTimerPresets()
+    {
+        var presets = _stateMachine.ConfigManager.GetConfig().Playback.SleepTimerPresetsMinutes;
+        var items = presets
+            .Select(m => new SleepTimerPresetItemViewModel(m, PiUiStrings.FormatSleepTimerPreset(m)))
+            .ToList();
+
+        var changed = SleepTimerPresets.Count != items.Count ||
+                      items.Where((p, idx) => SleepTimerPresets[idx].Minutes != p.Minutes || SleepTimerPresets[idx].Label != p.Label).Any();
+        if (!changed)
+            return;
+
+        SleepTimerPresets.Clear();
+        foreach (var item in items)
+            SleepTimerPresets.Add(item);
     }
 
     private void RebuildTrackList(Album album)
@@ -703,6 +761,50 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         NotifyUserActivity();
         _stateMachine.SelectTrack(index);
         IsTrackListVisible = false;
+        RefreshFromState(IsScrubbing);
+    }
+
+    [RelayCommand]
+    private void OpenSleepTimer()
+    {
+        NotifyUserActivity();
+        if (!IsPlayerVisible) return;
+        RebuildSleepTimerPresets();
+        IsTrackListVisible = false;
+        IsSleepTimerVisible = true;
+        RefreshSleepTimerUi(nowUnixSeconds: null);
+    }
+
+    [RelayCommand]
+    private void CloseSleepTimer()
+    {
+        NotifyUserActivity();
+        IsSleepTimerVisible = false;
+    }
+
+    [RelayCommand]
+    private void SetSleepTimer(int minutes)
+    {
+        NotifyUserActivity();
+        _stateMachine.SetSleepTimer(minutes);
+        IsSleepTimerVisible = false;
+        RefreshFromState(IsScrubbing);
+    }
+
+    [RelayCommand]
+    private void ExtendSleepTimer(int minutes)
+    {
+        NotifyUserActivity();
+        _stateMachine.SetSleepTimer(minutes, extend: true);
+        RefreshFromState(IsScrubbing);
+    }
+
+    [RelayCommand]
+    private void CancelSleepTimer()
+    {
+        NotifyUserActivity();
+        _stateMachine.CancelSleepTimer();
+        IsSleepTimerVisible = false;
         RefreshFromState(IsScrubbing);
     }
 

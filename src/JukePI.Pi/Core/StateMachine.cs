@@ -98,6 +98,8 @@ public sealed partial class StateMachine
     private ActiveAlarm? _activeAlarm;
     private AlarmEntry? _pendingAlarm;
     private long _lastAlarmCheckSecond = -1;
+    private string? _sleepTimerPausedTagId;
+    private double? _lastSleepFadeVirtualVolume;
 
     private Action<string, object?>? _cloudEventSink;
     private string? _lastStatusFingerprint;
@@ -110,6 +112,7 @@ public sealed partial class StateMachine
     public StatisticsManager StatisticsManager { get; }
     public AlarmManager AlarmManager { get; }
     public AnnouncementManager AnnouncementManager { get; }
+    public ISleepTimerService SleepTimerService { get; }
 
     public string? CurrentTag { get; private set; }
     public Album? CurrentAlbum { get; private set; }
@@ -143,7 +146,8 @@ public sealed partial class StateMachine
         IDisplayManager? displayManager = null,
         StatisticsManager? statisticsManager = null,
         AlarmManager? alarmManager = null,
-        AnnouncementManager? announcementManager = null)
+        AnnouncementManager? announcementManager = null,
+        ISleepTimerService? sleepTimerService = null)
     {
         ConfigManager = configManager;
         LibraryScanner = libraryScanner;
@@ -154,6 +158,7 @@ public sealed partial class StateMachine
             Path.Combine(Path.GetDirectoryName(Path.GetFullPath(configManager.ConfigPath)) ?? ".", "alarms.json"),
             PiPaths.ResolveAlarmsDir());
         AnnouncementManager = announcementManager ?? new AnnouncementManager();
+        SleepTimerService = sleepTimerService ?? new SleepTimerService();
 
         var cfg = configManager.GetConfig();
         VolumeVal = cfg.Volume.StartupVolume;
@@ -250,12 +255,14 @@ public sealed partial class StateMachine
             snapshot.RadioState, snapshot.StationName, snapshot.StationIndex,
             snapshot.TrackTitle, snapshot.TrackArtist, snapshot.TrackAlbum, snapshot.TrackIndex,
             snapshot.VirtualVolume, snapshot.MaxHardwareLimit,
+            snapshot.SleepTimerRemainingSeconds > 0,
             snapshot.Alarm?.State, snapshot.Alarm?.ActiveAlarmId,
             snapshot.Announcement?.Active, snapshot.Announcement?.Phase,
             snapshot.Announcement?.Text, snapshot.Announcement?.Icon);
 
-        var periodicPlaying = IsPlaying && (currentTime - _lastStatusPushTime) >= 5.0;
-        if (force || fp != _lastStatusFingerprint || periodicPlaying)
+        var periodicActive = (IsPlaying || snapshot.SleepTimerRemainingSeconds > 0) &&
+                             (currentTime - _lastStatusPushTime) >= 5.0;
+        if (force || fp != _lastStatusFingerprint || periodicActive)
         {
             _lastStatusFingerprint = fp;
             _lastStatusPushTime = currentTime;
@@ -341,6 +348,61 @@ public sealed partial class StateMachine
 
     public bool IsAnnouncementActive() { lock (_lock) return _announcement is not null; }
     public bool IsAlarmActive() { lock (_lock) return _activeAlarm is not null; }
+
+    public int SetSleepTimer(int minutes, bool extend = false, double? now = null)
+    {
+        var currentTime = now ?? NowUnixSeconds();
+        lock (_lock)
+        {
+            var cfg = ConfigManager.GetConfig();
+            var fadeSeconds = cfg.Playback.SleepTimerFadeOutSeconds;
+            if (extend)
+                SleepTimerService.Extend(minutes, fadeSeconds, currentTime);
+            else
+                SleepTimerService.Start(minutes, fadeSeconds, currentTime);
+
+            var tick = SleepTimerService.Tick(VolumeVal, currentTime);
+            if (!tick.IsFading)
+            {
+                _lastSleepFadeVirtualVolume = null;
+                if (_announcement is null && _activeAlarm is null)
+                {
+                    _appliedHardwareLimit = cfg.Volume.MaxHardwareLimit;
+                    PlaybackBackend.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
+                }
+            }
+
+            MaybeEmitStatusSnapshot(currentTime, force: true);
+            return SleepTimerService.GetRemainingWholeSeconds(currentTime);
+        }
+    }
+
+    public bool CancelSleepTimer(double? now = null)
+    {
+        var currentTime = now ?? NowUnixSeconds();
+        lock (_lock)
+        {
+            var cancelled = SleepTimerService.Cancel(out var wasFading);
+            _lastSleepFadeVirtualVolume = null;
+            if (wasFading && _announcement is null && _activeAlarm is null)
+            {
+                _appliedHardwareLimit = ConfigManager.GetConfig().Volume.MaxHardwareLimit;
+                PlaybackBackend.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
+            }
+
+            if (cancelled)
+                MaybeEmitStatusSnapshot(currentTime, force: true);
+
+            return cancelled;
+        }
+    }
+
+    public int GetSleepTimerRemainingSeconds(double? now = null)
+    {
+        var currentTime = now ?? NowUnixSeconds();
+        lock (_lock)
+            return SleepTimerService.GetRemainingWholeSeconds(currentTime);
+    }
 
     public AnnouncementStatusDto GetAnnouncementStatus()
     {
@@ -626,6 +688,7 @@ public sealed partial class StateMachine
 
             if (normalizedId != CurrentTag)
             {
+                _sleepTimerPausedTagId = null;
                 if (CurrentAlbum is not null)
                 {
                     if (CurrentAlbum.Audiobook)
@@ -725,6 +788,13 @@ public sealed partial class StateMachine
             }
             else
             {
+                // Suppress auto-resume if playback was paused by sleep timer expiry while the tile remained present.
+                if (string.Equals(_sleepTimerPausedTagId, normalizedId, StringComparison.Ordinal))
+                {
+                    MaybeEmitStatusSnapshot(currentTime);
+                    return;
+                }
+
                 if (wasRemovedPastGrace)
                     StatisticsManager.EndAlbumSession(currentTime, SavedTimePos, Duration);
 
@@ -777,6 +847,7 @@ public sealed partial class StateMachine
             TagPresent = false;
             TagRemovedTime = currentTime;
             _graceExpiredCommitted = false;
+            _sleepTimerPausedTagId = null;
             if (ErrorMessage == "Webradio ist gerade ausgeschaltet.")
                 ErrorMessage = null;
 
@@ -859,6 +930,10 @@ public sealed partial class StateMachine
                 {
                     PlaybackBackend.SetVirtualVolume(_activeAlarm.LastFadeVolume, _appliedHardwareLimit);
                 }
+                else if (SleepTimerService.IsFading && IsPlaying && _lastSleepFadeVirtualVolume.HasValue)
+                {
+                    PlaybackBackend.SetVirtualVolume(_lastSleepFadeVirtualVolume.Value, _appliedHardwareLimit);
+                }
                 else
                 {
                     PlaybackBackend.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
@@ -882,6 +957,7 @@ public sealed partial class StateMachine
 
             if (_announcement is not null)
             {
+                UpdateSleepTimer(currentTime, audioOwnedByOverride: true);
                 var ann = _announcement;
                 DisplayManager.Update(isActivePlayback: true, currentTime);
                 if (ann.Phase == "playing")
@@ -907,18 +983,22 @@ public sealed partial class StateMachine
             if (_activeAlarm is not null)
             {
                 UpdateActiveAlarm(currentTime);
+                UpdateSleepTimer(currentTime, audioOwnedByOverride: true);
                 MaybeEmitStatusSnapshot(currentTime);
                 return;
             }
 
             if (IsBedtime(currentTime))
             {
+                UpdateSleepTimer(currentTime, audioOwnedByOverride: true);
                 if (IsPlaying) PauseAndSavePosition(currentTime);
                 StatisticsManager.EndAlbumSession(currentTime, SavedTimePos, Duration);
                 DisplayManager.Update(isActivePlayback: false, currentTime);
                 MaybeEmitStatusSnapshot(currentTime);
                 return;
             }
+
+            UpdateSleepTimer(currentTime, audioOwnedByOverride: false);
 
             if (!TagPresent && CurrentAlbum is not null && !_graceExpiredCommitted)
             {
@@ -1006,6 +1086,7 @@ public sealed partial class StateMachine
                 ErrorMessage = "Webradio ist gerade ausgeschaltet.";
                 return;
             }
+            _sleepTimerPausedTagId = null;
             StartRadioStation(RadioStationIndex, currentTime, resetRetries: true);
             StatisticsManager.OnPlaybackResumed(CurrentAlbum, RadioStationIndex, 0.0, currentTime);
         }
@@ -1034,6 +1115,12 @@ public sealed partial class StateMachine
                         ErrorMessage = "Webradio ist gerade ausgeschaltet.";
                         return;
                     }
+                    _sleepTimerPausedTagId = null;
+                    if (!SleepTimerService.IsFading)
+                    {
+                        _appliedHardwareLimit = ConfigManager.GetConfig().Volume.MaxHardwareLimit;
+                        PlaybackBackend.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
+                    }
                     StartRadioStation(RadioStationIndex, currentTime, resetRetries: true);
                     StatisticsManager.OnPlaybackResumed(CurrentAlbum, RadioStationIndex, 0.0, currentTime);
                 }
@@ -1055,6 +1142,12 @@ public sealed partial class StateMachine
             }
             else
             {
+                _sleepTimerPausedTagId = null;
+                if (!SleepTimerService.IsFading)
+                {
+                    _appliedHardwareLimit = ConfigManager.GetConfig().Volume.MaxHardwareLimit;
+                    PlaybackBackend.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
+                }
                 PlaybackBackend.Play();
                 IsPlaying = true;
                 if (CurrentAlbum is not null)
@@ -1079,6 +1172,7 @@ public sealed partial class StateMachine
                 return false;
 
             var album = CurrentAlbum!;
+            _sleepTimerPausedTagId = null;
             if (album.IsRadio)
             {
                 if (!ConfigManager.GetConfig().Radio.Enabled)
@@ -1212,6 +1306,7 @@ public sealed partial class StateMachine
                 VirtualVolume = (int)Math.Round(VolumeVal),
                 RealVolume = GetRealVolume(),
                 MaxHardwareLimit = cfg.Volume.MaxHardwareLimit,
+                SleepTimerRemainingSeconds = SleepTimerService.GetRemainingWholeSeconds(currentTime),
                 Announcement = GetAnnouncementStatus(),
                 Alarm = new AlarmRuntimeStatusDto
                 {
@@ -1245,7 +1340,10 @@ public sealed partial class StateMachine
             var radioPlaying = IsRadioActive() && IsPlaying && !IsAnnouncementActive() && !IsAlarmActive();
             PlaybackBackend.ApplyNormalizationConfig(cfg.AudioNormalization, isRadioActive: radioPlaying);
             _appliedHardwareLimit = cfg.Volume.MaxHardwareLimit;
-            PlaybackBackend.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
+            var targetVol = SleepTimerService.IsFading && IsPlaying && _lastSleepFadeVirtualVolume.HasValue && !explicitVirtualVolume.HasValue
+                ? _lastSleepFadeVirtualVolume.Value
+                : VolumeVal;
+            PlaybackBackend.SetVirtualVolume(targetVol, _appliedHardwareLimit);
         }
     }
 
@@ -1728,6 +1826,7 @@ public sealed partial class StateMachine
 
         var shouldResume = ann.WasPlaying &&
                            ann.ResumePlayback &&
+                           _sleepTimerPausedTagId is null &&
                            TagPresent &&
                            !IsBedtime(currentTime) &&
                            CurrentAlbum is not null &&
@@ -1759,6 +1858,42 @@ public sealed partial class StateMachine
             IsPlaying = true;
             if (CurrentAlbum.Audiobook) _lastAudiobookSaveTime = currentTime;
             StatisticsManager.OnPlaybackResumed(CurrentAlbum, targetIdx, targetPos, currentTime);
+        }
+    }
+
+    private void UpdateSleepTimer(double currentTime, bool audioOwnedByOverride)
+    {
+        var tick = SleepTimerService.Tick(VolumeVal, currentTime);
+        if (tick.Expired)
+        {
+            _lastSleepFadeVirtualVolume = null;
+            if (audioOwnedByOverride)
+            {
+                if (_announcement is not null)
+                    _sleepTimerPausedTagId = _announcement.SavedTagId;
+                else if (TagPresent && !string.IsNullOrEmpty(CurrentTag))
+                    _sleepTimerPausedTagId = CurrentTag;
+            }
+            else
+            {
+                if (IsPlaying)
+                    PauseAndSavePosition(currentTime);
+
+                _appliedHardwareLimit = ConfigManager.GetConfig().Volume.MaxHardwareLimit;
+                PlaybackBackend.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
+                if (TagPresent && !string.IsNullOrEmpty(CurrentTag))
+                    _sleepTimerPausedTagId = CurrentTag;
+            }
+
+            MaybeEmitStatusSnapshot(currentTime, force: true);
+            return;
+        }
+
+        if (!audioOwnedByOverride && tick.TargetVirtualVolume.HasValue && IsPlaying)
+        {
+            _appliedHardwareLimit = ConfigManager.GetConfig().Volume.MaxHardwareLimit;
+            _lastSleepFadeVirtualVolume = tick.IsFading ? tick.TargetVirtualVolume.Value : null;
+            PlaybackBackend.SetVirtualVolume(tick.TargetVirtualVolume.Value, _appliedHardwareLimit);
         }
     }
 
