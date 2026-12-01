@@ -14,8 +14,15 @@ public sealed class SqliteDbFixture : IDbContextFactory<AppDbContext>, IDisposab
         _connection = new SqliteConnection("DataSource=:memory:");
         _connection.Open();
 
+        using (var pragmaCmd = _connection.CreateCommand())
+        {
+            pragmaCmd.CommandText = "PRAGMA foreign_keys = ON;";
+            pragmaCmd.ExecuteNonQuery();
+        }
+
         _options = new DbContextOptionsBuilder<AppDbContext>()
             .UseSqlite(_connection)
+            .AddInterceptors(new SqlitePragmaConnectionInterceptor())
             .Options;
 
         using var db = CreateContext();

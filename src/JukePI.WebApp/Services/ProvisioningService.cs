@@ -383,7 +383,7 @@ public sealed class ProvisioningService : IProvisioningService
         {
             var now = DateTimeOffset.UtcNow;
             await using var db = await _dbFactory.CreateDbContextAsync(ct);
-            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            await using var transaction = await DatabaseTransactionHelper.BeginWriteTransactionAsync(db, ct);
 
             var token = await db.DeviceProvisioningTokens
                 .AsNoTracking()
@@ -411,19 +411,9 @@ public sealed class ProvisioningService : IProvisioningService
             }
 
             // Atomic one-time claim via conditional UPDATE to prevent concurrent double-claims across instances.
-            int affectedRows;
-            if (db.Database.IsNpgsql())
-            {
-                affectedRows = await db.DeviceProvisioningTokens
-                    .Where(t => t.Id == token.Id && t.ConsumedAt == null && t.RevokedAt == null && t.ExpiresAt > now)
-                    .ExecuteUpdateAsync(setters => setters.SetProperty(t => t.ConsumedAt, now), ct);
-            }
-            else
-            {
-                affectedRows = await db.DeviceProvisioningTokens
-                    .Where(t => t.Id == token.Id && t.ConsumedAt == null && t.RevokedAt == null)
-                    .ExecuteUpdateAsync(setters => setters.SetProperty(t => t.ConsumedAt, now), ct);
-            }
+            var affectedRows = await db.DeviceProvisioningTokens
+                .Where(t => t.Id == token.Id && t.ConsumedAt == null && t.RevokedAt == null && t.ExpiresAt > now)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(t => t.ConsumedAt, now), ct);
 
             if (affectedRows != 1)
             {

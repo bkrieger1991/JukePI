@@ -253,7 +253,7 @@ public sealed class QuotaService : IQuotaService
         try
         {
             await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
-            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            await using var transaction = await DatabaseTransactionHelper.BeginWriteTransactionAsync(db, cancellationToken);
             if (db.Database.IsNpgsql())
             {
                 // Row-level lock on the household record ensures cross-instance atomicity in PostgreSQL.

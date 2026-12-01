@@ -13,45 +13,39 @@ public static class DatabaseServiceCollectionExtensions
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        var dbOptions = configuration.GetSection(DatabaseOptions.SectionName).Get<DatabaseOptions>()
-            ?? new DatabaseOptions();
+        // Validate initial configuration eagerly so invalid provider values fail fast on startup.
+        ValidateOptions(ReadOptions(configuration));
 
-        var provider = dbOptions.ResolveProvider();
-        if (dbOptions.SqliteBusyTimeoutMs < 0)
+        services.AddSingleton(sp =>
         {
-            throw new InvalidOperationException(
-                $"Invalid Database:SqliteBusyTimeoutMs '{dbOptions.SqliteBusyTimeoutMs}'. Must be >= 0.");
-        }
+            var opts = ReadOptions(sp.GetRequiredService<IConfiguration>());
+            ValidateOptions(opts);
+            return new SqlitePragmaConnectionInterceptor(opts.SqliteBusyTimeoutMs);
+        });
 
-        var configuredConnectionString = configuration.GetConnectionString("Default");
-
-        if (provider == DatabaseProvider.Sqlite)
+        services.AddDbContextFactory<SqliteAppDbContext>((sp, options) =>
         {
-            var connectionString = string.IsNullOrWhiteSpace(configuredConnectionString)
-                ? DatabaseOptions.DefaultSqliteConnectionString
-                : configuredConnectionString;
-
+            var cfg = sp.GetRequiredService<IConfiguration>();
+            var connectionString = ResolveSqliteConnectionString(cfg);
             EnsureSqliteDirectoryExists(connectionString);
+            var interceptor = sp.GetRequiredService<SqlitePragmaConnectionInterceptor>();
+            options.UseSqlite(connectionString).AddInterceptors(interceptor);
+        });
 
-            var pragmaInterceptor = new SqlitePragmaConnectionInterceptor(dbOptions.SqliteBusyTimeoutMs);
-            services.AddSingleton(pragmaInterceptor);
-
-            services.AddDbContextFactory<SqliteAppDbContext>(options =>
-                options.UseSqlite(connectionString).AddInterceptors(pragmaInterceptor));
-
-            services.AddSingleton<IDbContextFactory<AppDbContext>>(sp =>
-                new SqliteDbContextFactoryAdapter(
-                    sp.GetRequiredService<IDbContextFactory<SqliteAppDbContext>>()));
-        }
-        else
+        services.AddSingleton<IDbContextFactory<AppDbContext>>(sp =>
         {
-            var connectionString = string.IsNullOrWhiteSpace(configuredConnectionString)
-                ? DefaultPostgresConnectionString
-                : configuredConnectionString;
+            var cfg = sp.GetRequiredService<IConfiguration>();
+            var opts = ReadOptions(cfg);
+            var provider = ValidateOptions(opts);
 
-            services.AddDbContextFactory<AppDbContext>(options =>
-                options.UseNpgsql(connectionString));
-        }
+            if (provider == DatabaseProvider.Sqlite)
+            {
+                return new SqliteDbContextFactoryAdapter(
+                    sp.GetRequiredService<IDbContextFactory<SqliteAppDbContext>>());
+            }
+
+            return new PostgresDbContextFactory(ResolvePostgresConnectionString(cfg));
+        });
 
         services.AddScoped(sp =>
             sp.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContext());
@@ -64,8 +58,8 @@ public static class DatabaseServiceCollectionExtensions
         IConfiguration configuration,
         CancellationToken cancellationToken = default)
     {
-        var dbOptions = configuration.GetSection(DatabaseOptions.SectionName).Get<DatabaseOptions>()
-            ?? new DatabaseOptions();
+        var dbOptions = ReadOptions(configuration);
+        ValidateOptions(dbOptions);
 
         if (!dbOptions.AutoMigrate)
         {
@@ -79,6 +73,36 @@ public static class DatabaseServiceCollectionExtensions
         {
             await db.Database.MigrateAsync(cancellationToken);
         }
+    }
+
+    private static DatabaseOptions ReadOptions(IConfiguration configuration)
+        => configuration.GetSection(DatabaseOptions.SectionName).Get<DatabaseOptions>() ?? new DatabaseOptions();
+
+    private static DatabaseProvider ValidateOptions(DatabaseOptions options)
+    {
+        if (options.SqliteBusyTimeoutMs < 0)
+        {
+            throw new InvalidOperationException(
+                $"Invalid Database:SqliteBusyTimeoutMs '{options.SqliteBusyTimeoutMs}'. Must be >= 0.");
+        }
+
+        return options.ResolveProvider();
+    }
+
+    private static string ResolveSqliteConnectionString(IConfiguration configuration)
+    {
+        var configured = configuration.GetConnectionString("Default");
+        return string.IsNullOrWhiteSpace(configured)
+            ? DatabaseOptions.DefaultSqliteConnectionString
+            : configured;
+    }
+
+    private static string ResolvePostgresConnectionString(IConfiguration configuration)
+    {
+        var configured = configuration.GetConnectionString("Default");
+        return string.IsNullOrWhiteSpace(configured)
+            ? DefaultPostgresConnectionString
+            : configured;
     }
 
     internal static void EnsureSqliteDirectoryExists(string connectionString)
@@ -122,5 +146,19 @@ public static class DatabaseServiceCollectionExtensions
 
         public async Task<AppDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default)
             => await inner.CreateDbContextAsync(cancellationToken);
+    }
+
+    private sealed class PostgresDbContextFactory : IDbContextFactory<AppDbContext>
+    {
+        private readonly DbContextOptions<AppDbContext> _options;
+
+        public PostgresDbContextFactory(string connectionString)
+        {
+            _options = new DbContextOptionsBuilder<AppDbContext>()
+                .UseNpgsql(connectionString)
+                .Options;
+        }
+
+        public AppDbContext CreateDbContext() => new(_options);
     }
 }
