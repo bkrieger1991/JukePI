@@ -63,15 +63,28 @@ public sealed class WebAppIntegrationTests : IClassFixture<WebAppIntegrationTest
     }
 
     [Fact]
-    public async Task AccountLogin_WhenKeycloakUnconfigured_ReturnsGermanServiceUnavailableProblem()
+    public async Task AccountLogin_WhenOidcUnconfigured_ReturnsGermanServiceUnavailableProblem()
     {
-        using var client = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var oidcFactory = _factory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureAppConfiguration((_, config) =>
+            {
+                config.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Auth:Mode"] = "Oidc",
+                    ["Auth:Oidc:Authority"] = "",
+                    ["Auth:Oidc:ClientId"] = "",
+                    ["Auth:Oidc:ClientSecret"] = ""
+                });
+            });
+        });
+        using var client = oidcFactory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
         var response = await client.GetAsync("/account/login");
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync();
         Assert.Contains("Anmeldung nicht konfiguriert", body);
-        Assert.Contains("Keycloak", body);
+        Assert.Contains("OIDC", body);
     }
 
     [Fact]
@@ -180,9 +193,10 @@ public sealed class WebAppIntegrationTests : IClassFixture<WebAppIntegrationTest
                 config.AddInMemoryCollection(new Dictionary<string, string?>
                 {
                     ["Database:AutoMigrate"] = "false",
-                    ["Keycloak:Authority"] = "",
-                    ["Keycloak:ClientId"] = "",
-                    ["Keycloak:ClientSecret"] = "",
+                    ["Auth:Mode"] = "Local",
+                    ["Auth:Oidc:Authority"] = "",
+                    ["Auth:Oidc:ClientId"] = "",
+                    ["Auth:Oidc:ClientSecret"] = "",
                     ["Storage:RootPath"] = _tempRootPath,
                     ["Storage:DataProtectionKeysPath"] = Path.Combine(_tempRootPath, "dpkeys")
                 });

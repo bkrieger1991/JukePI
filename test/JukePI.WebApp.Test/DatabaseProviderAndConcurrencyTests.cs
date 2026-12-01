@@ -269,9 +269,10 @@ public sealed class DatabaseProviderAndConcurrencyTests
                     ["Database:AutoMigrate"] = "true",
                     ["Database:SqliteBusyTimeoutMs"] = "5000",
                     ["ConnectionStrings:Default"] = connectionString,
-                    ["Keycloak:Authority"] = "",
-                    ["Keycloak:ClientId"] = "",
-                    ["Keycloak:ClientSecret"] = "",
+                    ["Auth:Mode"] = "Local",
+                    ["Auth:Oidc:Authority"] = "",
+                    ["Auth:Oidc:ClientId"] = "",
+                    ["Auth:Oidc:ClientSecret"] = "",
                     ["Storage:RootPath"] = Path.Combine(tempRoot, "storage"),
                     ["Storage:DataProtectionKeysPath"] = Path.Combine(tempRoot, "dpkeys")
                 });

@@ -66,35 +66,10 @@ public sealed class AuthOptions
         return Mode.Trim().ToLowerInvariant() switch
         {
             "local" => AuthMode.Local,
-            "oidc" or "keycloak" => AuthMode.Oidc,
+            "oidc" => AuthMode.Oidc,
             _ => throw new InvalidOperationException(
                 $"Unsupported Auth:Mode '{Mode}'. Expected 'Local' or 'Oidc'.")
         };
-    }
-
-    public OidcAuthOptions ResolveOidcOptions(KeycloakOptions? legacyKeycloak, ILogger? logger = null)
-    {
-        if (Oidc.IsConfigured)
-        {
-            return Oidc;
-        }
-
-        if (legacyKeycloak is not null && legacyKeycloak.IsConfigured)
-        {
-            logger?.LogWarning(
-                "Configuration section 'Keycloak' is deprecated; please migrate to 'Auth:Oidc'. Using legacy Keycloak settings.");
-
-            return new OidcAuthOptions
-            {
-                Authority = legacyKeycloak.Authority,
-                ClientId = legacyKeycloak.ClientId,
-                ClientSecret = legacyKeycloak.ClientSecret,
-                RequireHttpsMetadata = legacyKeycloak.RequireHttpsMetadata,
-                MetadataAddress = legacyKeycloak.MetadataAddress
-            };
-        }
-
-        return Oidc;
     }
 }
 
@@ -133,21 +108,6 @@ public sealed class OidcAuthOptions
             .Distinct(StringComparer.Ordinal)
             .ToArray();
     }
-}
-
-public sealed class KeycloakOptions
-{
-    public const string SectionName = "Keycloak";
-
-    public string Authority { get; set; } = string.Empty;
-    public string ClientId { get; set; } = string.Empty;
-    public string ClientSecret { get; set; } = string.Empty;
-    public bool RequireHttpsMetadata { get; set; } = true;
-    public string MetadataAddress { get; set; } = string.Empty;
-
-    public bool IsConfigured =>
-        !string.IsNullOrWhiteSpace(Authority) &&
-        !string.IsNullOrWhiteSpace(ClientId);
 }
 
 public sealed class StorageOptions

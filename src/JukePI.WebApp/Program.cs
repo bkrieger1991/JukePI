@@ -29,7 +29,6 @@ if (builder.Environment.IsDevelopment())
 
 builder.Services.Configure<CloudOptions>(builder.Configuration.GetSection(CloudOptions.SectionName));
 builder.Services.Configure<DatabaseOptions>(builder.Configuration.GetSection(DatabaseOptions.SectionName));
-builder.Services.Configure<KeycloakOptions>(builder.Configuration.GetSection(KeycloakOptions.SectionName));
 builder.Services.Configure<StorageOptions>(builder.Configuration.GetSection(StorageOptions.SectionName));
 builder.Services.Configure<MediaOptions>(builder.Configuration.GetSection(MediaOptions.SectionName));
 builder.Services.Configure<SetupOptions>(builder.Configuration.GetSection(SetupOptions.SectionName));
@@ -129,98 +128,19 @@ builder.Services.AddRateLimiter(options =>
                 QueueLimit = 0,
                 AutoReplenishment = true
             }));
-});
-
-var keycloakOptions = builder.Configuration.GetSection(KeycloakOptions.SectionName).Get<KeycloakOptions>() ?? new KeycloakOptions();
-var authBuilder = builder.Services.AddAuthentication(options =>
-{
-    options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
-    options.DefaultAuthenticateScheme = CookieAuthenticationDefaults.AuthenticationScheme;
-    options.DefaultSignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
-    options.DefaultChallengeScheme = keycloakOptions.IsConfigured
-        ? OpenIdConnectDefaults.AuthenticationScheme
-        : CookieAuthenticationDefaults.AuthenticationScheme;
-});
-
-authBuilder.AddCookie(options =>
-{
-    options.LoginPath = "/account/login";
-    options.LogoutPath = "/account/logout";
-    options.Cookie.HttpOnly = true;
-    options.Cookie.SameSite = SameSiteMode.Lax;
-    options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
-});
-
-if (keycloakOptions.IsConfigured)
-{
-    authBuilder.AddOpenIdConnect(OpenIdConnectDefaults.AuthenticationScheme, options =>
-    {
-        options.Authority = keycloakOptions.Authority.TrimEnd('/');
-        if (!string.IsNullOrWhiteSpace(keycloakOptions.MetadataAddress))
-        {
-            options.MetadataAddress = keycloakOptions.MetadataAddress.Trim();
-        }
-
-        options.ClientId = keycloakOptions.ClientId;
-        if (!string.IsNullOrWhiteSpace(keycloakOptions.ClientSecret))
-        {
-            options.ClientSecret = keycloakOptions.ClientSecret;
-        }
-
-        options.ResponseType = OpenIdConnectResponseType.Code;
-        options.UsePkce = true;
-        options.RequireHttpsMetadata = keycloakOptions.RequireHttpsMetadata;
-        options.SaveTokens = true;
-        options.GetClaimsFromUserInfoEndpoint = true;
-        options.MapInboundClaims = false;
-        options.CallbackPath = "/signin-oidc";
-        options.SignedOutCallbackPath = "/signout-callback-oidc";
-        options.SignedOutRedirectUri = "/";
-
-        options.Scope.Clear();
-        options.Scope.Add("openid");
-        options.Scope.Add("profile");
-        options.Scope.Add("email");
-
-        options.TokenValidationParameters = new TokenValidationParameters
-        {
-            NameClaimType = "preferred_username",
-            RoleClaimType = "roles"
-        };
-
-        options.Events = new OpenIdConnectEvents
-        {
-            OnTokenValidated = async context =>
+    options.AddPolicy(AuthEndpoints.AuthLoginRateLimitPolicy, httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
             {
-                if (context.Principal is null)
-                {
-                    return;
-                }
+                PermitLimit = 10,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+});
 
-                var provisioning = context.HttpContext.RequestServices.GetRequiredService<IUserProvisioningService>();
-                context.Request.Cookies.TryGetValue(AuthEndpoints.PendingInviteCookieName, out var pendingInviteToken);
-
-                await provisioning.EnsureUserProvisionedAsync(
-                    context.Principal,
-                    pendingInviteToken,
-                    context.HttpContext.RequestAborted);
-
-                if (!string.IsNullOrEmpty(pendingInviteToken))
-                {
-                    context.Response.Cookies.Delete(AuthEndpoints.PendingInviteCookieName);
-                }
-            }
-        };
-    });
-}
-
-authBuilder.AddScheme<AuthenticationSchemeOptions, DeviceTokenAuthHandler>(
-    DeviceAuthClaims.SchemeName,
-    _ => { });
-
-authBuilder.AddScheme<AuthenticationSchemeOptions, CompanionTokenAuthHandler>(
-    CompanionAuthClaims.SchemeName,
-    _ => { });
+builder.Services.AddJukePiAuthentication(builder.Configuration);
 
 builder.Services.AddAuthorization();
 builder.Services.AddCascadingAuthenticationState();
@@ -233,6 +153,7 @@ builder.Services.AddMudServices();
 var app = builder.Build();
 
 await app.Services.ApplyDatabaseMigrationsAsync(builder.Configuration);
+await app.Services.ApplyEmergencyPasswordResetAsync();
 
 app.UseForwardedHeaders();
 

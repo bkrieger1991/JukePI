@@ -1,7 +1,8 @@
+using JukePI.WebApp.Auth;
 using JukePI.WebApp.Options;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.Extensions.Options;
 
 namespace JukePI.WebApp.Endpoints;
@@ -9,6 +10,7 @@ namespace JukePI.WebApp.Endpoints;
 public static class AuthEndpoints
 {
     public const string PendingInviteCookieName = "jb_pending_invite";
+    public const string AuthLoginRateLimitPolicy = "auth-login";
 
     public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -20,63 +22,184 @@ public static class AuthEndpoints
 
         endpoints.MapGet("/account/login", async (
             HttpContext httpContext,
-            IOptions<KeycloakOptions> keycloakOptions,
-            string? returnUrl) =>
+            IAuthProvider authProvider,
+            string? returnUrl,
+            CancellationToken cancellationToken) =>
         {
             var safeReturnUrl = SanitizeReturnUrl(returnUrl);
+            return await authProvider.HandleLoginGetAsync(httpContext, safeReturnUrl, cancellationToken);
+        }).AllowAnonymous();
 
-            if (!keycloakOptions.Value.IsConfigured)
+        endpoints.MapPost("/account/setup", async (
+            HttpContext httpContext,
+            IAntiforgery antiforgery,
+            IOptionsMonitor<AuthOptions> authOptions,
+            ILocalAuthService localAuthService,
+            CancellationToken cancellationToken) =>
+        {
+            if (authOptions.CurrentValue.ResolveMode() != AuthMode.Local)
             {
-                return Results.Problem(
-                    title: "Anmeldung nicht konfiguriert",
-                    detail: "Keycloak ist auf diesem Server noch nicht konfiguriert (Keycloak:Authority / Keycloak:ClientId fehlen).",
-                    statusCode: StatusCodes.Status503ServiceUnavailable);
+                return Results.NotFound();
+            }
+
+            if (!await ValidateAntiforgeryAsync(antiforgery, httpContext))
+            {
+                return Results.BadRequest(AuthUiStrings.InvalidCsrfToken);
+            }
+
+            var form = await httpContext.Request.ReadFormAsync(cancellationToken);
+            var safeReturnUrl = SanitizeReturnUrl(form["returnUrl"]);
+            var username = form["username"].ToString();
+            var displayName = form["displayName"].ToString();
+            var householdName = form["householdName"].ToString();
+            var password = form["password"].ToString();
+            var confirmPassword = form["confirmPassword"].ToString();
+
+            if (!string.Equals(password, confirmPassword, StringComparison.Ordinal))
+            {
+                return RedirectWithError("/setup", AuthUiStrings.PasswordMismatch, safeReturnUrl);
+            }
+
+            var result = await localAuthService.CreateInitialAdminAsync(
+                username,
+                displayName,
+                householdName,
+                password,
+                cancellationToken);
+
+            if (!result.Succeeded || result.Principal is null)
+            {
+                return RedirectWithError("/setup", result.ErrorMessage ?? AuthUiStrings.SetupAlreadyCompleted, safeReturnUrl);
+            }
+
+            await httpContext.SignInAsync(
+                CookieAuthenticationDefaults.AuthenticationScheme,
+                result.Principal);
+
+            return Results.Redirect(safeReturnUrl);
+        })
+        .AllowAnonymous()
+        .RequireRateLimiting(AuthLoginRateLimitPolicy);
+
+        endpoints.MapPost("/account/login", async (
+            HttpContext httpContext,
+            IAntiforgery antiforgery,
+            IOptionsMonitor<AuthOptions> authOptions,
+            ILocalAuthService localAuthService,
+            IUserProvisioningService userProvisioning,
+            CancellationToken cancellationToken) =>
+        {
+            if (authOptions.CurrentValue.ResolveMode() != AuthMode.Local)
+            {
+                return Results.NotFound();
+            }
+
+            if (!await ValidateAntiforgeryAsync(antiforgery, httpContext))
+            {
+                return Results.BadRequest(AuthUiStrings.InvalidCsrfToken);
+            }
+
+            var form = await httpContext.Request.ReadFormAsync(cancellationToken);
+            var safeReturnUrl = SanitizeReturnUrl(form["returnUrl"]);
+            var username = form["username"].ToString();
+            var password = form["password"].ToString();
+
+            var result = await localAuthService.AuthenticateAsync(username, password, cancellationToken);
+            if (!result.Succeeded || result.Principal is null)
+            {
+                return RedirectWithError(
+                    "/login",
+                    result.ErrorMessage ?? AuthUiStrings.InvalidCredentials,
+                    safeReturnUrl);
             }
 
             if (TryExtractInviteToken(safeReturnUrl, out var inviteToken))
             {
-                httpContext.Response.Cookies.Append(
-                    PendingInviteCookieName,
+                await userProvisioning.EnsureUserProvisionedAsync(
+                    result.Principal,
                     inviteToken,
-                    new CookieOptions
-                    {
-                        HttpOnly = true,
-                        Secure = httpContext.Request.IsHttps,
-                        SameSite = SameSiteMode.Lax,
-                        MaxAge = TimeSpan.FromMinutes(15),
-                        IsEssential = true
-                    });
+                    cancellationToken);
             }
 
-            var authProperties = new AuthenticationProperties
-            {
-                RedirectUri = safeReturnUrl
-            };
+            await httpContext.SignInAsync(
+                CookieAuthenticationDefaults.AuthenticationScheme,
+                result.Principal);
 
-            await httpContext.ChallengeAsync(OpenIdConnectDefaults.AuthenticationScheme, authProperties);
-            return Results.Empty;
-        }).AllowAnonymous();
+            return Results.Redirect(safeReturnUrl);
+        })
+        .AllowAnonymous()
+        .RequireRateLimiting(AuthLoginRateLimitPolicy);
+
+        endpoints.MapPost("/account/register", async (
+            HttpContext httpContext,
+            IAntiforgery antiforgery,
+            IOptionsMonitor<AuthOptions> authOptions,
+            ILocalAuthService localAuthService,
+            CancellationToken cancellationToken) =>
+        {
+            if (authOptions.CurrentValue.ResolveMode() != AuthMode.Local)
+            {
+                return Results.NotFound();
+            }
+
+            if (!await ValidateAntiforgeryAsync(antiforgery, httpContext))
+            {
+                return Results.BadRequest(AuthUiStrings.InvalidCsrfToken);
+            }
+
+            var form = await httpContext.Request.ReadFormAsync(cancellationToken);
+            var username = form["username"].ToString();
+            var displayName = form["displayName"].ToString();
+            var password = form["password"].ToString();
+            var confirmPassword = form["confirmPassword"].ToString();
+            var inviteToken = form["invite"].ToString();
+
+            var redirectTarget = string.IsNullOrWhiteSpace(inviteToken)
+                ? "/register"
+                : $"/register?invite={Uri.EscapeDataString(inviteToken.Trim())}";
+
+            if (!string.Equals(password, confirmPassword, StringComparison.Ordinal))
+            {
+                return RedirectWithError(redirectTarget, AuthUiStrings.PasswordMismatch);
+            }
+
+            var result = await localAuthService.RegisterAsync(
+                username,
+                displayName,
+                password,
+                string.IsNullOrWhiteSpace(inviteToken) ? null : inviteToken,
+                cancellationToken);
+
+            if (!result.Succeeded || result.Principal is null)
+            {
+                return RedirectWithError(
+                    redirectTarget,
+                    result.ErrorMessage ?? AuthUiStrings.RegistrationNotAllowed);
+            }
+
+            await httpContext.SignInAsync(
+                CookieAuthenticationDefaults.AuthenticationScheme,
+                result.Principal);
+
+            return Results.Redirect("/");
+        })
+        .AllowAnonymous()
+        .RequireRateLimiting(AuthLoginRateLimitPolicy);
 
         endpoints.MapGet("/account/logout", async (
             HttpContext httpContext,
-            IOptions<KeycloakOptions> keycloakOptions) =>
+            IAuthProvider authProvider,
+            CancellationToken cancellationToken) =>
         {
-            httpContext.Response.Cookies.Delete(PendingInviteCookieName);
+            return await authProvider.HandleLogoutAsync(httpContext, cancellationToken);
+        });
 
-            await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-
-            if (keycloakOptions.Value.IsConfigured)
-            {
-                var authProperties = new AuthenticationProperties
-                {
-                    RedirectUri = "/"
-                };
-
-                await httpContext.SignOutAsync(OpenIdConnectDefaults.AuthenticationScheme, authProperties);
-                return Results.Empty;
-            }
-
-            return Results.Redirect("/");
+        endpoints.MapPost("/account/logout", async (
+            HttpContext httpContext,
+            IAuthProvider authProvider,
+            CancellationToken cancellationToken) =>
+        {
+            return await authProvider.HandleLogoutAsync(httpContext, cancellationToken);
         });
 
         return endpoints;
@@ -120,5 +243,30 @@ public static class AuthEndpoints
 
         token = string.Empty;
         return false;
+    }
+
+    private static async Task<bool> ValidateAntiforgeryAsync(IAntiforgery antiforgery, HttpContext httpContext)
+    {
+        try
+        {
+            await antiforgery.ValidateRequestAsync(httpContext);
+            return true;
+        }
+        catch (AntiforgeryValidationException)
+        {
+            return false;
+        }
+    }
+
+    private static IResult RedirectWithError(string path, string errorMessage, string? returnUrl = null)
+    {
+        var separator = path.Contains('?') ? '&' : '?';
+        var url = $"{path}{separator}error={Uri.EscapeDataString(errorMessage)}";
+        if (!string.IsNullOrWhiteSpace(returnUrl) && returnUrl != "/")
+        {
+            url += $"&returnUrl={Uri.EscapeDataString(returnUrl)}";
+        }
+
+        return Results.Redirect(url);
     }
 }

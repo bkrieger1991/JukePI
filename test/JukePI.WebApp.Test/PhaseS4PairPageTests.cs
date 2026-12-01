@@ -160,9 +160,10 @@ public sealed class PhaseS4PairPageTests
                 {
                     ["Database:AutoMigrate"] = "false",
                     ["Cloud:PublicBaseUrl"] = "https://jukepi.example.com",
-                    ["Keycloak:Authority"] = "",
-                    ["Keycloak:ClientId"] = "",
-                    ["Keycloak:ClientSecret"] = "",
+                    ["Auth:Mode"] = "Local",
+                    ["Auth:Oidc:Authority"] = "",
+                    ["Auth:Oidc:ClientId"] = "",
+                    ["Auth:Oidc:ClientSecret"] = "",
                     ["Storage:RootPath"] = Path.Combine(_tempRootPath, "storage"),
                     ["Storage:DataProtectionKeysPath"] = Path.Combine(_tempRootPath, "dpkeys"),
                     ["Setup:BundleDirectory"] = _bundleDir
