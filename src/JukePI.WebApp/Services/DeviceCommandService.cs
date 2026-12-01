@@ -22,6 +22,18 @@ public interface IDeviceCommandService
         int virtualVolume,
         CancellationToken cancellationToken = default);
 
+    Task<CommandDispatchResult> SetSleepTimerAsync(
+        Guid householdId,
+        Guid deviceId,
+        int minutes,
+        bool extend = false,
+        CancellationToken cancellationToken = default);
+
+    Task<CommandDispatchResult> CancelSleepTimerAsync(
+        Guid householdId,
+        Guid deviceId,
+        CancellationToken cancellationToken = default);
+
     Task<CommandDispatchResult> UpdateConfigAsync(
         Guid householdId,
         Guid deviceId,
@@ -124,6 +136,49 @@ public sealed class DeviceCommandService : IDeviceCommandService
             DeviceActions.SetVolume,
             new { virtual_volume = clamped },
             successMessage: $"Lautstärke auf {clamped} % gesetzt.",
+            cancellationToken);
+    }
+
+    public async Task<CommandDispatchResult> SetSleepTimerAsync(
+        Guid householdId,
+        Guid deviceId,
+        int minutes,
+        bool extend = false,
+        CancellationToken cancellationToken = default)
+    {
+        if (minutes is < 1 or > 240)
+        {
+            return new CommandDispatchResult(false, false, false, SleepTimerUiStrings.InvalidMinutesMessage);
+        }
+
+        if (!await OwnsDeviceAsync(householdId, deviceId, cancellationToken))
+        {
+            return new CommandDispatchResult(false, false, false, "JukePI nicht gefunden.");
+        }
+
+        return await SendLiveCommandAsync(
+            deviceId,
+            DeviceActions.SetSleepTimer,
+            new { minutes, extend },
+            successMessage: SleepTimerUiStrings.FormatStartedMessage(minutes, extend),
+            cancellationToken);
+    }
+
+    public async Task<CommandDispatchResult> CancelSleepTimerAsync(
+        Guid householdId,
+        Guid deviceId,
+        CancellationToken cancellationToken = default)
+    {
+        if (!await OwnsDeviceAsync(householdId, deviceId, cancellationToken))
+        {
+            return new CommandDispatchResult(false, false, false, "JukePI nicht gefunden.");
+        }
+
+        return await SendLiveCommandAsync(
+            deviceId,
+            DeviceActions.CancelSleepTimer,
+            payload: null,
+            successMessage: SleepTimerUiStrings.CancelledMessage,
             cancellationToken);
     }
 

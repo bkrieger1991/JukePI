@@ -248,6 +248,16 @@ else
                                     Hörbuch
                                 </MudChip>
                             }
+                            @if (_status.SleepTimerRemainingSeconds > 0)
+                            {
+                                <MudChip T="string"
+                                         Size="Size.Small"
+                                         Icon="@Icons.Material.Rounded.Bedtime"
+                                         Color="Color.Info"
+                                         Variant="Variant.Filled">
+                                    @SleepTimerUiStrings.FormatRemainingBadge(FormatDuration(_status.SleepTimerRemainingSeconds))
+                                </MudChip>
+                            }
                         </div>
                     </CardHeaderContent>
                 </MudCardHeader>
@@ -311,6 +321,38 @@ else
                             </MudText>
                         </div>
                     }
+
+                    <MudDivider Class="my-3" />
+                    <div class="d-flex align-center justify-space-between flex-wrap gap-2">
+                        <div class="d-flex align-center gap-1">
+                            <MudIcon Icon="@Icons.Material.Rounded.Bedtime" Size="Size.Small" Color="Color.Info" />
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                <strong>@SleepTimerUiStrings.SectionLabel</strong>
+                            </MudText>
+                        </div>
+                        <div class="d-flex align-center flex-wrap gap-1">
+                            @foreach (var presetMinutes in _sleepTimerPresets)
+                            {
+                                <MudButton Size="Size.Small"
+                                           Variant="Variant.Outlined"
+                                           Color="Color.Primary"
+                                           Disabled="@(!_selectedDevice.IsOnline || _busyCommand)"
+                                           OnClick="@(() => SetSleepTimerAsync(presetMinutes))">
+                                    @SleepTimerUiStrings.FormatPresetLabel(presetMinutes)
+                                </MudButton>
+                            }
+                            @if (_status.SleepTimerRemainingSeconds > 0)
+                            {
+                                <MudButton Size="Size.Small"
+                                           Variant="Variant.Outlined"
+                                           Color="Color.Warning"
+                                           Disabled="@(!_selectedDevice.IsOnline || _busyCommand)"
+                                           OnClick="CancelSleepTimerAsync">
+                                    @SleepTimerUiStrings.CancelLabel
+                                </MudButton>
+                            }
+                        </div>
+                    </div>
 
                     @if (!string.IsNullOrWhiteSpace(_status.LastUnknownTag))
                     {
@@ -660,6 +702,7 @@ else
     private DeviceSyncProgressEvent? _liveOtaProgress;
     private QuotaSnapshot? _quota;
     private int _volumeSlider = 35;
+    private IReadOnlyList<int> _sleepTimerPresets = [15, 30, 45, 60];
     private bool _busyCommand;
 
     private IDisposable? _eventSubscription;
@@ -717,6 +760,8 @@ else
 
         _status = DeviceStatusDto.ParseOrDefault(_selectedDevice.ReportedStatusJson);
         _volumeSlider = Math.Clamp(_status.VirtualVolume, 0, 100);
+        var desiredCfg = DeviceConfigDto.ParseOrDefault(_selectedDevice.DesiredConfigJson, _selectedDevice.Name);
+        _sleepTimerPresets = desiredCfg.Playback.SleepTimerPresetsMinutes;
         _alarms = await AlarmService.GetAlarmsAsync(scope.HouseholdId, _selectedDevice.Id);
         _nextAlarm = ComputeNextAlarm(_alarms);
         _pendingSyncCount = await SyncQueue.GetPendingJobCountAsync(scope.HouseholdId, _selectedDevice.Id);
@@ -813,6 +858,50 @@ else
         {
             var res = await CommandService.AlarmDismissAsync(scope.HouseholdId, _selectedDevice.Id);
             Snackbar.Add(res.Message, res.Succeeded ? Severity.Info : Severity.Error);
+        }
+        finally
+        {
+            _busyCommand = false;
+        }
+    }
+
+    private async Task SetSleepTimerAsync(int minutes)
+    {
+        if (_selectedDevice is null || !_selectedDevice.IsOnline) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        _busyCommand = true;
+        try
+        {
+            var res = await CommandService.SetSleepTimerAsync(scope.HouseholdId, _selectedDevice.Id, minutes);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Info : Severity.Error);
+            if (res.Succeeded)
+            {
+                await LoadDataAsync();
+            }
+        }
+        finally
+        {
+            _busyCommand = false;
+        }
+    }
+
+    private async Task CancelSleepTimerAsync()
+    {
+        if (_selectedDevice is null || !_selectedDevice.IsOnline) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        _busyCommand = true;
+        try
+        {
+            var res = await CommandService.CancelSleepTimerAsync(scope.HouseholdId, _selectedDevice.Id);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Info : Severity.Error);
+            if (res.Succeeded)
+            {
+                await LoadDataAsync();
+            }
         }
         finally
         {
