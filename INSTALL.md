@@ -2,45 +2,46 @@
 
 This guide covers the complete production and development setup for the **3-part JukePI Cloud Architecture**:
 
-1. **JukePI Cloud Server (`cloud/`)** — `.NET 10 LTS` ASP.NET Core + Blazor InteractiveServer + MudBlazor, PostgreSQL 16, Keycloak (OIDC), Docker on VPS (handles local uploads, web radio, live control, alarms, voice announcements, 5 GiB household library, cloud backups, and resumable Pi sync).
-2. **JukePI Raspberry Pi 3B Player (`jukepi/`)** — Offline-first Python kiosk with a slim outgoing `WSS` + `HTTPS` Device Agent (**no FastAPI, no open ports, no Samba, no local Caddy/CA certificates**).
-3. **JukePI Media Importer (`desktop-v2/`)** — Slim `.NET 10` WPF Windows companion app for online media discovery & local downloading (YouTube Music, ARD Audiothek, Podcasts, LibriVox, Direct Links using your home IP) with local ReplayGain 2.0 normalization and chunked upload to the Cloud Server.
+1. **JukePI Cloud Server (`src/JukePI.WebApp`)** — `.NET 10 LTS` ASP.NET Core + Blazor Server + MudBlazor 9, PostgreSQL 16, Keycloak (OIDC), Docker on VPS (handles local uploads, web radio, live control, alarms, voice announcements, 5 GiB household library, cloud backups, and resumable Pi sync).
+2. **JukePI Raspberry Pi 3B Player (`src/JukePI.Pi`)** — Offline-first `.NET 10` + Avalonia (`11.2.5`) `linux-arm64` kiosk appliance with a slim outgoing `WSS` + `HTTPS` Device Agent (**no local web server, no open ports, no Samba, no local Caddy/CA certificates**).
+3. **JukePI Media Importer (`src/JukePI.DesktopImporter` + `.Core`)** — Slim `.NET 10` WPF Windows companion app (`JukePIMediaImporter`) for online media discovery & local downloading (YouTube Music, ARD Audiothek, Podcasts, LibriVox, Direct Links using your home IP) with local ReplayGain 2.0 normalization and chunked upload to the Cloud Server.
 
 ---
 
-## 1. Raspberry Pi Setup – Schnellstart (1-Befehl-Installation aus der Cloud-WebApp)
+## 1. Raspberry Pi Setup — Quick Start (1-Command Setup from Cloud WebApp)
 
-Ein frisch geflashter Raspberry Pi 3B wird mit **einem einzigen Terminal-Befehl aus deiner JukePI Cloud WebApp** vollständig eingerichtet (Systempakete, App-Paket direkt vom eigenen Cloud-Server, Kiosk-Modus, Silent Boot, Plymouth, Piper TTS) und automatisch mit deinem Haushalt gekoppelt – **kein GitHub-Zugriff, kein `git` und kein manuelles Kopieren auf dem Pi erforderlich**.
+A freshly flashed 64-bit Raspberry Pi 3B can be provisioned completely with **a single terminal command generated in your JukePI Cloud WebApp** (OS packages, self-contained `linux-arm64` app bundle fetched directly from your own Cloud server, kiosk mode, silent boot, Plymouth, Piper TTS) and automatically paired with your household — **no GitHub access, no `git`, and no manual file copying on the Pi required**.
 
-### 1.1 SD-Karte flashen (Raspberry Pi Imager)
-1. **OS wählen:** **Raspberry Pi OS (with desktop)** — Debian 12 Bookworm (32-bit oder 64-bit).
-2. **OS-Anpassungen (Customisation):**
-   - **Hostname:** z. B. `jukepi`
-   - **Benutzername & Passwort:** z. B. `jukepi` *(jeder beliebige Benutzername wie `pi` wird ebenfalls automatisch erkannt)*
-   - **WLAN:** Heimnetzwerk & Länderkennung (z. B. `DE`) eintragen
-   - **Dienste:** **SSH aktivieren**
-3. SD-Karte einlegen, Raspberry Pi starten und ~1–2 Minuten auf den Erststart warten.
+### 1.1 Flash the SD Card (Raspberry Pi Imager)
+1. **Choose OS:** **Raspberry Pi OS (with desktop)** — Debian 12 Bookworm (**64-bit**).
+2. **OS Customisation:**
+   - **Hostname:** e.g., `jukepi`
+   - **Username & Password:** e.g., `jukepi` *(any username such as `pi` is also auto-detected)*
+   - **Wireless LAN:** Enter your Wi-Fi credentials and country code (e.g., `DE`)
+   - **Services:** Enable **SSH**
+3. Insert the SD card, power on the Raspberry Pi, and wait ~1–2 minutes for first-boot initialization.
 
-### 1.2 Installations-Befehl in der Cloud-WebApp erzeugen
-1. Öffne deine JukePI Cloud WebApp im Browser und gehe auf **Box koppeln** (`/pair`).
-2. Wähle den Tab **„Neue Box einrichten“**.
-3. Vergib einen Namen (z. B. *„Kinderzimmer“*), belasse optional **Piper TTS** und **Automatischer Neustart** aktiviert und klicke **„Installations-Befehl generieren“**.
-4. Kopiere den angezeigten Einzeiler:
+### 1.2 Generate the Install Command in the Cloud WebApp
+1. Open your JukePI Cloud WebApp in a browser and navigate to **Box koppeln** (`/pair`).
+2. Select the **„Neue Box einrichten“** tab.
+3. Enter a device name (e.g., *„Kinderzimmer“*), keep **Piper TTS** and **Automatischer Neustart** enabled if desired, and click **„Installations-Befehl generieren“**.
+4. Copy the generated one-liner:
    ```bash
    curl -fsSL https://jukepi.example.com/api/setup/bootstrap.sh | bash -s -- --token jb_prov_XXXX --server https://jukepi.example.com
    ```
-   *(Das einmalige Provisioning-Token `jb_prov_...` ist standardmäßig 60 Minuten gültig, wird erst beim finalen Claim verbraucht und niemals in URL-Query-Parametern übertragen.)*
+   *(The one-time provisioning token `jb_prov_...` is valid for 60 minutes by default, is consumed only upon final claim, and is never passed in URL query parameters.)*
 
-### 1.3 Einmalig auf dem Raspberry Pi ausführen
-1. Verbinde dich per SSH mit dem Pi (z. B. `ssh jukepi@jukepi.local`) und füge den kopierten Befehl ein.
-2. Das Bootstrap-Skript führt vollautomatisch alle Schritte aus:
-   - Pre-Flight-Prüfung & Fail-Fast-Validierung des Tokens (`POST /api/setup/validate`)
-   - Download & SHA-256-Verifikation des App-Pakets direkt vom eigenen Cloud-Server (`GET /api/setup/bundle.tar.gz`)
-   - Idempotentes System-, Hardware- (SPI/Audio), Silent-Boot-, Plymouth-, Kiosk- & `systemd`-Setup (`jukepi-install.sh`)
-   - Installation von Piper TTS inkl. deutscher Stimme `de_DE-thorsten-medium` (bei Netzwerkproblemen Fallback auf `espeak-ng`/Gong ohne Abbruch)
-   - Automatische Kopplung (`POST /api/setup/claim`) und Speicherung von `device_credentials.json` (`chmod 0600`)
-   - 10-Sekunden-Countdown (mit `Ctrl+C` abbrechbar) und automatischer Neustart direkt in den Kiosk-Modus
-3. Die WebApp-Seite `/pair` zeigt den Fortschritt live an (*Gekoppelt* → **● Online**). Eine bereits installierte oder entkoppelte Box lässt sich jederzeit weiterhin über Tab 2 (**„Vorhandene Box koppeln (Code / QR)“**) bzw. QR-Scan (`/pair?code=...`) neu koppeln.
+### 1.3 Run Once on the Raspberry Pi
+1. Connect to the Pi via SSH (e.g., `ssh jukepi@jukepi.local`) and paste the copied command.
+2. The bootstrap script executes all steps automatically:
+   - Preflight check & fail-fast token validation (`POST /api/setup/validate`)
+   - Download & SHA-256 verification of the Pi bundle directly from your Cloud server (`GET /api/setup/bundle.tar.gz`)
+   - Idempotent system, hardware (SPI/audio), silent boot, Plymouth, kiosk, and `systemd` setup (`jukepi-install.sh`) into `/opt/jukepi` (application & config) and `/var/lib/jukepi` (media & alarms)
+   - Installation of Piper TTS including the German voice `de_DE-thorsten-medium` (with automatic fallback to `espeak-ng`/chime on network failure)
+   - Automatic pairing (`POST /api/setup/claim`) and storage of `/opt/jukepi/device_credentials.json` (`chmod 0600`)
+   - 10-second countdown (cancellable via `Ctrl+C`) and automatic reboot directly into kiosk mode
+3. The WebApp `/pair` page shows live progress (*Gekoppelt* → **● Online**). An already installed or unpaired box can be re-paired anytime via Tab 2 (**„Vorhandene Box koppeln (Code / QR)“**) or QR scan (`/pair?code=...`).
+4. To cleanly remove JukePI from the Raspberry Pi later and restore stock OS boot/desktop behavior, run `sudo /opt/jukepi/uninstall.sh` (supports `--keep-data`, `--keep-piper`, and `--reboot`).
 
 ---
 
@@ -82,16 +83,15 @@ In your Keycloak Admin Console (target realm, e.g. `jukepi`):
 2. **Realm Settings → Login:** Disable **User registration** so only manually created or invited parent accounts can sign in.
 3. **Household Provisioning:** The first login automatically provisions a `User` and a `Household` with a **5 GiB** default storage quota (`Storage__DefaultQuotaBytes=5368709120`). To add a second parent to the same household, generate a one-time 24h invite link (`/invite/{token}`) under **Einstellungen → Haushalt & Speicher**.
 
-### 2.4 Configure `cloud/.env`
-Copy the template and fill in your real production values (**never commit `cloud/.env` to Git**):
+### 2.4 Configure `.env` in Repository Root
+Copy the template from the repository root and fill in your real production values (**never commit `.env` to Git**):
 
 ```bash
-cd cloud
 cp .env.example .env
 chmod 600 .env
 ```
 
-Key environment variables in `cloud/.env`:
+Key environment variables in `.env`:
 
 ```dotenv
 JUKEPI_DOMAIN=jukepi.example.com
@@ -114,11 +114,10 @@ Storage__DefaultQuotaBytes=5368709120
 ```
 
 ### 2.5 Start the Docker Stack
-> **Pi Bundle Packaging:** `cloud/docker-compose.yml` uses the repository root (`context: ..`, `dockerfile: cloud/Dockerfile`) as Docker build context. Every `docker compose up -d --build` run inside `cloud/` automatically builds the self-contained Pi application bundle (`jukepi-pi-bundle.tar.gz`, `.sha256`, `bundle-manifest.json`, and `bootstrap-pi.sh`) into `/app/pi-bundle` inside the runtime container so `/pair` and `/api/setup/*` serve the exact matching Pi release automatically.
+> **Pi Bundle Packaging:** `docker-compose.yml` in the repository root builds `Dockerfile` with the repository root (`context: .`). Every `docker compose up -d --build` run automatically publishes `src/JukePI.Pi` for `linux-arm64` and packages the self-contained Pi application bundle (`jukepi-pi-bundle.tar.gz`, `.sha256`, `bundle-manifest.json`, and `bootstrap-pi.sh`) into `/app/pi-bundle` inside the runtime container so `/pair` and `/api/setup/*` serve the exact matching Pi release automatically.
 
 - **Production behind an existing VPS Reverse Proxy (Nginx / Traefik / Caddy):**
   ```bash
-  cd cloud
   docker compose up -d --build
   ```
   Proxy `https://jukepi.example.com` to `http://127.0.0.1:8080` with:
@@ -128,15 +127,13 @@ Storage__DefaultQuotaBytes=5368709120
 
 - **Production using the bundled Caddy container (automatic Let's Encrypt HTTPS):**
   ```bash
-  cd cloud
   docker compose --profile caddy up -d --build
   ```
 
 - **Local Development (with bundled PostgreSQL 16 container):**
   ```bash
-  cd cloud
   docker compose --profile local-db up -d postgres
-  dotnet run --project src/JukePI.Cloud.Web/JukePI.Cloud.Web.csproj
+  dotnet run --project src/JukePI.WebApp/JukePI.WebApp.csproj
   ```
 
 Verify container health:
@@ -150,14 +147,14 @@ curl -fsS http://127.0.0.1:8080/health
 
 ---
 
-## 3. Raspberry Pi 3B Hardware, Kiosk-Details & Manuelles Entwickler-Provisioning
+## 3. Raspberry Pi 3B Hardware, Kiosk Details & Manual Developer Provisioning
 
-The Raspberry Pi runs **no local web server, no FastAPI, no Samba share, and no local TLS certificates**. All communication to the Cloud Server is outbound (`WSS /ws/device` + resumable `HTTPS` Range downloads). Once synced, playback, alarms, bedtime limits, and local Piper TTS announcements work **100 % offline** even without Wi-Fi.
+The Raspberry Pi runs **no local web server, no SMB share, and no local TLS certificates**. All communication to the Cloud Server is outbound (`WSS /ws/device` + resumable `HTTPS` Range downloads). Once synced, playback, alarms, bedtime limits, and local Piper TTS announcements work **100% offline** even without Wi-Fi.
 
 ### 3.1 Supported Hardware & OS
 - **Board:** Raspberry Pi 3B
-- **Operating System:** Raspberry Pi OS (with desktop) — Debian 12 Bookworm (32-bit or 64-bit)
-- **Display:** 5-inch IPS Capacitive Touchscreen (800×480 via HDMI + USB Touch)
+- **Operating System:** Raspberry Pi OS (with desktop) — Debian 12 Bookworm (**64-bit**, `linux-arm64`)
+- **Display:** 5-inch IPS Capacitive Touchscreen (`800×480` via HDMI + USB Touch)
 - **NFC Reader:** RC522 (13.56 MHz SPI) with NTAG213 / NTAG215 tiles
 - **Audio Output:** Onboard 3.5mm jack → Ground Loop Isolator → PAM8403 Amp → Speakers
 
@@ -178,12 +175,12 @@ The Raspberry Pi runs **no local web server, no FastAPI, no Samba share, and no 
 
 *The `IRQ` pin on the RC522 remains unconnected.*
 
-### 3.3 Alternative: Manuelles Entwickler-Provisioning per SSH (`deploy.ps1` / `jukepi-install.sh`)
+### 3.3 Alternative: Manual Developer Provisioning via SSH (`deploy.ps1` / `jukepi-install.sh`)
 
-> **Hinweis:** Für Endanwender und frische SD-Karten ist der **1-Befehl-Schnellstart aus Abschnitt 1** der empfohlene Weg. Der folgende Abschnitt richtet sich an Entwickler, die lokale Änderungen direkt von Windows per SSH auf einen Raspberry Pi deployen möchten.
+> **Note:** For end users and fresh SD cards, the **1-command quick start in Section 1** is recommended. The workflow below is intended for developers deploying local C# changes directly from Windows via SSH onto a Raspberry Pi.
 
 1. **Flash the SD Card with Raspberry Pi Imager:**
-   - **OS:** Select **Raspberry Pi OS (with desktop)** — Debian 12 Bookworm.
+   - **OS:** Select **Raspberry Pi OS (with desktop)** — Debian 12 Bookworm (**64-bit**).
    - **OS Customisation:**
      - **Hostname:** `jukepi`
      - **Username & Password:** `jukepi`
@@ -191,18 +188,17 @@ The Raspberry Pi runs **no local web server, no FastAPI, no Samba share, and no 
      - **Services:** Enable **SSH** (public-key authentication recommended).
    - Boot the Pi and wait ~1–2 minutes for first-boot setup.
 
-2. **Provision from Windows in One Command (Recommended):**
-   From the repository root on your Windows PC, run `deploy.ps1` with `-Provision` and your Cloud Server URL:
+2. **Publish & Provision from Windows in One Command (Recommended):**
+   From the repository root on your Windows PC, run `deploy.ps1` with `-Provision` and your Cloud Server URL. It publishes `src/JukePI.Pi/JukePI.Pi.csproj` self-contained for `linux-arm64`, uploads the runtime bundle via `scp`, installs binaries/scripts/config into `/opt/jukepi` and alarms/music into `/var/lib/jukepi`, and runs `jukepi-install.sh`:
    ```powershell
    .\deploy.ps1 -TargetHost 192.168.178.50 -CloudServerUrl https://jukepi.example.com -Provision
    ```
-   *(Alternative directly on the Pi via SSH after copying the repository to `/home/jukepi`):*
+   *(To re-run only the provisioning/kiosk polish directly on the Pi via SSH:)*
    ```bash
-   chmod +x /home/jukepi/jukepi-install.sh
-   /home/jukepi/jukepi-install.sh
+   sudo /opt/jukepi/jukepi-install.sh
 
-   # Fast re-run on an already provisioned Pi (skips apt/pip checks, applies kiosk/boot polish):
-   /home/jukepi/jukepi-install.sh --kiosk-only
+   # Fast re-run on an already provisioned Pi (skips apt checks, applies kiosk/boot polish):
+   sudo /opt/jukepi/jukepi-install.sh --kiosk-only
    ```
 
 3. **Reboot Once After Initial Setup:**
@@ -212,32 +208,32 @@ The Raspberry Pi runs **no local web server, no FastAPI, no Samba share, and no 
    ```
 
 4. **Pair the JukePI with Your Cloud Household:**
-   - On first start without `device_credentials.json`, the Pi displays the **800×480 Pairing Screen** with a large QR code and a 6-digit code (`XXX-XXX`).
+   - On first start without `/opt/jukepi/device_credentials.json`, the Pi displays the **800×480 Pairing Screen** (`PairingView`) with a large QR code and a 6-digit code (`XXX-XXX`).
    - Scan the QR code with your smartphone (or open `https://jukepi.example.com/pair` in any browser), sign in via Keycloak, name your box (e.g., *„Kinderzimmer“*), and confirm.
-   - The Pi receives its one-time device token, saves `/home/jukepi/device_credentials.json` (`chmod 600`), connects via `WSS /ws/device`, and appears **Online** in the Cloud WebApp.
-   - To unpair later, click **„JukePI aus Haushalt entkoppeln“** in the WebApp (immediately resets the Pi back to the Pairing Screen) or run `python3 -m jukepi.cloud.unpair` / `.\deploy.ps1 -Unpair`.
+   - The Pi receives its one-time device token, saves `/opt/jukepi/device_credentials.json` (`chmod 600`), connects via `WSS /ws/device`, and appears **Online** in the Cloud WebApp.
+   - To unpair later, click **„JukePI aus Haushalt entkoppeln“** in the WebApp (immediately resets the Pi back to the Pairing Screen) or run `.\deploy.ps1 -TargetHost 192.168.178.50 -Unpair`.
 
-### 3.4 System & Python Dependencies (Automated by `jukepi-install.sh`)
-`jukepi-install.sh` idempotently installs only the minimal runtime packages:
-- **System (`apt`):** `mpv`, `python3`, `python3-pip`, `python3-pil`, `python3-pygame`, `fonts-noto-color-emoji`, `python3-spidev`, `python3-rpi.gpio`, `python3-lgpio`, `pipewire`, `pipewire-pulse`, `wireplumber`, `wlopm`, `wlr-randr`, `x11-xserver-utils`, `wireless-tools`, `plymouth`, `plymouth-themes` (plus optional `espeak-ng`, `libttspico-utils`).
-- **Python (`pip3`):** `mfrc522`, `httpx`, `websockets`, `segno` (matching [`requirements.txt`](requirements.txt)).
-- **Hardware & Groups:** Enables SPI/audio (`dtparam=spi=on`, `dtparam=audio=on`), adds `jukepi` to `spi,gpio,audio,input,video,render,netdev,tty`, and configures passwordless maintenance in `/etc/sudoers.d/jukepi` (`reboot`, `poweroff`, `restart jukepi.service`).
+### 3.4 System Dependencies (Automated by `jukepi-install.sh`)
+`jukepi-install.sh` idempotently installs only the minimal native runtime packages (no Python or pip):
+- **Required (`apt`):** `mpv`, `ffmpeg`, `jq`, `fonts-noto-color-emoji`, `fonts-dejavu-core`, `libfontconfig1`, `libice6`, `libsm6`, `libx11-6`, `pipewire`, `pipewire-pulse`, `wireplumber`, `wlopm`, `wlr-randr`, `x11-xserver-utils`, `wireless-tools`, `plymouth`, `plymouth-themes`.
+- **Optional (`apt`):** `plymouth-label`, `unclutter`, `espeak-ng`, `libttspico-utils`.
+- **Hardware & Groups:** Enables SPI/audio (`dtparam=spi=on`, `dtparam=audio=on`), adds `jukepi` to `spi,gpio,audio,input,video,render,netdev,tty`, and configures passwordless maintenance in `/etc/sudoers.d/jukepi` (`systemctl reboot`, `systemctl poweroff`, `systemctl restart jukepi.service`).
 
 ### 3.5 Audio Subsystem, ReplayGain 2.0 & Local Alarms
-- **Mandatory Pygame rule:** `SDL_AUDIODRIVER=dummy` is enforced inside `jukepi/main.py` and `jukepi/ui/renderer.py` so Pygame never opens a conflicting audio stream. Audio is played exclusively by `mpv` over `/tmp/mpvsocket` via the onboard 3.5mm jack.
-- **ReplayGain 2.0:** Uses `mpv`'s built-in ReplayGain engine (`-18.0 LUFS` target, `audio_normalization` in `config.json`) and `dynaudnorm` leveling for web radio streams — zero extra dependencies on the Pi.
-- **Local Alarm Ringtones (`Alarms/`):** Place `.mp3` ringtone files into `Alarms/` in the repository root. `.\deploy.ps1` syncs them to `/home/jukepi/Alarms/`; the Pi reports available ringtones to the Cloud in `DEVICE_HELLO` so parents can select them in **Wecker**. Alarms are persisted locally in `/home/jukepi/alarms.json` and trigger reliably even offline.
+- **Headless `mpv` IPC:** Audio is played exclusively by `mpv` over `/tmp/mpvsocket` (`MpvAudioEngine`) via the onboard 3.5mm jack.
+- **ReplayGain 2.0:** Uses `mpv`'s built-in ReplayGain engine (`-18.0 LUFS` target, `audio_normalization` in `/opt/jukepi/config.json`) and `dynaudnorm` leveling for web radio streams — zero extra dependencies on the Pi.
+- **Local Alarm Ringtones (`alarms/`):** Place `.mp3` ringtone files into `alarms/` in the repository root. `.\deploy.ps1` syncs them to `/var/lib/jukepi/alarms/`; the Pi reports available ringtones to the Cloud in `DEVICE_HELLO` so parents can select them in **Wecker**. Alarms are persisted locally in `/opt/jukepi/alarms.json` and trigger reliably even offline.
 
 ### 3.6 Natural Offline Voice Announcements with Piper TTS
 Parent TTS announcements synthesize offline on the Pi using **Piper TTS** with automatic fallback (`piper` → `pico2wave` → `espeak-ng` → chime-only visual banner) and WAV preset caching in `/tmp/jukepi_announce/cache/`:
 
 ```bash
-# Installs Piper binary (aarch64 or armv7l) + de_DE-thorsten-medium.onnx (v1.0.0 single-codepoint release):
-sudo /home/jukepi/scripts/setup_piper.sh
+# Installs Piper binary (aarch64 or armv7l) into /opt/piper + de_DE-thorsten-medium.onnx into /opt/jukepi/assets/piper/:
+sudo /opt/jukepi/scripts/setup_piper.sh
 
 # Optional: faster low-footprint voice for Raspberry Pi 3B, or install both:
-sudo /home/jukepi/scripts/setup_piper.sh --voice kerstin
-sudo /home/jukepi/scripts/setup_piper.sh --voice both
+sudo /opt/jukepi/scripts/setup_piper.sh --voice kerstin
+sudo /opt/jukepi/scripts/setup_piper.sh --voice both
 ```
 
 ### 3.7 Appliance Polish, Silent Boot & Kiosk Mode
@@ -248,11 +244,11 @@ All kiosk appliance steps are automated idempotently by `./jukepi-install.sh` (o
    - `/boot/firmware/cmdline.txt` (single-line preserved): Replaces `console=tty1` with `console=tty3` and ensures `quiet splash loglevel=3 logo.nologo vt.global_cursor_default=0 plymouth.ignore-serial-consoles`.
    - Disables `getty@tty1.service` so no Linux login prompt flickers at boot.
 2. **Custom Plymouth Boot Splash (`jukepi`):**
-   - Normalizes `assets/jukepi_splash.png` to 800×480 in `/usr/share/plymouth/themes/jukepi/` and activates it via `plymouth-set-default-theme -R jukepi`.
+   - Normalizes `/opt/jukepi/assets/splash-screen.jpg` to `800×480` PNG in `/usr/share/plymouth/themes/jukepi/splash.png` and activates it via `plymouth-set-default-theme -R jukepi`.
 3. **Desktop Strip-Down & Seamless Splash Wallpaper:**
-   - Hides desktop icons (`pcmanfm`) and taskbars (`wayfire.ini`, `labwc/autostart`, `lxsession/LXDE-pi/autostart`) while setting `jukepi_splash_800x480.png` as wallpaper so Plymouth → Desktop → Pygame transition is seamless.
+   - Hides desktop icons (`pcmanfm`) and taskbars (`wayfire.ini`, `labwc/autostart`, `lxsession/LXDE-pi/autostart`) while setting `splash-screen.jpg` as wallpaper so the Plymouth → Desktop → Avalonia UI transition is seamless.
 4. **Systemd Service (`jukepi.service`):**
-   - Installed and enabled automatically under `/etc/systemd/system/jukepi.service`. View live logs with `journalctl -u jukepi.service -f`.
+   - Installed and enabled automatically under `/etc/systemd/system/jukepi.service` (`WorkingDirectory=/opt/jukepi`, `ExecStart=/opt/jukepi/JukePI.Pi`). View live logs with `journalctl -u jukepi.service -f`.
 
 #### Appliance Verification Checklist
 ```bash
@@ -271,36 +267,36 @@ sudo -n systemctl status jukepi.service --no-pager
 # 4. Verify NO legacy open listening ports on the Pi
 ss -tlnp | grep -E ':8080|:443|:445' || echo "Clean: no legacy local API/SMB ports open"
 
-# 5. Reboot and confirm: custom JukePI splash -> seamless JukePI Pygame UI, zero Linux text/taskbar
+# 5. Reboot and confirm: custom JukePI splash -> seamless JukePI Avalonia UI, zero Linux text/taskbar
 sudo reboot
 ```
 
 ---
 
-## 4. Windows Desktop Media-Importer (`desktop-v2/`) & Developer Setup
+## 4. Windows Desktop Media-Importer (`src/JukePI.DesktopImporter`) & Developer Setup
 
 Online media sources (YouTube Music, ARD Audiothek, Podcasts/RSS, LibriVox, Direct Links) are downloaded locally on your Windows PC using your home internet connection, normalized with ReplayGain 2.0 (`-18.0 LUFS`), and uploaded in 5 MiB chunks into your Cloud household library.
 
 ### 4.1 Prerequisites on Windows
 - **.NET 10 SDK** (`net10.0` / `net10.0-windows`)
-- **Python 3.10+** (only for Pi syntax checks in `deploy.ps1` and running the Python Pi unit test suite)
-- **External Media Binaries (`ffmpeg.exe`, `ffprobe.exe`, `yt-dlp.exe`):**
-  `yt-dlp.exe` is already committed in `desktop-v2\resources\bin\yt-dlp.exe` and copied automatically on build/publish. For `ffmpeg.exe` / `ffprobe.exe`:
+- **External Media Binaries (`ffmpeg.exe`, `ffprobe.exe`, `yt-dlp.exe`, optionally `deno.exe`):**
+  `BinaryLocator` searches `<AppDir>\resources\bin\`, `<AppDir>\bin\`, `src\JukePI.DesktopImporter\resources\bin\`, WinGet's `Gyan.FFmpeg` folder, and `PATH`.
+  Install FFmpeg via WinGet:
   ```powershell
   winget install Gyan.FFmpeg
   ```
-  Alternatively, place `ffmpeg.exe` and `ffprobe.exe` (and optionally `deno.exe`) into `desktop-v2\resources\bin\` (detected automatically by `BinaryLocator`).
+  And place `yt-dlp.exe` (and optionally `ffmpeg.exe`, `ffprobe.exe`, `deno.exe`) on `PATH` or into `src\JukePI.DesktopImporter\resources\bin\`. (CI releases automatically download and bundle all four binaries into `resources\bin\`.)
 
-### 4.2 Building, Running & Pairing the Desktop Media-Importer (`desktop-v2/`)
+### 4.2 Building, Running & Pairing the Desktop Media-Importer (`src/JukePI.DesktopImporter`)
 ```powershell
 # Run Desktop Importer unit tests
-dotnet test desktop-v2/JukePI.Importer.sln
+dotnet test test/JukePI.DesktopImporter.Test
 
 # Start the WPF Desktop Media-Importer
-dotnet run --project desktop-v2/src/JukePI.Importer.Wpf/JukePI.Importer.Wpf.csproj
+dotnet run --project src/JukePI.DesktopImporter/JukePI.DesktopImporter.csproj
 
 # Optional: publish standalone Windows release build
-dotnet publish desktop-v2/src/JukePI.Importer.Wpf/JukePI.Importer.Wpf.csproj -c Release -r win-x64 --self-contained false -o dist/JukePIMediaImporter
+dotnet publish src/JukePI.DesktopImporter/JukePI.DesktopImporter.csproj -c Release -r win-x64 --self-contained true -o dist/JukePIMediaImporter
 ```
 
 **Pairing with JukePI Cloud:**
@@ -310,10 +306,10 @@ dotnet publish desktop-v2/src/JukePI.Importer.Wpf/JukePI.Importer.Wpf.csproj -c 
 4. Browse YouTube Music / ARD Audiothek / Podcasts / LibriVox / Direct Links, customize cover & tracks, optionally pick target JukePI(es) and click **„⚡ Letzte Kachel übernehmen“**, and click **„In die Cloud hochladen“**.
 
 ### 4.3 Deploying Raspberry Pi Code Updates (`deploy.ps1`)
-`deploy.ps1` performs a local Python syntax pre-flight check, packages only the Pi runtime (`jukepi/`, `assets/`, `Alarms/`, `scripts/`, `requirements.txt`, `jukepi-install.sh`, mascot images), and updates the Raspberry Pi via SSH while preserving `/home/jukepi/music/`, `config.json`, and `device_credentials.json`:
+`deploy.ps1` publishes `src/JukePI.Pi/JukePI.Pi.csproj` self-contained for `linux-arm64`, packages `bin/`, `alarms/`, `scripts/`, and `jukepi-install.sh`, and updates the Raspberry Pi via SSH into `/opt/jukepi` and `/var/lib/jukepi` while preserving `config.json`, `alarms.json`, `device_credentials.json`, `.installed_bundle_sha256`, `assets/`, and `/var/lib/jukepi/music/`:
 
 ```powershell
-# Standard code + Alarms/ update
+# Standard code + alarms/ + scripts/ update
 .\deploy.ps1 -TargetHost 192.168.178.50
 
 # Update Cloud Server URL and re-pair the Pi
@@ -322,7 +318,7 @@ dotnet publish desktop-v2/src/JukePI.Importer.Wpf/JukePI.Importer.Wpf.csproj -c 
 # Deploy AND run full idempotent provisioning (jukepi-install.sh)
 .\deploy.ps1 -TargetHost 192.168.178.50 -Provision
 
-# Fast kiosk/boot polish without apt/pip checks
+# Fast kiosk/boot polish without apt checks
 .\deploy.ps1 -TargetHost 192.168.178.50 -Provision -KioskOnly
 
 # Overwrite Pi config.json with local template or skip restart
@@ -332,14 +328,16 @@ dotnet publish desktop-v2/src/JukePI.Importer.Wpf/JukePI.Importer.Wpf.csproj -c 
 
 ### 4.4 Running All Automated Test Suites
 ```powershell
-# 1. Cloud Server (.NET 10 xUnit)
-dotnet test cloud/JukePI.Cloud.sln
+# Run all three .NET 10 xUnit suites via solution (133 tests total)
+dotnet test JukePI.sln
 
-# 2. Desktop Media-Importer (.NET 10 xUnit)
-dotnet test desktop-v2/JukePI.Importer.sln
+# Or run each suite individually:
+# 1. Raspberry Pi Appliance & Cloud Agent (27 tests)
+dotnet test test/JukePI.Pi.Test
 
-# 3. Raspberry Pi Core & Cloud Agent (Python unittest)
-python -m venv .venv
-.\.venv\Scripts\pip.exe install -r requirements.txt
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+# 2. Cloud Server & Blazor WebApp (88 tests)
+dotnet test test/JukePI.WebApp.Test
+
+# 3. Windows Desktop Media-Importer (18 tests)
+dotnet test test/JukePI.DesktopImporter.Test
 ```
