@@ -33,7 +33,7 @@ Three decoupled components:
 ### 1.2 Actual Repository Layout (as of this plan)
 
 ```text
-JoniBox/                     (solution: JukePI.sln, product name JukePI)
+JoniBox/                     (solution: JukePI.slnx, product name JukePI)
 ├── src/
 │   ├── JukePI.Pi/           Cloud/ (CloudClient, CommandHandler, SyncManager, OtaUpdater, PairingClient, CredentialsStore, WifiInfoProvider)
 │   │                        Core/  (AudioEngine, StateMachine, RfidService [IRfidReader/IRfidService, Mfrc522HardwareReader],

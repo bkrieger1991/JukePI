@@ -37,7 +37,8 @@ public static class PiPaths
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         for (var i = 0; i < 8 && dir is not null; i++)
         {
-            if (File.Exists(Path.Combine(dir.FullName, "JukePI.sln")) ||
+            if (File.Exists(Path.Combine(dir.FullName, "JukePI.slnx")) ||
+                File.Exists(Path.Combine(dir.FullName, "JukePI.sln")) ||
                 Directory.Exists(Path.Combine(dir.FullName, "jukepi")))
             {
                 return dir.FullName;
@@ -48,7 +49,8 @@ public static class PiPaths
         var cwd = new DirectoryInfo(Environment.CurrentDirectory);
         for (var i = 0; i < 5 && cwd is not null; i++)
         {
-            if (File.Exists(Path.Combine(cwd.FullName, "JukePI.sln")) ||
+            if (File.Exists(Path.Combine(cwd.FullName, "JukePI.slnx")) ||
+                File.Exists(Path.Combine(cwd.FullName, "JukePI.sln")) ||
                 Directory.Exists(Path.Combine(cwd.FullName, "jukepi")))
             {
                 return cwd.FullName;

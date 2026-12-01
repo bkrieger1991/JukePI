@@ -363,7 +363,7 @@ dotnet publish src/JukePI.DesktopImporter/JukePI.DesktopImporter.csproj -c Relea
 ### 4.4 Running All Automated Test Suites
 ```powershell
 # Run all three .NET 10 xUnit suites via solution (161 tests total)
-dotnet test JukePI.sln
+dotnet test JukePI.slnx
 
 # Or run each suite individually:
 # 1. Raspberry Pi Appliance & Cloud Agent (31 tests)

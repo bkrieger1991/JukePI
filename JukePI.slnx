@@ -1,0 +1,19 @@
+<Solution>
+  <Configurations>
+    <Platform Name="Any CPU" />
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Folder Name="/src/">
+    <Project Path="src/JukePI.DesktopImporter.Core/JukePI.DesktopImporter.Core.csproj" />
+    <Project Path="src/JukePI.DesktopImporter/JukePI.DesktopImporter.csproj" />
+    <Project Path="src/JukePI.Pi/JukePI.Pi.csproj" />
+    <Project Path="src/JukePI.Shared/JukePI.Shared.csproj" />
+    <Project Path="src/JukePI.WebApp/JukePI.WebApp.csproj" />
+  </Folder>
+  <Folder Name="/test/">
+    <Project Path="test/JukePI.DesktopImporter.Test/JukePI.DesktopImporter.Test.csproj" />
+    <Project Path="test/JukePI.Pi.Test/JukePI.Pi.Test.csproj" />
+    <Project Path="test/JukePI.WebApp.Test/JukePI.WebApp.Test.csproj" />
+  </Folder>
+</Solution>

@@ -58,7 +58,7 @@ All shared DTOs, JSON serializer conventions, WebSocket protocol constants (`Dev
 ## 2. Repository Map & Module Index
 
 ```text
-JoniBox/                                   # Solution: JukePI.sln (product name: JukePI)
+JoniBox/                                   # Solution: JukePI.slnx (product name: JukePI)
 ├── src/
 │   ├── JukePI.Pi/                         # Raspberry Pi .NET 10 + Avalonia 11.2.5 Kiosk App
 │   │   ├── JukePI.Pi.csproj               # <Version>3.4.0</Version> (single source of truth)
@@ -534,7 +534,7 @@ Lightweight `.NET 10` WPF companion dedicated solely to online media discovery, 
 
 ```powershell
 # 1. Run entire solution test suite (174 tests total)
-dotnet test JukePI.sln
+dotnet test JukePI.slnx
 
 # Or run individual xUnit test suites:
 dotnet test test/JukePI.Pi.Test                  # 42 tests
