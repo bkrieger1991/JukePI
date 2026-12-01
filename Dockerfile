@@ -62,6 +62,8 @@ COPY --from=pi-bundle --chown=$APP_UID:$APP_UID /app/pi-bundle /app/pi-bundle
 
 ENV ASPNETCORE_URLS=http://+:8080 \
     DOTNET_EnableDiagnostics=0 \
+    Database__Provider=Sqlite \
+    ConnectionStrings__Default="Data Source=/data/jukepi.db" \
     Storage__RootPath=/data/storage \
     Storage__DataProtectionKeysPath=/data/dpkeys \
     Setup__BundleDirectory=/app/pi-bundle

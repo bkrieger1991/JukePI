@@ -22,7 +22,7 @@
 └─────────────────────────────────────┘                  ▼   │  JukePI Cloud Server (VPS)         │
                                              ┌───────────────┴──  src/JukePI.WebApp (.NET 10       │
                                              │  ASP.NET Core + Blazor Server + MudBlazor 9)       │
-                                             │  • PostgreSQL 16 (EF Core 10) + /data/storage      │
+                                             │  • SQLite default (/data/jukepi.db) / Postgres opt.│
                                              │  • Keycloak OIDC + Multi-Tenant Households (5 GiB) │
                                              │  • Bundled /app/pi-bundle (Setup + OTA)            │
                                              │  • NO yt-dlp / NO deno / NO python3                │
@@ -101,7 +101,10 @@ JoniBox/                                   # Solution: JukePI.sln (product name:
 │   │   ├── Options/CloudOptions.cs        # Cloud, Database, Keycloak, Storage, Media, Setup options
 │   │   ├── Auth/                          # HouseholdContext, UserProvisioningService, DeviceTokenAuthHandler,
 │   │   │                                  # CompanionTokenAuthHandler, TokenCrypto
-│   │   ├── Data/                          # AppDbContext, AppDbContextFactory, Entities/ (14 tables), Migrations/
+│   │   ├── Data/                          # AppDbContext, SqliteAppDbContext, AppDbContextFactory,
+│   │   │                                  # SqliteAppDbContextFactory, SqlitePragmaConnectionInterceptor,
+│   │   │                                  # DatabaseServiceCollectionExtensions, DatabaseTransactionHelper,
+│   │   │                                  # Entities/ (14 tables), Migrations/ (Postgres), Migrations/Sqlite/
 │   │   ├── Realtime/                      # DeviceConnectionManager, DeviceWebSocketHandler, DeviceEventBus
 │   │   ├── Endpoints/                     # Auth, Setup, DevicePairing, DeviceSync, DeviceImport, DeviceBackground,
 │   │   │                                  # Announcement, Media, Upload, Importer, Backup
@@ -130,9 +133,9 @@ JoniBox/                                   # Solution: JukePI.sln (product name:
 │       ├── Converters/ValueConverters.cs
 │       ├── Helpers/WindowDarkModeHelper.cs
 │       └── Themes/DarkTheme.xaml
-├── test/                                  # xUnit Test Suites (133 tests total)
+├── test/                                  # xUnit Test Suites (146 tests total)
 │   ├── JukePI.Pi.Test/                    # 27 tests (FSM, audio, config, RFID, OTA, sync, announcements, alarms)
-│   ├── JukePI.WebApp.Test/                # 88 tests (SqliteDbFixture, provisioning, quota, sync, uploads, backup, isolation)
+│   ├── JukePI.WebApp.Test/                # 101 tests (SqliteDbFixture, multi-provider & concurrency, Postgres CI suite)
 │   └── JukePI.DesktopImporter.Test/       # 18 tests (discovery providers, packaging, DPAPI/transport)
 ├── scripts/
 │   ├── bootstrap-pi.sh                    # 1-command Raspberry Pi installer fetched from Cloud /api/setup/bootstrap.sh
@@ -365,10 +368,11 @@ For web radio tiles (`"media_type": "radio"`), `tracks` is omitted and `"station
 
 ### 5.1 Tech Stack, Configuration & Docker Packaging
 
-* **Runtime:** `.NET 10 LTS`, ASP.NET Core Minimal APIs + Blazor InteractiveServer (`/_blazor`) + MudBlazor 9 Dark-Theme (`JukePITheme.cs`), PostgreSQL 16 via EF Core 10 (`Npgsql`), `SkiaSharp` (image processing), `TagLibSharp` (ID3/MP4/ReplayGain tags), `ffmpeg`/`ffprobe` (EBU R128 loudness analysis + `.m4b` chapter split).
+* **Runtime:** `.NET 10 LTS`, ASP.NET Core Minimal APIs + Blazor InteractiveServer (`/_blazor`) + MudBlazor 9 Dark-Theme (`JukePITheme.cs`), **SQLite by default** (`/data/jukepi.db`, WAL mode + `PRAGMA foreign_keys=ON` + `busy_timeout`) or optional **PostgreSQL 16** via EF Core 10 (`Microsoft.EntityFrameworkCore.Sqlite` / `Npgsql`), `SkiaSharp` (image processing), `TagLibSharp` (ID3/MP4/ReplayGain tags), `ffmpeg`/`ffprobe` (EBU R128 loudness analysis + `.m4b` chapter split).
 * **Configuration Sections (`Options/CloudOptions.cs`):**
   * `Cloud`: `PublicBaseUrl`
-  * `Database`: `AutoMigrate` (default `true`; applies EF Core migrations on startup for Npgsql)
+  * `Database`: `Provider` (`Sqlite` default \| `Postgres`), `AutoMigrate` (default `true`; applies EF Core migrations on startup for both `SqliteAppDbContext` and PostgreSQL), `SqliteBusyTimeoutMs` (default `5000`)
+  * `ConnectionStrings`: `Default` (default `Data Source=/data/jukepi.db` for SQLite)
   * `Keycloak`: `Authority`, `ClientId`, `ClientSecret`, `RequireHttpsMetadata`, `MetadataAddress`
   * `Storage`: `RootPath` (`/data/storage`), `DataProtectionKeysPath` (`/data/dpkeys`), `DefaultQuotaBytes` (`5 GiB`), `MaxSingleFileBytes` (`150 MiB`), `MaxUploadSessionBytes` (`2 GiB`), `UploadChunkMaxBytes` (`16 MiB`), `EphemeralBlobTtlMinutes` (`5`)
   * `Media`: `FfmpegPath`, `FfprobePath`
@@ -387,7 +391,15 @@ For web radio tiles (`"media_type": "radio"`), `tracks` is omitted and `"station
 | **Pi 1-Command Setup** | `ProvisioningService` (`Bearer`) | `jb_prov_<random>` (SHA-256 hashed in `DeviceProvisioningTokens.TokenHash`) | `60 min` TTL, max `5` active/household, single-use atomic claim exchanges it for a `Device` + `jb_dev_...` token. |
 | **Desktop Importer** | `CompanionTokenAuthHandler` (`Bearer`) | `jb_imp_<random>` (SHA-256 hashed in `CompanionTokens.TokenHash`) | Created/revoked in `Settings → Desktop-Importer`; scoped strictly to its `HouseholdId`. |
 
-### 5.3 PostgreSQL / EF Core Schema (`Data/AppDbContext.cs` — 14 Entities)
+### 5.3 Multi-Provider EF Core Schema (`Data/AppDbContext.cs` — 14 Entities)
+
+`AppDbContext` serves PostgreSQL (`Data/Migrations/`), while `SqliteAppDbContext` (`Data/Migrations/Sqlite/`) targets SQLite and applies `DateTimeOffsetToBinaryConverter` so `ORDER BY` and range predicates on `DateTimeOffset` translate natively in SQLite. Both providers enforce partial unique indexes (`WHERE Status = 'Pending'`, `WHERE TagId <> ''`). Write-critical operations (`QuotaService`, `ProvisioningService`) use `DatabaseTransactionHelper.BeginWriteTransactionAsync` (`BEGIN IMMEDIATE` on SQLite; `FOR UPDATE` / conditional `ExecuteUpdateAsync` on PostgreSQL). `SqlitePragmaConnectionInterceptor` enables `PRAGMA foreign_keys = ON`, `PRAGMA busy_timeout`, and `PRAGMA journal_mode = WAL` (file-backed DBs) on every opened SQLite connection.
+
+Adding EF Core migrations for both providers:
+```powershell
+dotnet ef migrations add <Name> --context AppDbContext --output-dir Data/Migrations --project src/JukePI.WebApp
+dotnet ef migrations add <Name> --context SqliteAppDbContext --output-dir Data/Migrations/Sqlite --project src/JukePI.WebApp
+```
 
 | Entity (`DbSet`) | Primary Key | Key Columns & JSONB Fields | Critical Indexes & Constraints |
 |---|---|---|---|
@@ -410,6 +422,7 @@ For web radio tiles (`"media_type": "radio"`), `tracks` is omitted and `"station
 
 ```text
 /data/
+├── jukepi.db                              # Default SQLite database (WAL: jukepi.db-wal / jukepi.db-shm)
 ├── dpkeys/                                # Persisted ASP.NET Core DataProtection XML keys
 └── storage/
     ├── households/{householdId}/
@@ -503,12 +516,12 @@ Lightweight `.NET 10` WPF companion dedicated solely to online media discovery, 
 ### Local Verification Commands
 
 ```powershell
-# 1. Run entire solution test suite (133 tests total)
+# 1. Run entire solution test suite (146 tests total)
 dotnet test JukePI.sln
 
 # Or run individual xUnit test suites:
 dotnet test test/JukePI.Pi.Test                  # 27 tests
-dotnet test test/JukePI.WebApp.Test              # 88 tests
+dotnet test test/JukePI.WebApp.Test              # 101 tests (SQLite/unit/integration; Postgres test skips unless JUKEPI_TEST_POSTGRES_CONNECTION is set)
 dotnet test test/JukePI.DesktopImporter.Test     # 18 tests
 
 # 2. Build Windows Desktop Media-Importer WPF app
@@ -527,7 +540,8 @@ docker build -t jukepi-cloud:local .
 
 ### CI/CD Pipeline (`.github/workflows/build-and-release.yml`)
 
-* **`docker-webapp` (`ubuntu-latest`):** Runs `dotnet test test/JukePI.WebApp.Test/JukePI.WebApp.Test.csproj -c Release` → builds & pushes multi-stage Docker image (root `Dockerfile`, `linux/amd64`) to `ghcr.io/<owner>/<repo>` → triggers `DOKPLOY_DEPLOY_URI` webhook on non-PR builds (when configured).
+* **`docker-webapp` (`ubuntu-latest`):** Runs `JukePI.Pi.Test` and `JukePI.WebApp.Test` (`-c Release`) → builds & pushes multi-stage Docker image (root `Dockerfile`, `linux/amd64`) to `ghcr.io/<owner>/<repo>` → triggers `DOKPLOY_DEPLOY_URI` webhook on non-PR builds (when configured).
+* **`postgres-tests` (`ubuntu-latest` + `postgres:16-alpine` service):** Runs `JukePI.WebApp.Test --filter "Category=Postgres"` against a live PostgreSQL 16 container (`JUKEPI_TEST_POSTGRES_CONNECTION`).
 * **`desktop-windows` (`windows-latest`):** Runs `dotnet test test/JukePI.DesktopImporter.Test/JukePI.DesktopImporter.Test.csproj -c Release` → publishes self-contained `win-x64` WPF app (`src/JukePI.DesktopImporter/JukePI.DesktopImporter.csproj`) → downloads and bundles `yt-dlp.exe`, `ffmpeg.exe`, `ffprobe.exe`, `deno.exe` into `resources/bin/` → outputs `JukePIMediaImporter-<version>-win-x64.zip` + `.sha256`.
 * **`release`:** Triggered on `v*` tag pushes (or `workflow_dispatch` with `release_tag`) to publish a GitHub Release with Docker pull reference and Windows ZIP assets.
 

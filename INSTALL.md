@@ -2,7 +2,7 @@
 
 This guide covers the complete production and development setup for the **3-part JukePI Cloud Architecture**:
 
-1. **JukePI Cloud Server (`src/JukePI.WebApp`)** — `.NET 10 LTS` ASP.NET Core + Blazor Server + MudBlazor 9, PostgreSQL 16, Keycloak (OIDC), Docker on VPS (handles local uploads, web radio, live control, alarms, voice announcements, 5 GiB household library, cloud backups, and resumable Pi sync).
+1. **JukePI Cloud Server (`src/JukePI.WebApp`)** — `.NET 10 LTS` ASP.NET Core + Blazor Server + MudBlazor 9, **SQLite by default** (`/data/jukepi.db`) or optional PostgreSQL 16, Keycloak (OIDC), Docker on VPS (handles local uploads, web radio, live control, alarms, voice announcements, 5 GiB household library, cloud backups, and resumable Pi sync).
 2. **JukePI Raspberry Pi 3B Player (`src/JukePI.Pi`)** — Offline-first `.NET 10` + Avalonia (`11.2.5`) `linux-arm64` kiosk appliance with a slim outgoing `WSS` + `HTTPS` Device Agent (**no local web server, no open ports, no Samba, no local Caddy/CA certificates**).
 3. **JukePI Media Importer (`src/JukePI.DesktopImporter` + `.Core`)** — Slim `.NET 10` WPF Windows companion app (`JukePIMediaImporter`) for online media discovery & local downloading (YouTube Music, ARD Audiothek, Podcasts, LibriVox, Direct Links using your home IP) with local ReplayGain 2.0 normalization and chunked upload to the Cloud Server.
 
@@ -45,28 +45,35 @@ A freshly flashed 64-bit Raspberry Pi 3B can be provisioned completely with **a 
 
 ---
 
-## 2. JukePI Cloud Server Setup (VPS Docker + PostgreSQL + Keycloak)
+## 2. JukePI Cloud Server Setup (VPS Docker + SQLite / Optional PostgreSQL + Keycloak)
 
 ### 2.1 Architecture & Prerequisites
 - **VPS / Linux Server** with Docker Engine + Docker Compose v2 (`docker compose`).
-- **PostgreSQL 16** (either an existing PostgreSQL instance on the VPS — recommended — or the built-in `postgres` Docker service via `--profile local-db` for local dev).
+- **Database:** Embedded **SQLite** is enabled by default (`Database__Provider=Sqlite`, `Data Source=/data/jukepi.db` inside the single `jukepi_data:/data` volume) — **zero external database setup required**. External **PostgreSQL 16** (or the bundled `postgres` Docker service via `--profile postgres`) remains supported as an opt-in option.
 - **Keycloak** realm with an OpenID Connect (OIDC) client.
 - **Public HTTPS Domain** (e.g., `https://jukepi.example.com`). Public HTTPS automatically enables PWA installation, mobile `MediaRecorder` voice announcements, and Android Chrome Web NFC (`NDEFReader`) without installing custom CA certificates.
 
 > **Important architectural boundary:** The Cloud Server intentionally does **not** include `yt-dlp`, `deno`, or `python3`. Only `ffmpeg`/`ffprobe` (for ReplayGain 2.0 and `.m4b` chapter splitting on local browser uploads) and `libfontconfig1`/`fonts-dejavu-core` (for `SkiaSharp` fallback covers) are installed in the slim Docker runtime image.
 
-### 2.2 PostgreSQL Setup on Existing VPS
-Create a dedicated database and user in your existing VPS PostgreSQL instance:
+### 2.2 Quick Start (SQLite — Zero External Database)
+By default, `docker-compose.yml` uses `Database__Provider=Sqlite` and stores the database (`/data/jukepi.db`), media storage (`/data/storage`), and DataProtection keys (`/data/dpkeys`) in the single persistent `jukepi_data:/data` volume. EF Core applies SQLite migrations automatically on startup (`Database__AutoMigrate=true`) with WAL mode, `PRAGMA foreign_keys=ON`, and `busy_timeout=5000`.
 
-```sql
-CREATE USER jukepi WITH PASSWORD 'replace-with-strong-password';
-CREATE DATABASE jukepi OWNER jukepi;
-GRANT ALL PRIVILEGES ON DATABASE jukepi TO jukepi;
-```
+### 2.3 Optional: PostgreSQL Setup (External VPS or `--profile postgres`)
+If you prefer PostgreSQL 16 (or are **upgrading an existing PostgreSQL installation**), keep/set `Database__Provider=Postgres` and configure `ConnectionStrings__Default`:
 
-Ensure PostgreSQL accepts connections from the Docker bridge (`host.docker.internal` / Docker subnet) in `postgresql.conf` (`listen_addresses`) and `pg_hba.conf`. EF Core applies all database migrations automatically on startup when `Database__AutoMigrate=true`.
+1. **Existing VPS PostgreSQL instance:**
+   ```sql
+   CREATE USER jukepi WITH PASSWORD 'replace-with-strong-password';
+   CREATE DATABASE jukepi OWNER jukepi;
+   GRANT ALL PRIVILEGES ON DATABASE jukepi TO jukepi;
+   ```
+   Ensure PostgreSQL accepts connections from the Docker bridge (`host.docker.internal` / Docker subnet) in `postgresql.conf` (`listen_addresses`) and `pg_hba.conf`. EF Core applies all PostgreSQL migrations automatically when `Database__AutoMigrate=true`.
+   > **Upgrading from an earlier version that used PostgreSQL:** Simply set `Database__Provider=Postgres` in `.env` alongside your existing PostgreSQL `ConnectionStrings__Default` — your existing database and schema continue working without changes. Or export a household backup ZIP from the old instance and import it into a fresh SQLite instance.
 
-### 2.3 Keycloak OpenID Connect Client Setup
+2. **Bundled PostgreSQL Docker service:**
+   Set `Database__Provider=Postgres` and `ConnectionStrings__Default=Host=postgres;Port=5432;Database=jukepi;Username=jukepi;Password=changeme` in `.env`, then start Compose with `--profile postgres`.
+
+### 2.4 Keycloak OpenID Connect Client Setup
 In your Keycloak Admin Console (target realm, e.g. `jukepi`):
 
 1. **Create Client:**
@@ -83,7 +90,7 @@ In your Keycloak Admin Console (target realm, e.g. `jukepi`):
 2. **Realm Settings → Login:** Disable **User registration** so only manually created or invited parent accounts can sign in.
 3. **Household Provisioning:** The first login automatically provisions a `User` and a `Household` with a **5 GiB** default storage quota (`Storage__DefaultQuotaBytes=5368709120`). To add a second parent to the same household, generate a one-time 24h invite link (`/invite/{token}`) under **Einstellungen → Haushalt & Speicher**.
 
-### 2.4 Configure `.env` in Repository Root
+### 2.5 Configure `.env` in Repository Root
 Copy the template from the repository root and fill in your real production values (**never commit `.env` to Git**):
 
 ```bash
@@ -99,9 +106,15 @@ Cloud__PublicBaseUrl=https://jukepi.example.com
 WEB_HTTP_PORT=8080
 ASPNETCORE_ENVIRONMENT=Production
 
-# Production VPS PostgreSQL via host-gateway:
-ConnectionStrings__Default=Host=host.docker.internal;Port=5432;Database=jukepi;Username=jukepi;Password=replace-with-strong-password
+# Default SQLite database (zero external dependencies):
+Database__Provider=Sqlite
+ConnectionStrings__Default=Data Source=/data/jukepi.db
 Database__AutoMigrate=true
+Database__SqliteBusyTimeoutMs=5000
+
+# Optional PostgreSQL instead of SQLite:
+# Database__Provider=Postgres
+# ConnectionStrings__Default=Host=host.docker.internal;Port=5432;Database=jukepi;Username=jukepi;Password=replace-with-strong-password
 
 # Keycloak OIDC:
 Keycloak__Authority=https://auth.example.com/realms/jukepi
@@ -113,10 +126,10 @@ Keycloak__RequireHttpsMetadata=true
 Storage__DefaultQuotaBytes=5368709120
 ```
 
-### 2.5 Start the Docker Stack
+### 2.6 Start the Docker Stack
 > **Pi Bundle Packaging:** `docker-compose.yml` in the repository root builds `Dockerfile` with the repository root (`context: .`). Every `docker compose up -d --build` run automatically publishes `src/JukePI.Pi` for `linux-arm64` and packages the self-contained Pi application bundle (`jukepi-pi-bundle.tar.gz`, `.sha256`, `bundle-manifest.json`, and `bootstrap-pi.sh`) into `/app/pi-bundle` inside the runtime container so `/pair` and `/api/setup/*` serve the exact matching Pi release automatically.
 
-- **Production behind an existing VPS Reverse Proxy (Nginx / Traefik / Caddy):**
+- **Production behind an existing VPS Reverse Proxy (Nginx / Traefik / Caddy, SQLite default):**
   ```bash
   docker compose up -d --build
   ```
@@ -130,9 +143,13 @@ Storage__DefaultQuotaBytes=5368709120
   docker compose --profile caddy up -d --build
   ```
 
-- **Local Development (with bundled PostgreSQL 16 container):**
+- **Local Development (SQLite default, zero Docker DB needed):**
   ```bash
-  docker compose --profile local-db up -d postgres
+  dotnet run --project src/JukePI.WebApp/JukePI.WebApp.csproj
+  ```
+  *(Or with bundled PostgreSQL 16 container after setting `Database__Provider=Postgres` and `ConnectionStrings__Default`:)*
+  ```bash
+  docker compose --profile postgres up -d postgres
   dotnet run --project src/JukePI.WebApp/JukePI.WebApp.csproj
   ```
 
@@ -141,9 +158,10 @@ Verify container health:
 curl -fsS http://127.0.0.1:8080/health
 ```
 
-### 2.6 Cloud Backups & Data Sovereignty
+### 2.7 Cloud Backups & Data Sovereignty
 - **Compact Household/Device Backup (WebApp):** Open **Einstellungen → Backup & Export** to download a compact `.zip` backup (`GET /api/backup/export`) containing all device configurations, alarms, album/radio metadata, cover images, NFC tag assignments, audiobook resume positions, and listening statistics (without heavy audio files). Restore anytime via **Backup wiederherstellen** (`POST /api/backup/import`) — including mapping a single-box backup onto a newly re-paired Raspberry Pi after an SD card swap.
-- **Full VPS Backup:** Periodically back up the PostgreSQL `jukepi` database (`pg_dump`) and the Docker volumes `storage_data` (`/data/storage`) and `dp_keys` (`/data/dpkeys`).
+- **Full Volume Backup (SQLite default):** Periodically back up the single `jukepi_data` Docker volume (`/data`, containing `jukepi.db`, `storage/`, and `dpkeys/`). For live SQLite backups without stopping the container, use `sqlite3 /data/jukepi.db ".backup '/tmp/jukepi-backup.db'"` or stop `web` briefly before copying the volume.
+- **Full VPS Backup (PostgreSQL):** Periodically back up the PostgreSQL `jukepi` database (`pg_dump`) alongside the `jukepi_data` volume (`/data/storage`, `/data/dpkeys`).
 
 ---
 
@@ -328,14 +346,14 @@ dotnet publish src/JukePI.DesktopImporter/JukePI.DesktopImporter.csproj -c Relea
 
 ### 4.4 Running All Automated Test Suites
 ```powershell
-# Run all three .NET 10 xUnit suites via solution (133 tests total)
+# Run all three .NET 10 xUnit suites via solution (146 tests total)
 dotnet test JukePI.sln
 
 # Or run each suite individually:
 # 1. Raspberry Pi Appliance & Cloud Agent (27 tests)
 dotnet test test/JukePI.Pi.Test
 
-# 2. Cloud Server & Blazor WebApp (88 tests)
+# 2. Cloud Server & Blazor WebApp (101 tests; Postgres integration test runs when JUKEPI_TEST_POSTGRES_CONNECTION is set)
 dotnet test test/JukePI.WebApp.Test
 
 # 3. Windows Desktop Media-Importer (18 tests)

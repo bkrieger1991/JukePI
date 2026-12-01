@@ -298,7 +298,7 @@ Needed for a clean public release (small tasks, Phase 6):
 | Phase | Title | Depends on | Status |
 |---|---|---|---|
 | 0 | Documentation baseline: sync `PROJECT.md`/`INSTALL.md` with the real C# layout, test counts (`27 + 88 + 18 = 133`), commands | — | ☑ |
-| 1 | SQLite default + optional PostgreSQL (F7) | 0 | ☐ |
+| 1 | SQLite default + optional PostgreSQL (F7) — `27 + 101 + 18 = 146` tests | 0 | ☑ |
 | 2 | Auth abstraction: local accounts + optional OIDC (F3) | 1 | ☐ |
 | 3 | Playback backend abstraction (`IPlaybackBackend`) refactor, no behavior change | 0 | ☐ |
 | 4 | Sleep timer (F6) | 3 | ☐ |

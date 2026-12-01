@@ -59,7 +59,10 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
-      - name: Run Cloud WebApp unit tests
+      - name: Run Pi unit tests
+        run: dotnet test test/JukePI.Pi.Test/JukePI.Pi.Test.csproj -c Release
+
+      - name: Run Cloud WebApp unit tests (SQLite)
         run: dotnet test test/JukePI.WebApp.Test/JukePI.WebApp.Test.csproj -c Release
 
       - name: Prepare GHCR image name and dispatch tags
@@ -140,6 +143,41 @@ jobs:
             -H "Content-Type: application/json" \
             -d "{\"ref\":\"${GITHUB_REF}\",\"sha\":\"${GITHUB_SHA}\"}"
           echo "Dokploy deployment webhook triggered."
+
+  # ---------------------------------------------------------------------------
+  # 1b. Cloud WebApp: PostgreSQL Provider Integration Tests
+  # ---------------------------------------------------------------------------
+  postgres-tests:
+    name: WebApp (PostgreSQL Tests)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: jukepi_ci
+          POSTGRES_USER: jukepi
+          POSTGRES_PASSWORD: ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET ${{ env.DOTNET_VERSION }}
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Run PostgreSQL integration tests
+        env:
+          JUKEPI_TEST_POSTGRES_CONNECTION: Host=localhost;Port=5432;Database=jukepi_ci;Username=jukepi;Password=ci_password
+        run: dotnet test test/JukePI.WebApp.Test/JukePI.WebApp.Test.csproj -c Release --filter "Category=Postgres"
 
   # ---------------------------------------------------------------------------
   # 2. Desktop Media Importer (Windows WPF): Tests + Self-Contained ZIP Package
