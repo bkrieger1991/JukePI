@@ -81,13 +81,14 @@
                                         </div>
                                         <MudSlider T="int" @bind-Value="_config.Volume.StartupVolume" Min="0" Max="100" Step="1" Color="Color.Secondary" />
                                     </div>
-                                    <MudGrid Spacing="2">
+                                     <MudGrid Spacing="2">
                                         <MudItem xs="6">
                                             <MudNumericField T="int"
                                                              @bind-Value="_config.Playback.GracePeriodSeconds"
                                                              Label="Pause nach Abnehmen der Kachel (Sek.)"
                                                              Min="1"
                                                              Max="300"
+                                                             Disabled="@(!_config.Ui.TilesEnabled)"
                                                              Variant="Variant.Outlined" />
                                         </MudItem>
                                         <MudItem xs="6">
@@ -99,6 +100,14 @@
                                                              Variant="Variant.Outlined" />
                                         </MudItem>
                                     </MudGrid>
+                                    <div>
+                                        <MudSwitch @bind-Value="_config.Ui.TilesEnabled"
+                                                   Color="Color.Primary"
+                                                   Label="@DeviceSettingsUiStrings.TilesEnabledSwitchLabel" />
+                                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                            @DeviceSettingsUiStrings.TilesEnabledHelperText
+                                        </MudText>
+                                    </div>
                                 </MudStack>
                             </MudCardContent>
                         </MudCard>

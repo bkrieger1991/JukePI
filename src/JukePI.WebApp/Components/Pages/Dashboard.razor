@@ -317,7 +317,9 @@ else
                             <MudText Typo="Typo.body1" Color="Color.Secondary">
                                 @(_status.IsBedtime
                                     ? "🌙 Schlafenszeit aktiv – Wiedergabe ist pausiert."
-                                    : "Derzeit liegt keine NFC-Kachel auf der JukePI.")
+                                    : (_status.ScreenMode == "library_browser"
+                                        ? DeviceSettingsUiStrings.DashboardBrowserModeMessage
+                                        : "Derzeit liegt keine NFC-Kachel auf der JukePI."))
                             </MudText>
                         </div>
                     }
@@ -912,6 +914,7 @@ else
     private string GetScreenModeLabel() => _status.ScreenMode switch
     {
         "playing" => _status.IsPlaying ? "Spielt ab" : "Pausiert",
+        "library_browser" => DeviceSettingsUiStrings.DashboardBrowserModeLabel,
         "tag_removed_grace" => "Kachel entfernt (Pausiert)",
         "bedtime" => "Schlafenszeit",
         "unknown_tag" => "Unbekannte Kachel",

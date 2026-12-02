@@ -301,7 +301,7 @@ Needed for a clean public release (small tasks, Phase 6):
 | 2 | Auth abstraction: local accounts + optional OIDC (F3) — `27 + 112 + 18 = 157` tests | 1 | ☑ |
 | 3 | Playback backend abstraction (`IPlaybackBackend`) refactor, no behavior change — `31 + 112 + 18 = 161` tests | 0 | ☑ |
 | 4 | Sleep timer (F6) — `42 + 114 + 18 = 174` tests | 3 | ☑ |
-| 5 | Tile toggle + on-device library browser (F2) | 3 | ☐ |
+| 5 | Tile toggle + on-device library browser (F2) — `49 + 116 + 18 = 183` tests | 3 | ☑ |
 | 6 | USB RFID reader support (F4) | 0 | ☐ |
 | 7 | Sleep trainer / OK-to-Wake + night light (F5) | 0 | ☐ |
 | 8 | Spotify via go-librespot (F1) | 3, 5 | ☐ |

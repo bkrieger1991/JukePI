@@ -61,16 +61,17 @@ All shared DTOs, JSON serializer conventions, WebSocket protocol constants (`Dev
 JoniBox/                                   # Solution: JukePI.slnx (product name: JukePI)
 ├── src/
 │   ├── JukePI.Pi/                         # Raspberry Pi .NET 10 + Avalonia 11.2.5 Kiosk App
-│   │   ├── JukePI.Pi.csproj               # <Version>3.4.0</Version> (single source of truth)
+│   │   ├── JukePI.Pi.csproj               # <Version>3.5.0</Version> (single source of truth)
 │   │   ├── Program.cs                     # Entry point (--windowed, --sim/--mock-rfid, --no-sim)
 │   │   ├── App.axaml(.cs)                 # Composition root: services, hardware/sim RFID, UI lifetime
 │   │   ├── Core/
 │   │   │   ├── PiPaths.cs                 # PiVersion, FHS path resolution (/opt/jukepi, /var/lib/jukepi), WriteTextAtomic
 │   │   │   ├── ConfigManager.cs           # Validated DeviceConfigDto, deep-merge updates, atomic config.json save
-│   │   │   ├── StateMachine.cs            # Deterministic ScreenMode FSM, playback/bedtime/sleep-timer/alarm/announcement lifecycle
+│   │   │   ├── StateMachine.cs            # Deterministic ScreenMode FSM, playback/browse/bedtime/sleep-timer/alarm/announcement lifecycle
 │   │   │   ├── SleepTimerService.cs       # ISleepTimerService: in-memory wall-clock countdown + linear fade-out
 │   │   │   ├── IPlaybackBackend.cs        # Backend-agnostic playback contract + PlaybackStatus record
 │   │   │   ├── MpvPlaybackBackend.cs      # mpv Unix IPC backend (ReplayGain, radio leveling, StateChanged)
+│   │   │   ├── WindowsPlaybackBackend.cs  # NAudio (MediaFoundation + WASAPI) backend for local Windows development
 │   │   │   ├── VolumeScaler.cs            # Shared VirtualToRealVolume / RealToVirtualVolume hardware cap math
 │   │   │   ├── RfidService.cs             # IRfidReader, IRfidService, Mfrc522HardwareReader (Iot.Device.Bindings)
 │   │   │   ├── SimulatedRfidReader.cs     # Software RFID simulator for desktop/dev testing
@@ -92,10 +93,10 @@ JoniBox/                                   # Solution: JukePI.slnx (product name
 │   │       ├── AmbientTheme.cs            # HSV cover color extraction, luminance clamping, palette cache & blending
 │   │       ├── DragScrollController.cs    # Touch drag-scrolling helper for track lists
 │   │       ├── PiUiStrings.cs             # Centralized German UI strings for Pi views
-│   │       ├── ViewModels/                # MainViewModel, RfidSimulatorViewModel
-│   │       └── Views/                     # MainWindow, PairingView, IdleView, PlayerView, UnknownTagView, ErrorView,
-│   │                                      # AlarmOverlayView, AnnouncementOverlayView, TrackListOverlayView,
-│   │                                      # SleepTimerOverlayView, RfidSimulatorWindow
+│   │       ├── ViewModels/                # MainViewModel, LibraryBrowserViewModel, RfidSimulatorViewModel
+│   │       └── Views/                     # MainWindow, PairingView, IdleView, LibraryBrowserView, PlayerView,
+│   │                                      # UnknownTagView, ErrorView, AlarmOverlayView, AnnouncementOverlayView,
+│   │                                      # TrackListOverlayView, SleepTimerOverlayView, RfidSimulatorWindow
 │   ├── JukePI.Shared/                     # Shared .NET 10 Contracts & Utilities
 │   │   ├── Dtos/                          # DeviceConfigDtos, ImporterDtos, LibraryDtos
 │   │   ├── Json/JukePIJsonOptions.cs      # Shared snake_case JSON serializer options
@@ -141,9 +142,9 @@ JoniBox/                                   # Solution: JukePI.slnx (product name
 │       ├── Converters/ValueConverters.cs
 │       ├── Helpers/WindowDarkModeHelper.cs
 │       └── Themes/DarkTheme.xaml
-├── test/                                  # xUnit Test Suites (174 tests total)
-│   ├── JukePI.Pi.Test/                    # 42 tests (FSM, IPlaybackBackend/VolumeScaler, SleepTimer, config, RFID, OTA, sync, announcements, alarms)
-│   ├── JukePI.WebApp.Test/                # 114 tests (SqliteDbFixture, multi-provider & concurrency, LocalAuth/OIDC, SleepTimer, Postgres CI suite)
+├── test/                                  # xUnit Test Suites (183 tests total)
+│   ├── JukePI.Pi.Test/                    # 49 tests (FSM, IPlaybackBackend/VolumeScaler/WASAPI, SleepTimer, LibraryBrowser, config, RFID, OTA, sync, announcements, alarms)
+│   ├── JukePI.WebApp.Test/                # 116 tests (SqliteDbFixture, multi-provider & concurrency, LocalAuth/OIDC, SleepTimer, TileToggle, Postgres CI suite)
 │   └── JukePI.DesktopImporter.Test/       # 18 tests (discovery providers, packaging, DPAPI/transport)
 ├── scripts/
 │   ├── bootstrap-pi.sh                    # 1-command Raspberry Pi installer fetched from Cloud /api/setup/bootstrap.sh
@@ -283,13 +284,16 @@ JoniBox/                                   # Solution: JukePI.slnx (product name
     "radio_leveling_enabled": true,
     "radio_gain_db": -4.0,
     "prevent_clipping": true
+  },
+  "ui": {
+    "tiles_enabled": true
   }
 }
 ```
 
-### 4.2 Playback Backends & Normalization (`Core/IPlaybackBackend.cs`, `Core/MpvPlaybackBackend.cs`, `Core/VolumeScaler.cs`)
+### 4.2 Playback Backends & Normalization (`Core/IPlaybackBackend.cs`, `Core/MpvPlaybackBackend.cs`, `Core/WindowsPlaybackBackend.cs`, `Core/VolumeScaler.cs`)
 
-* `StateMachine` and UI components depend solely on `IPlaybackBackend`. `MpvPlaybackBackend` implements `IPlaybackBackend` (`BackendName = "mpv"`) and manages a persistent headless `mpv` child process (`--idle=yes --no-video --input-ipc-server=/tmp/mpvsocket` on Linux, per-process temp socket on Windows), raising `StateChanged` on playback state transitions.
+* `StateMachine` and UI components depend solely on `IPlaybackBackend`. On Linux/Raspberry Pi, `MpvPlaybackBackend` (`BackendName = "mpv"`) manages a persistent headless `mpv` child process (`--idle=yes --no-video --input-ipc-server=/tmp/mpvsocket`). On Windows (unless `JUKEPI_PLAYBACK_BACKEND=mpv`), `WindowsPlaybackBackend` (`BackendName = "windows-wasapi"`) plays local audio and HTTP/HTTPS streams natively via `NAudio.Wasapi` (`MediaFoundationReader` + `WasapiOut`) without external binaries.
 * **Volume Safety Formula (`VolumeScaler.VirtualToRealVolume`):** `Math.Round(Math.Clamp(virtualVolume, 0.0, 100.0) * (Math.Clamp(maxHardwareLimit, 1, 100) / 100.0), 2)`.
 * **Local Media Normalization (ReplayGain 2.0):** Configured dynamically via `mpv` IPC (`replaygain` = `"album"` / `"track"` / `"no"`, `replaygain-preamp`, `replaygain-fallback` default `-3.0 dB`, `replaygain-clip="no"`). Zero dynamic range compression on audiobooks/albums; ~0% extra CPU.
 * **Web Radio Leveling:** Only when playing a live radio stream, applies a mild `mpv` `af` chain (`lavfi=[volume=...dB,dynaudnorm=f=500:g=31:p=0.9:m=6.0:s=12.0]`, default `radio_gain_db = -4.0`) and clears `af` immediately when switching back to local files.
@@ -323,9 +327,12 @@ For web radio tiles (`"media_type": "radio"`), `tracks` is omitted and `"station
 
 ### 4.4 Deterministic State Machine & RFID (`Core/StateMachine.cs`, `Core/RfidService.cs`, `Core/SimulatedRfidReader.cs`)
 
-`ScreenMode` enum values: `Idle`, `Playing`, `TagRemovedGrace`, `UnknownTag`, `Bedtime`, `Pairing`, `Error`.
+`ScreenMode` enum values: `Idle`, `LibraryBrowser`, `Playing`, `TagRemovedGrace`, `UnknownTag`, `Bedtime`, `Pairing`, `Error`.
 
 * **Unpaired Startup:** If `device_credentials.json` is absent (or revoked), enters `Pairing` and displays the 6-digit code + QR code (`PairingView`).
+* **Tile Mode vs. On-Device Browsing (`ui.tiles_enabled`):**
+  * Default `tiles_enabled: true`: standard NFC-tile driven operation (`Idle` / `UnknownTag` / `TagRemovedGrace`).
+  * When `ui.tiles_enabled: false`: `Idle` becomes `LibraryBrowser` (`LibraryBrowserView` + `LibraryBrowserViewModel`), showing all locally synced albums, audiobooks, and web radio tiles — including unassigned items (`tag_id: ""`) — with category filters and touch drag-scrolling. Tapping an item calls `StateMachine.StartItem(album)`, applying the same audiobook rewind/checkpointing, volume cap, statistics, sleep-timer, bedtime, alarm, and announcement rules without RFID grace/pause (`StopAndReturnToBrowser` returns to the grid via the `← Mediathek` button on `PlayerView`). RFID scans are ignored while `tiles_enabled` is `false`.
 * **RFID Reader Abstraction (`IRfidReader` / `IRfidService`):** `Mfrc522HardwareReader` uses `Iot.Device.Bindings` (`MfRc522`) over SPI0 CE0 (`PinReset = 25`), converting 4-byte/7-byte UIDs into the canonical `SimpleMFRC522` decimal string via `ConvertUidBytesToSimpleMfrc522Decimal`. `SimulatedRfidReader` provides software tag simulation when `--sim` / `--mock-rfid` is enabled or on Windows.
 * **RFID Debounce & Grace Period:**
   * Known tag placed → loads tracks (resuming `saved_track_index` / `saved_time_pos` with a `10 s` rewind (`AudiobookResumeRewindSeconds`) if `audiobook: true`) or starts radio station → `Playing`.
@@ -350,8 +357,9 @@ For web radio tiles (`"media_type": "radio"`), `tracks` is omitted and `"station
 * **Views (`UI/Views/`):**
   * `MainWindow`: Hosts active view and overlays; supports keyboard shortcuts and `F12` / `--sim` to open `RfidSimulatorWindow` during desktop testing.
   * `PairingView`: QR code (`QRCoder`), formatted 6-digit code `XXX-XXX`, `↻ Neuen Code` button, WiFi status.
-  * `IdleView`: Time-of-day background (`assets/idle-screen-day.jpg` during `[day_mascot_start, day_mascot_end)`, else `assets/idle-screen-evening.jpg`), clock/status badge.
-  * `PlayerView`: `340×340` album/station cover with dual-layer ambient glow, title/artist/ICY info, chapter/track progress bar, play/pause, prev/next (`±seek_step_seconds` or track/station switch), volume controls, moon sleep-timer button/badge (`SleepTimerOverlayView`), and `TrackListOverlayView` trigger (`DragScrollController`).
+  * `IdleView`: Time-of-day background (`assets/idle-screen-day.jpg` during `[day_mascot_start, day_mascot_end)`, else `assets/idle-screen-evening.jpg`), clock/status badge (active when `ui.tiles_enabled = true`).
+  * `LibraryBrowserView`: `800×480` touch cover grid with type filter buttons (`Alle`, `Alben`, `Hörbücher`, `Radio`), `DragScrollController` drag-scroll, and Page Up/Down rail (active when `ui.tiles_enabled = false`).
+  * `PlayerView`: `340×340` album/station cover with dual-layer ambient glow, title/artist/ICY info, chapter/track progress bar, play/pause, prev/next (`±seek_step_seconds` or track/station switch), volume controls, moon sleep-timer button/badge (`SleepTimerOverlayView`), `TrackListOverlayView` trigger (`DragScrollController`), and `← Mediathek` back button (`CanReturnToBrowser`).
   * `UnknownTagView` / `ErrorView` / `AlarmOverlayView` / `AnnouncementOverlayView` / `SleepTimerOverlayView`: Kid-friendly German prompts, normalized tag UID display, and fullscreen touch overlays (`≥ 60×60 px` targets).
 * **Dynamic Cover Colors (`UI/AmbientTheme.cs`):** Downscales cover to `24×24`, bins HSV hues (12 bins) weighted by saturation/value, clamps luminance and preserves high contrast (`BgTop`, `BgBottom`, `CardTint`, `AccentColor`, `CoverGlow`), caches palettes (LRU up to 12 entries), and smoothly blends transitions.
 
@@ -533,12 +541,12 @@ Lightweight `.NET 10` WPF companion dedicated solely to online media discovery, 
 ### Local Verification Commands
 
 ```powershell
-# 1. Run entire solution test suite (174 tests total)
+# 1. Run entire solution test suite (183 tests total)
 dotnet test JukePI.slnx
 
 # Or run individual xUnit test suites:
-dotnet test test/JukePI.Pi.Test                  # 42 tests
-dotnet test test/JukePI.WebApp.Test              # 114 tests (SQLite/unit/integration; Postgres test skips unless JUKEPI_TEST_POSTGRES_CONNECTION is set)
+dotnet test test/JukePI.Pi.Test                  # 49 tests
+dotnet test test/JukePI.WebApp.Test              # 116 tests (SQLite/unit/integration; Postgres test skips unless JUKEPI_TEST_POSTGRES_CONNECTION is set)
 dotnet test test/JukePI.DesktopImporter.Test     # 18 tests
 
 # 2. Build Windows Desktop Media-Importer WPF app
