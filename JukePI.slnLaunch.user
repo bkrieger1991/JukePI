@@ -1,0 +1,19 @@
+[
+  {
+    "Name": "New Profile",
+    "Projects": [
+      {
+        "Path": "src\\JukePI.Pi\\JukePI.Pi.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "src\\JukePI.WebApp\\JukePI.WebApp.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "src\\JukePI.DesktopImporter\\JukePI.DesktopImporter.csproj",
+        "Action": "Start"
+      }
+    ]
+  }
+]
