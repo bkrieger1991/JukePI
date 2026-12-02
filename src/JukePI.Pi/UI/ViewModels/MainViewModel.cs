@@ -55,7 +55,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     // -------------------------------------------------------------------------
     [ObservableProperty] private bool _isPairingVisible;
     [ObservableProperty] private bool _isIdleVisible = true;
+    [ObservableProperty] private bool _isLibraryBrowserVisible;
     [ObservableProperty] private bool _isPlayerVisible;
+    [ObservableProperty] private bool _canReturnToBrowser;
     [ObservableProperty] private bool _isUnknownTagVisible;
     [ObservableProperty] private bool _isErrorVisible;
     [ObservableProperty] private bool _isTrackListVisible;
@@ -150,6 +152,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _alarmSnoozeButtonText = "💤 Noch 5 Min";
 
     public bool IsTrackListRadioMode => IsRadioMode;
+    public LibraryBrowserViewModel LibraryBrowser { get; }
 
     public MainViewModel(
         StateMachine stateMachine,
@@ -161,6 +164,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _stateMachine = stateMachine;
         _cloudClient = cloudClient;
         _rfidService = rfidService;
+        LibraryBrowser = new LibraryBrowserViewModel(
+            album =>
+            {
+                _stateMachine.StartItem(album);
+                RefreshFromState(IsScrubbing);
+            },
+            NotifyUserActivity);
 
         if (syncManager is not null)
             syncManager.OnMascotsUpdated += MarkMascotsDirty;
@@ -193,8 +203,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         IsPairingVisible = mode == ScreenMode.Pairing;
         IsIdleVisible = mode is ScreenMode.Idle or ScreenMode.Bedtime;
+        IsLibraryBrowserVisible = mode == ScreenMode.LibraryBrowser;
         IsBedtimeMode = mode == ScreenMode.Bedtime;
         IsPlayerVisible = mode is ScreenMode.Playing or ScreenMode.TagRemovedGrace;
+        CanReturnToBrowser = !_stateMachine.IsTilesEnabled && _stateMachine.IsBrowsePlayback;
         IsUnknownTagVisible = mode == ScreenMode.UnknownTag;
         IsErrorVisible = mode == ScreenMode.Error;
 
@@ -202,6 +214,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             RefreshPairing();
         else if (mode is ScreenMode.Idle or ScreenMode.Bedtime)
             RefreshIdleAndBedtime(nowUnixSeconds);
+        else if (mode == ScreenMode.LibraryBrowser)
+            LibraryBrowser.Refresh(_stateMachine.LibraryScanner.GetLibraryEntries());
         else if (mode == ScreenMode.UnknownTag)
             UnknownTagId = _stateMachine.UnknownTagDisplay ?? string.Empty;
         else if (mode == ScreenMode.Error)
@@ -857,9 +871,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         RefreshFromState(IsScrubbing);
     }
 
+    [RelayCommand]
+    private void ReturnToLibraryBrowser()
+    {
+        NotifyUserActivity();
+        _stateMachine.StopAndReturnToBrowser();
+        RefreshFromState(IsScrubbing);
+    }
+
     public void Dispose()
     {
         _timer?.Stop();
+        LibraryBrowser.Dispose();
         CoverBitmap?.Dispose();
         MascotBitmap?.Dispose();
         PairingQrBitmap?.Dispose();

@@ -13,6 +13,9 @@
         <Panel Width="800" Height="480">
             <!-- Base screen layer -->
             <views:IdleView IsVisible="{Binding IsIdleVisible}" />
+            <Panel IsVisible="{Binding IsLibraryBrowserVisible}">
+                <views:LibraryBrowserView DataContext="{Binding LibraryBrowser}" />
+            </Panel>
             <views:PlayerView IsVisible="{Binding IsPlayerVisible}" />
             <views:UnknownTagView IsVisible="{Binding IsUnknownTagVisible}" />
             <views:ErrorView IsVisible="{Binding IsErrorVisible}" />

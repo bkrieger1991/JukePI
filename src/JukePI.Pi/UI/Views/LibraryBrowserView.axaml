@@ -1,0 +1,207 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:JukePI.Pi.UI.ViewModels"
+             xmlns:ui="using:JukePI.Pi.UI"
+             x:Class="JukePI.Pi.UI.Views.LibraryBrowserView"
+             x:DataType="vm:LibraryBrowserViewModel"
+             Width="800" Height="480"
+             Background="#10141A">
+    <Grid RowDefinitions="76,*" Margin="18,14,18,14">
+        <!-- Header & filter bar (all buttons >= 60px high) -->
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,10">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="10">
+                <TextBlock Text="📚"
+                           FontSize="26"
+                           VerticalAlignment="Center" />
+                <TextBlock Text="{x:Static ui:PiUiStrings.BrowserTitle}"
+                           FontSize="26"
+                           FontWeight="Bold"
+                           Foreground="#FFFFFF"
+                           VerticalAlignment="Center" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Button Classes="touch-btn"
+                        MinWidth="84" Height="60"
+                        Padding="14,0"
+                        Background="{Binding AllFilterBrush}"
+                        BorderBrush="{Binding AllFilterBorderBrush}"
+                        BorderThickness="1.5"
+                        Foreground="#FFFFFF"
+                        FontSize="16"
+                        Content="{x:Static ui:PiUiStrings.BrowserFilterAll}"
+                        Command="{Binding SelectAllFilterCommand}" />
+
+                <Button Classes="touch-btn"
+                        MinWidth="92" Height="60"
+                        Padding="14,0"
+                        Background="{Binding AlbumFilterBrush}"
+                        BorderBrush="{Binding AlbumFilterBorderBrush}"
+                        BorderThickness="1.5"
+                        Foreground="#FFFFFF"
+                        FontSize="16"
+                        Content="{x:Static ui:PiUiStrings.BrowserFilterAlbums}"
+                        Command="{Binding SelectAlbumFilterCommand}" />
+
+                <Button Classes="touch-btn"
+                        MinWidth="112" Height="60"
+                        Padding="14,0"
+                        Background="{Binding AudiobookFilterBrush}"
+                        BorderBrush="{Binding AudiobookFilterBorderBrush}"
+                        BorderThickness="1.5"
+                        Foreground="#FFFFFF"
+                        FontSize="16"
+                        Content="{x:Static ui:PiUiStrings.BrowserFilterAudiobooks}"
+                        Command="{Binding SelectAudiobookFilterCommand}" />
+
+                <Button Classes="touch-btn"
+                        MinWidth="92" Height="60"
+                        Padding="14,0"
+                        Background="{Binding RadioFilterBrush}"
+                        BorderBrush="{Binding RadioFilterBorderBrush}"
+                        BorderThickness="1.5"
+                        Foreground="#FFFFFF"
+                        FontSize="16"
+                        Content="{x:Static ui:PiUiStrings.BrowserFilterRadio}"
+                        Command="{Binding SelectRadioFilterCommand}" />
+            </StackPanel>
+        </Grid>
+
+        <!-- Library grid or empty state -->
+        <Panel Grid.Row="1">
+            <Grid IsVisible="{Binding HasItems}" ColumnDefinitions="*,74">
+                <ScrollViewer x:Name="BrowserScroller"
+                              Grid.Column="0"
+                              Background="Transparent"
+                              BringIntoViewOnFocusChange="False"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled">
+                    <ItemsControl ItemsSource="{Binding Items}" Background="Transparent">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:LibraryBrowserItemViewModel">
+                                <Button Classes="touch-btn"
+                                        Width="216" Height="220"
+                                        Margin="0,0,12,12"
+                                        Padding="10"
+                                        CornerRadius="16"
+                                        Background="#171D28"
+                                        BorderBrush="#2E384D"
+                                        BorderThickness="1.5"
+                                        HorizontalContentAlignment="Stretch"
+                                        VerticalContentAlignment="Stretch"
+                                        Command="{Binding $parent[UserControl].((vm:LibraryBrowserViewModel)DataContext).SelectItemCommand}"
+                                        CommandParameter="{Binding}">
+                                    <Grid RowDefinitions="132,Auto,Auto">
+                                        <!-- Cover or icon fallback -->
+                                        <Border Grid.Row="0"
+                                                Width="132" Height="132"
+                                                CornerRadius="12"
+                                                ClipToBounds="True"
+                                                Background="#10141C"
+                                                BorderBrush="#2A3347"
+                                                BorderThickness="1"
+                                                HorizontalAlignment="Center">
+                                            <Panel>
+                                                <Image Source="{Binding CoverBitmap}"
+                                                       IsVisible="{Binding HasCoverImage}"
+                                                       Stretch="UniformToFill" />
+                                                <TextBlock Text="{Binding FallbackIcon}"
+                                                           IsVisible="{Binding !HasCoverImage}"
+                                                           FontSize="52"
+                                                           HorizontalAlignment="Center"
+                                                           VerticalAlignment="Center" />
+                                                <Border HorizontalAlignment="Right"
+                                                        VerticalAlignment="Bottom"
+                                                        Margin="4"
+                                                        Padding="6,2"
+                                                        CornerRadius="8"
+                                                        Background="#CC0F141E">
+                                                    <TextBlock Text="{Binding TypeBadge}"
+                                                               FontSize="11"
+                                                               FontWeight="Bold"
+                                                               Foreground="#9CC5FF" />
+                                                </Border>
+                                            </Panel>
+                                        </Border>
+
+                                        <TextBlock Grid.Row="1"
+                                                   Margin="2,8,2,0"
+                                                   Text="{Binding Title}"
+                                                   FontSize="15"
+                                                   FontWeight="Bold"
+                                                   Foreground="#FFFFFF"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   MaxLines="1"
+                                                   HorizontalAlignment="Center" />
+
+                                        <TextBlock Grid.Row="2"
+                                                   Margin="2,2,2,0"
+                                                   Text="{Binding Artist}"
+                                                   FontSize="13"
+                                                   Foreground="#9BA8C0"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   MaxLines="1"
+                                                   HorizontalAlignment="Center" />
+                                    </Grid>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+
+                <!-- Touch Page Up / Down Buttons -->
+                <StackPanel Grid.Column="1"
+                            VerticalAlignment="Center"
+                            HorizontalAlignment="Right"
+                            Spacing="20">
+                    <Button Classes="touch-btn"
+                            Width="64" Height="64"
+                            Background="#222938"
+                            BorderBrush="#3C4962"
+                            BorderThickness="1.5"
+                            Foreground="#FFFFFF"
+                            FontSize="24"
+                            Content="▲"
+                            Click="OnPageUpClick" />
+                    <Button Classes="touch-btn"
+                            Width="64" Height="64"
+                            Background="#222938"
+                            BorderBrush="#3C4962"
+                            BorderThickness="1.5"
+                            Foreground="#FFFFFF"
+                            FontSize="24"
+                            Content="▼"
+                            Click="OnPageDownClick" />
+                </StackPanel>
+            </Grid>
+
+            <!-- Empty library / category state -->
+            <Border IsVisible="{Binding !HasItems}"
+                    Width="520" Height="220"
+                    CornerRadius="22"
+                    Background="#161A23"
+                    BorderBrush="#2E374A"
+                    BorderThickness="2"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Padding="28">
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="14">
+                    <TextBlock Text="📂"
+                               FontSize="54"
+                               HorizontalAlignment="Center" />
+                    <TextBlock Text="{Binding EmptyStateText}"
+                               FontSize="20"
+                               FontWeight="SemiBold"
+                               Foreground="#C8D7E6"
+                               TextWrapping="Wrap"
+                               TextAlignment="Center" />
+                </StackPanel>
+            </Border>
+        </Panel>
+    </Grid>
+</UserControl>

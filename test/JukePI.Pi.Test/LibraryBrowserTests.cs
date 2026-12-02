@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Text.Json;
 using JukePI.Pi.Cloud;
 using JukePI.Pi.Core;
+using JukePI.Pi.UI;
+using JukePI.Pi.UI.ViewModels;
 using JukePI.Shared.Dtos;
 using JukePI.Shared.Protocol;
 using Xunit;
@@ -253,5 +255,46 @@ public sealed class LibraryBrowserTests : IDisposable
         Assert.False(fsm.StartItem(taggedAlbum, now: 202.0));
         Assert.False(fsm.IsPlaying);
         Assert.True(audio.NextStatus.Paused || !fsm.IsPlaying);
+    }
+
+    [Fact]
+    public void MainViewModel_And_LibraryBrowserViewModel_FilterStartAndNavigateBack()
+    {
+        var (fsm, _, _, _, _) = BuildHarness(tilesEnabled: false);
+        using var vm = new MainViewModel(fsm, startTimer: false);
+
+        Assert.True(vm.IsLibraryBrowserVisible);
+        Assert.False(vm.IsIdleVisible);
+        Assert.False(vm.IsPlayerVisible);
+        Assert.Equal(3, vm.LibraryBrowser.Items.Count);
+        Assert.True(vm.LibraryBrowser.HasItems);
+
+        // Filters work cleanly with German badges
+        vm.LibraryBrowser.SelectAudiobookFilterCommand.Execute(null);
+        Assert.Single(vm.LibraryBrowser.Items);
+        Assert.Equal("Benjamin Blümchen", vm.LibraryBrowser.Items[0].Title);
+        Assert.Equal(PiUiStrings.BrowserBadgeAudiobook, vm.LibraryBrowser.Items[0].TypeBadge);
+
+        vm.LibraryBrowser.SelectRadioFilterCommand.Execute(null);
+        Assert.Single(vm.LibraryBrowser.Items);
+        Assert.Equal("Radio Teddy", vm.LibraryBrowser.Items[0].Title);
+
+        vm.LibraryBrowser.SelectAlbumFilterCommand.Execute(null);
+        Assert.Single(vm.LibraryBrowser.Items);
+        Assert.Equal("Kinderlieder", vm.LibraryBrowser.Items[0].Title);
+
+        // Tapping item starts playback and exposes ReturnToLibraryBrowser
+        vm.LibraryBrowser.SelectItemCommand.Execute(vm.LibraryBrowser.Items[0]);
+        Assert.False(vm.IsLibraryBrowserVisible);
+        Assert.True(vm.IsPlayerVisible);
+        Assert.True(vm.CanReturnToBrowser);
+        Assert.True(fsm.IsPlaying);
+
+        // Returning to browser stops playback and shows LibraryBrowserView again
+        vm.ReturnToLibraryBrowserCommand.Execute(null);
+        Assert.True(vm.IsLibraryBrowserVisible);
+        Assert.False(vm.IsPlayerVisible);
+        Assert.False(vm.CanReturnToBrowser);
+        Assert.False(fsm.IsPlaying);
     }
 }

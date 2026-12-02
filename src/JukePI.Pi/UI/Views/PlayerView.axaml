@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:JukePI.Pi.UI.ViewModels"
+             xmlns:ui="using:JukePI.Pi.UI"
              x:Class="JukePI.Pi.UI.Views.PlayerView"
              x:DataType="vm:MainViewModel"
              Width="800" Height="480"
@@ -70,18 +71,34 @@
                 </Border>
             </Panel>
 
-            <!-- Track/Chapter/Station List button -->
-            <Button Classes="touch-btn"
-                    Width="340" Height="56"
-                    HorizontalAlignment="Center"
-                    IsVisible="{Binding CanOpenTrackList}"
-                    Background="{Binding AmbientCardBrush}"
-                    BorderBrush="#3D4B63"
-                    BorderThickness="1.5"
-                    Foreground="#EEF4FF"
-                    FontSize="18"
-                    Content="{Binding TrackListButtonText}"
-                    Command="{Binding OpenTrackListCommand}" />
+            <!-- Browser back & Track/Chapter/Station List buttons -->
+            <Grid Width="340" ColumnDefinitions="Auto,*">
+                <Button Grid.Column="0"
+                        Classes="touch-btn"
+                        Width="154" Height="60"
+                        Margin="0,0,10,0"
+                        IsVisible="{Binding CanReturnToBrowser}"
+                        Background="{Binding AmbientCardBrush}"
+                        BorderBrush="#3D4B63"
+                        BorderThickness="1.5"
+                        Foreground="#EEF4FF"
+                        FontSize="17"
+                        Content="{x:Static ui:PiUiStrings.BrowserBackButton}"
+                        Command="{Binding ReturnToLibraryBrowserCommand}" />
+
+                <Button Grid.Column="1"
+                        Classes="touch-btn"
+                        Height="60"
+                        HorizontalAlignment="Stretch"
+                        IsVisible="{Binding CanOpenTrackList}"
+                        Background="{Binding AmbientCardBrush}"
+                        BorderBrush="#3D4B63"
+                        BorderThickness="1.5"
+                        Foreground="#EEF4FF"
+                        FontSize="18"
+                        Content="{Binding TrackListButtonText}"
+                        Command="{Binding OpenTrackListCommand}" />
+            </Grid>
         </StackPanel>
 
         <!-- Right column: Metadata, badge, progress, transport, volume -->
