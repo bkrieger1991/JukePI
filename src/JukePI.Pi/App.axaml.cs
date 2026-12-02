@@ -114,10 +114,19 @@ public sealed class App : Application
         var libraryScanner = new LibraryScanner();
         libraryScanner.Scan();
 
-        IPlaybackBackend playbackBackend = new MpvPlaybackBackend(
-            startupVolume: cfg.Volume.StartupVolume,
-            maxHardwareLimit: cfg.Volume.MaxHardwareLimit,
-            normalizationConfig: cfg.AudioNormalization);
+        var preferredBackend = (Environment.GetEnvironmentVariable("JUKEPI_PLAYBACK_BACKEND") ?? string.Empty).Trim();
+        var useWindowsBackend = OperatingSystem.IsWindows() &&
+                                !string.Equals(preferredBackend, "mpv", StringComparison.OrdinalIgnoreCase);
+
+        IPlaybackBackend playbackBackend = useWindowsBackend
+            ? new WindowsPlaybackBackend(
+                startupVolume: cfg.Volume.StartupVolume,
+                maxHardwareLimit: cfg.Volume.MaxHardwareLimit,
+                normalizationConfig: cfg.AudioNormalization)
+            : new MpvPlaybackBackend(
+                startupVolume: cfg.Volume.StartupVolume,
+                maxHardwareLimit: cfg.Volume.MaxHardwareLimit,
+                normalizationConfig: cfg.AudioNormalization);
 
         var displayManager = new DisplayManager(configManager);
         var alarmManager = new AlarmManager();

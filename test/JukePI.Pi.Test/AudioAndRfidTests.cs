@@ -238,4 +238,39 @@ public sealed class AudioAndRfidTests
             try { File.Delete(tempFile); } catch { }
         }
     }
+
+    [Fact]
+    public void WindowsPlaybackBackend_EnforcesVolumeCapRejectsInvalidStreamAndReportsIdleStatus()
+    {
+        using var backend = new WindowsPlaybackBackend(startupVolume: 40, maxHardwareLimit: 50);
+
+        Assert.Equal("windows-wasapi", backend.BackendName);
+        Assert.Equal(40, backend.StartupVolume);
+        Assert.Equal(40.0, backend.VirtualVolume);
+        Assert.Equal(50, backend.MaxHardwareLimit);
+        Assert.True(backend.Start());
+        Assert.True(backend.IsRunning);
+
+        Assert.Equal(25.0, backend.SetVirtualVolume(50.0));
+        Assert.Equal(50.0, backend.VirtualVolume);
+
+        Assert.Equal(40.0, backend.AddVolume(30));
+        Assert.Equal(80.0, backend.VirtualVolume);
+
+        Assert.Equal(30.0, backend.SetVirtualVolume(100.0, maxHardwareLimit: 30));
+        Assert.Equal(30, backend.MaxHardwareLimit);
+
+        Assert.False(backend.LoadStream("ftp://not-http.example/stream.mp3"));
+        Assert.False(backend.LoadAlarmFile("   "));
+
+        backend.ClearLoop();
+        var status = backend.PollStatus(fallbackTimePos: 12.0);
+        Assert.Equal(30.0, status.Volume);
+        Assert.True(status.IdleActive);
+        Assert.True(status.Paused);
+        Assert.Equal(12.0, status.TimePos);
+
+        backend.StopBackend();
+        Assert.False(backend.IsRunning);
+    }
 }
