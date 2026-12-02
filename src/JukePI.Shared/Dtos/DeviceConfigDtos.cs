@@ -36,6 +36,9 @@ public sealed class DeviceConfigDto
     [JsonPropertyName("audio_normalization")]
     public AudioNormalizationConfigDto AudioNormalization { get; set; } = new();
 
+    [JsonPropertyName("ui")]
+    public UiConfigDto Ui { get; set; } = new();
+
     public static DeviceConfigDto ParseOrDefault(string? json, string fallbackDeviceName = "JukePI")
     {
         DeviceConfigDto? parsed = null;
@@ -60,6 +63,7 @@ public sealed class DeviceConfigDto
         result.Radio ??= new RadioConfigDto();
         result.Announcement ??= new AnnouncementConfigDto();
         result.AudioNormalization ??= new AudioNormalizationConfigDto();
+        result.Ui ??= new UiConfigDto();
 
         if (string.IsNullOrWhiteSpace(result.DeviceName) ||
             (parsed is null && !string.IsNullOrWhiteSpace(fallbackDeviceName)))
@@ -300,6 +304,12 @@ public sealed class AudioNormalizationConfigDto
 
     [JsonPropertyName("prevent_clipping")]
     public bool PreventClipping { get; set; } = true;
+}
+
+public sealed class UiConfigDto
+{
+    [JsonPropertyName("tiles_enabled")]
+    public bool TilesEnabled { get; set; } = true;
 }
 
 public sealed class DeviceStatusDto

@@ -435,11 +435,23 @@ public sealed class LibraryScanner
         var clean = (tagId ?? string.Empty).Trim();
         if (string.IsNullOrEmpty(clean)) return false;
 
+        Album? album;
         lock (_lock)
         {
-            if (!_library.TryGetValue(clean, out var album) || !album.Audiobook)
+            if (!_library.TryGetValue(clean, out album))
                 return false;
+        }
 
+        return SaveAudiobookProgress(album, trackIndex, timePos);
+    }
+
+    public bool SaveAudiobookProgress(Album album, int trackIndex, double timePos)
+    {
+        if (album is null || !album.Audiobook)
+            return false;
+
+        lock (_lock)
+        {
             var clampedTrack = album.Files.Count > 0
                 ? Math.Clamp(trackIndex, 0, album.Files.Count - 1)
                 : Math.Max(0, trackIndex);
@@ -448,7 +460,7 @@ public sealed class LibraryScanner
             album.SavedTrackIndex = clampedTrack;
             album.SavedTimePos = clampedPos;
             var targetNorm = Path.GetFullPath(album.Path);
-            foreach (var candidate in _albumsByFolder.Values)
+            foreach (var candidate in _albumsByFolder.Values.Concat(_library.Values))
             {
                 if (string.Equals(Path.GetFullPath(candidate.Path), targetNorm, StringComparison.OrdinalIgnoreCase))
                 {

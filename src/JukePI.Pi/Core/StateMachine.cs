@@ -8,6 +8,7 @@ namespace JukePI.Pi.Core;
 public enum ScreenMode
 {
     Idle,
+    LibraryBrowser,
     Playing,
     TagRemovedGrace,
     UnknownTag,
@@ -118,6 +119,8 @@ public sealed partial class StateMachine
     public Album? CurrentAlbum { get; private set; }
     public bool IsPlaying { get; private set; }
     public bool TagPresent { get; private set; }
+    public bool IsBrowsePlayback { get; private set; }
+    public bool IsTilesEnabled => ConfigManager.GetConfig().Ui.TilesEnabled;
     public double TagRemovedTime { get; private set; }
 
     public int SavedTrackIndex { get; private set; }
@@ -647,6 +650,8 @@ public sealed partial class StateMachine
         var currentTime = now ?? NowUnixSeconds();
         lock (_lock)
         {
+            if (!IsTilesEnabled) return;
+
             if (_announcement is not null)
             {
                 DisplayManager.NotifyActivity(currentTime);
@@ -688,95 +693,17 @@ public sealed partial class StateMachine
 
             if (normalizedId != CurrentTag)
             {
-                _sleepTimerPausedTagId = null;
-                if (CurrentAlbum is not null)
-                {
-                    if (CurrentAlbum.Audiobook)
-                    {
-                        if (IsPlaying) PauseAndSavePosition(currentTime);
-                        else PersistAudiobookProgress(currentTime);
-                    }
-                    else if (IsPlaying)
-                    {
-                        var posNow = PlaybackBackend.GetTimePos();
-                        if (posNow.HasValue) SavedTimePos = Math.Max(0.0, posNow.Value);
-                    }
-                    StatisticsManager.EndAlbumSession(currentTime, SavedTimePos, Duration);
-                }
-
                 var library = LibraryScanner.Scan();
                 if (library.TryGetValue(normalizedId, out var album))
                 {
-                    if (album.IsRadio)
-                    {
-                        UnknownTagDisplay = null;
-                        CurrentTag = normalizedId;
-                        CurrentAlbum = album;
-                        ResetRadioState();
-                        SavedTrackIndex = 0;
-                        SavedTimePos = 0.0;
-                        TimePos = 0.0;
-                        Duration = 0.0;
-                        _lastPollTime = 0.0;
-
-                        var cfg = ConfigManager.GetConfig();
-                        if (!cfg.Radio.Enabled)
-                        {
-                            PlaybackBackend.Stop();
-                            IsPlaying = false;
-                            RadioState = "error";
-                            ErrorMessage = "Webradio ist gerade ausgeschaltet.";
-                            TrackArtist = album.Interpret;
-                            TrackTitle = album.Titel;
-                            TrackAlbum = album.Titel;
-                            return;
-                        }
-
-                        _appliedHardwareLimit = cfg.Volume.MaxHardwareLimit;
-                        PlaybackBackend.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
-                        StartRadioStation(0, currentTime, resetRetries: true);
-                        StatisticsManager.StartAlbumSession(album, 0, 0.0, currentTime, IsPlaying);
-                        MaybeEmitStatusSnapshot(currentTime);
-                        return;
-                    }
-
-                    ResetRadioState();
-                    var resumeIdx = 0;
-                    var resumePos = 0.0;
-                    if (album.Audiobook && (album.SavedTrackIndex > 0 || album.SavedTimePos > 0.0))
-                    {
-                        resumeIdx = Math.Clamp(album.SavedTrackIndex, 0, Math.Max(0, album.Files.Count - 1));
-                        resumePos = Math.Max(0.0, album.SavedTimePos - AudiobookResumeRewindSeconds);
-                    }
-
-                    UnknownTagDisplay = null;
-                    CurrentTag = normalizedId;
-                    CurrentAlbum = album;
-                    SavedTrackIndex = resumeIdx;
-                    SavedTimePos = resumePos;
-                    TimePos = resumePos;
-                    Duration = 0.0;
-                    TrackTitle = string.Empty;
-                    TrackArtist = album.Interpret;
-                    TrackAlbum = album.Titel;
-                    _lastPollTime = 0.0;
-                    _lastAudiobookSaveTime = currentTime;
-
-                    _appliedHardwareLimit = ConfigManager.GetConfig().Volume.MaxHardwareLimit;
-                    PlaybackBackend.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
-
-                    if (resumeIdx > 0 || resumePos > 0.0)
-                        PlaybackBackend.LoadAlbumFiles(album.Files, resumeIdx, resumePos);
-                    else
-                        PlaybackBackend.LoadAlbumFiles(album.Files);
-
-                    IsPlaying = true;
-                    StatisticsManager.StartAlbumSession(album, resumeIdx, resumePos, currentTime, isPlaying: true);
+                    StartAlbumLocked(album, normalizedId, isBrowsePlayback: false, currentTime);
                 }
                 else
                 {
+                    StopCurrentAlbumForTransitionLocked(currentTime);
                     if (CurrentAlbum is not null) PlaybackBackend.Stop();
                     ResetRadioState();
+                    IsBrowsePlayback = false;
                     CurrentTag = null;
                     CurrentAlbum = null;
                     IsPlaying = false;
@@ -837,12 +764,46 @@ public sealed partial class StateMachine
         }
     }
 
+    public bool StartItem(Album album, double? now = null)
+    {
+        if (album is null) return false;
+        var currentTime = now ?? NowUnixSeconds();
+        lock (_lock)
+        {
+            if (_announcement is not null || _activeAlarm is not null || IsBedtime(currentTime))
+                return false;
+
+            DisplayManager.NotifyActivity(currentTime);
+            ErrorMessage = null;
+            UnknownTagDisplay = null;
+            TagRemovedTime = 0.0;
+            _graceExpiredCommitted = false;
+
+            var tagId = string.IsNullOrWhiteSpace(album.TagId) ? null : album.TagId.Trim();
+            var started = StartAlbumLocked(album, tagId, isBrowsePlayback: true, currentTime);
+            MaybeEmitStatusSnapshot(currentTime, force: true);
+            return started;
+        }
+    }
+
+    public void StopAndReturnToBrowser(double? now = null)
+    {
+        var currentTime = now ?? NowUnixSeconds();
+        lock (_lock)
+        {
+            DisplayManager.NotifyActivity(currentTime);
+            StopCurrentAlbumAndResetLocked(currentTime);
+            MaybeEmitStatusSnapshot(currentTime, force: true);
+        }
+    }
+
     public void OnTagRemoved(string tagId = "", double? now = null)
     {
         _ = tagId;
         var currentTime = now ?? NowUnixSeconds();
         lock (_lock)
         {
+            if (!IsTilesEnabled) return;
             DisplayManager.NotifyActivity(currentTime);
             TagPresent = false;
             TagRemovedTime = currentTime;
@@ -875,6 +836,7 @@ public sealed partial class StateMachine
         lock (_lock)
         {
             if (CurrentAlbum is null) return false;
+            if (IsBrowsePlayback) return true;
             return TagPresent || GetTimeSinceRemoval(currentTime) < gracePeriod;
         }
     }
@@ -906,9 +868,9 @@ public sealed partial class StateMachine
             if (!string.IsNullOrEmpty(ErrorMessage)) return ScreenMode.Error;
             if (IsBedtime(currentTime)) return ScreenMode.Bedtime;
             if (ShouldShowPlayer(currentTime))
-                return TagPresent ? ScreenMode.Playing : ScreenMode.TagRemovedGrace;
-            if (!string.IsNullOrEmpty(UnknownTagDisplay)) return ScreenMode.UnknownTag;
-            return ScreenMode.Idle;
+                return (TagPresent || IsBrowsePlayback) ? ScreenMode.Playing : ScreenMode.TagRemovedGrace;
+            if (!string.IsNullOrEmpty(UnknownTagDisplay) && IsTilesEnabled) return ScreenMode.UnknownTag;
+            return IsTilesEnabled ? ScreenMode.Idle : ScreenMode.LibraryBrowser;
         }
     }
 
@@ -1021,7 +983,7 @@ public sealed partial class StateMachine
                 return;
             }
 
-            if (isRadio && TagPresent && IsPlaying && _radioNextReconnectTime > 0.0 && currentTime >= _radioNextReconnectTime)
+            if (isRadio && (TagPresent || IsBrowsePlayback) && IsPlaying && _radioNextReconnectTime > 0.0 && currentTime >= _radioNextReconnectTime)
             {
                 var station = GetCurrentRadioStation();
                 _radioNextReconnectTime = 0.0;
@@ -1080,7 +1042,7 @@ public sealed partial class StateMachine
         var currentTime = now ?? NowUnixSeconds();
         lock (_lock)
         {
-            if (!TagPresent || CurrentAlbum is not { IsRadio: true } || IsBedtime(currentTime)) return;
+            if ((!TagPresent && !IsBrowsePlayback) || CurrentAlbum is not { IsRadio: true } || IsBedtime(currentTime)) return;
             if (!ConfigManager.GetConfig().Radio.Enabled)
             {
                 ErrorMessage = "Webradio ist gerade ausgeschaltet.";
@@ -1274,6 +1236,7 @@ public sealed partial class StateMachine
                 ScreenMode = GetScreenMode(currentTime) switch
                 {
                     ScreenMode.Idle => "idle",
+                    ScreenMode.LibraryBrowser => "library_browser",
                     ScreenMode.Playing => "playing",
                     ScreenMode.TagRemovedGrace => "tag_removed_grace",
                     ScreenMode.UnknownTag => "unknown_tag",
@@ -1337,6 +1300,19 @@ public sealed partial class StateMachine
             if (explicitVirtualVolume.HasValue)
                 VolumeVal = Math.Clamp(explicitVirtualVolume.Value, 0.0, 100.0);
 
+            var currentTime = NowUnixSeconds();
+            if (cfg.Ui.TilesEnabled)
+            {
+                if (IsBrowsePlayback)
+                    StopCurrentAlbumAndResetLocked(currentTime);
+            }
+            else
+            {
+                UnknownTagDisplay = null;
+                if (CurrentAlbum is not null && TagPresent)
+                    IsBrowsePlayback = true;
+            }
+
             var radioPlaying = IsRadioActive() && IsPlaying && !IsAnnouncementActive() && !IsAlarmActive();
             PlaybackBackend.ApplyNormalizationConfig(cfg.AudioNormalization, isRadioActive: radioPlaying);
             _appliedHardwareLimit = cfg.Volume.MaxHardwareLimit;
@@ -1344,6 +1320,7 @@ public sealed partial class StateMachine
                 ? _lastSleepFadeVirtualVolume.Value
                 : VolumeVal;
             PlaybackBackend.SetVirtualVolume(targetVol, _appliedHardwareLimit);
+            MaybeEmitStatusSnapshot(currentTime);
         }
     }
 
@@ -1430,6 +1407,8 @@ public sealed partial class StateMachine
         var currentTime = now ?? NowUnixSeconds();
         lock (_lock)
         {
+            if (!IsTilesEnabled) return;
+
             if (_announcement is not null)
             {
                 CleanupAnnouncementFiles(_announcement.CleanupPaths);
@@ -1450,6 +1429,123 @@ public sealed partial class StateMachine
                 StatisticsManager.EndAlbumSession(currentTime, SavedTimePos, Duration);
             }
         }
+    }
+
+    private void StopCurrentAlbumForTransitionLocked(double currentTime)
+    {
+        _sleepTimerPausedTagId = null;
+        if (CurrentAlbum is null)
+            return;
+
+        if (CurrentAlbum.Audiobook)
+        {
+            if (IsPlaying) PauseAndSavePosition(currentTime);
+            else PersistAudiobookProgress(currentTime);
+        }
+        else if (IsPlaying)
+        {
+            var posNow = PlaybackBackend.GetTimePos();
+            if (posNow.HasValue) SavedTimePos = Math.Max(0.0, posNow.Value);
+        }
+        StatisticsManager.EndAlbumSession(currentTime, SavedTimePos, Duration);
+    }
+
+    private void StopCurrentAlbumAndResetLocked(double currentTime)
+    {
+        if (CurrentAlbum is not null)
+        {
+            if (IsPlaying) PauseAndSavePosition(currentTime);
+            else PersistAudiobookProgress(currentTime);
+            StatisticsManager.EndAlbumSession(currentTime, SavedTimePos, Duration);
+        }
+
+        PlaybackBackend.Stop();
+        IsPlaying = false;
+        IsBrowsePlayback = false;
+        _sleepTimerPausedTagId = null;
+        _lastSleepFadeVirtualVolume = null;
+        ResetRadioState();
+        CurrentAlbum = null;
+        CurrentTag = null;
+        UnknownTagDisplay = null;
+        ErrorMessage = null;
+        TrackTitle = string.Empty;
+        TrackArtist = string.Empty;
+        TrackAlbum = string.Empty;
+        TimePos = 0.0;
+        Duration = 0.0;
+        SavedTrackIndex = 0;
+        SavedTimePos = 0.0;
+    }
+
+    private bool StartAlbumLocked(Album album, string? tagId, bool isBrowsePlayback, double currentTime)
+    {
+        StopCurrentAlbumForTransitionLocked(currentTime);
+
+        IsBrowsePlayback = isBrowsePlayback;
+        UnknownTagDisplay = null;
+        CurrentTag = tagId;
+        CurrentAlbum = album;
+
+        if (album.IsRadio)
+        {
+            ResetRadioState();
+            SavedTrackIndex = 0;
+            SavedTimePos = 0.0;
+            TimePos = 0.0;
+            Duration = 0.0;
+            _lastPollTime = 0.0;
+
+            var cfg = ConfigManager.GetConfig();
+            if (!cfg.Radio.Enabled)
+            {
+                PlaybackBackend.Stop();
+                IsPlaying = false;
+                RadioState = "error";
+                ErrorMessage = "Webradio ist gerade ausgeschaltet.";
+                TrackArtist = album.Interpret;
+                TrackTitle = album.Titel;
+                TrackAlbum = album.Titel;
+                return false;
+            }
+
+            _appliedHardwareLimit = cfg.Volume.MaxHardwareLimit;
+            PlaybackBackend.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
+            StartRadioStation(0, currentTime, resetRetries: true);
+            StatisticsManager.StartAlbumSession(album, 0, 0.0, currentTime, IsPlaying);
+            return IsPlaying;
+        }
+
+        ResetRadioState();
+        var resumeIdx = 0;
+        var resumePos = 0.0;
+        if (album.Audiobook && (album.SavedTrackIndex > 0 || album.SavedTimePos > 0.0))
+        {
+            resumeIdx = Math.Clamp(album.SavedTrackIndex, 0, Math.Max(0, album.Files.Count - 1));
+            resumePos = Math.Max(0.0, album.SavedTimePos - AudiobookResumeRewindSeconds);
+        }
+
+        SavedTrackIndex = resumeIdx;
+        SavedTimePos = resumePos;
+        TimePos = resumePos;
+        Duration = 0.0;
+        TrackTitle = string.Empty;
+        TrackArtist = album.Interpret;
+        TrackAlbum = album.Titel;
+        _lastPollTime = 0.0;
+        _lastAudiobookSaveTime = currentTime;
+
+        _appliedHardwareLimit = ConfigManager.GetConfig().Volume.MaxHardwareLimit;
+        PlaybackBackend.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
+
+        if (resumeIdx > 0 || resumePos > 0.0)
+            PlaybackBackend.LoadAlbumFiles(album.Files, resumeIdx, resumePos);
+        else
+            PlaybackBackend.LoadAlbumFiles(album.Files);
+
+        IsPlaying = true;
+        StatisticsManager.StartAlbumSession(album, resumeIdx, resumePos, currentTime, isPlaying: true);
+        return true;
     }
 
     private void ResetRadioState()
@@ -1619,7 +1715,7 @@ public sealed partial class StateMachine
         if (CurrentAlbum is not { Audiobook: true }) return;
         CurrentAlbum.SavedTrackIndex = SavedTrackIndex;
         CurrentAlbum.SavedTimePos = SavedTimePos;
-        LibraryScanner.SaveAudiobookProgress(CurrentAlbum.TagId, SavedTrackIndex, SavedTimePos);
+        LibraryScanner.SaveAudiobookProgress(CurrentAlbum, SavedTrackIndex, SavedTimePos);
         _lastAudiobookSaveTime = now ?? NowUnixSeconds();
         EmitCloudEvent(DeviceActions.ProgressUpdated, new
         {
@@ -1655,7 +1751,7 @@ public sealed partial class StateMachine
     }
 
     private bool ControlsLocked(double? now = null)
-        => _announcement is not null || _activeAlarm is not null || !TagPresent || CurrentAlbum is null || IsBedtime(now);
+        => _announcement is not null || _activeAlarm is not null || (!TagPresent && !IsBrowsePlayback) || CurrentAlbum is null || IsBedtime(now);
 
     private void SkipTrack(int delta, double? now = null)
     {
@@ -1827,10 +1923,10 @@ public sealed partial class StateMachine
         var shouldResume = ann.WasPlaying &&
                            ann.ResumePlayback &&
                            _sleepTimerPausedTagId is null &&
-                           TagPresent &&
+                           (TagPresent || IsBrowsePlayback) &&
                            !IsBedtime(currentTime) &&
                            CurrentAlbum is not null &&
-                           CurrentTag == ann.SavedTagId;
+                           (CurrentTag == ann.SavedTagId || (IsBrowsePlayback && CurrentAlbum is not null));
         if (!shouldResume || CurrentAlbum is null) return;
 
         if (ann.WasRadio && CurrentAlbum.IsRadio)
