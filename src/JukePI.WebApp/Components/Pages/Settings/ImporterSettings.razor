@@ -1,0 +1,263 @@
+@page "/settings/importer"
+@attribute [Authorize]
+@implements IDisposable
+@using JukePI.WebApp.Components.Shared
+@inject IHouseholdContext HouseholdContext
+@inject ICompanionTokenService CompanionTokenService
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<SettingsShell SectionTitle="@DeviceSettingsUiStrings.NavImporter">
+    <MudGrid Spacing="3">
+        <MudItem xs="12" md="6">
+            <MudCard Elevation="0" Style="border: 1px solid #2E374A; height: 100%;">
+                <MudCardHeader>
+                    <CardHeaderAvatar>
+                        <MudIcon Icon="@Icons.Material.Rounded.VpnKey" Color="Color.Primary" />
+                    </CardHeaderAvatar>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">Eigenen Importer verbinden</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                            Erstelle ein API-Token, um eigene Skripte oder Musik-Importer mit deiner Mediathek zu verbinden.
+                        </MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <MudStack Spacing="3">
+                        <div class="pa-3 rounded" style="background: #12151C; border: 1px solid #232A38;">
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">Server-URL</MudText>
+                            <div class="d-flex align-center justify-space-between gap-2 mt-1">
+                                <MudText Typo="Typo.body2" Style="font-family: monospace; word-break: break-all;">@_serverBaseUrl</MudText>
+                                <MudIconButton Icon="@Icons.Material.Rounded.ContentCopy"
+                                               Size="Size.Small"
+                                               Color="Color.Primary"
+                                               aria-label="Server-URL kopieren"
+                                               OnClick="CopyServerUrlAsync" />
+                            </div>
+                        </div>
+
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                            <MudTextField @bind-Value="_newImporterTokenName"
+                                          Label="Bezeichnung (z. B. Mein Musik-Importer)"
+                                          Variant="Variant.Outlined"
+                                          MaxLength="200"
+                                          FullWidth="true" />
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Rounded.Add"
+                                       Disabled="_creatingImporterToken"
+                                       OnClick="CreateImporterTokenAsync">
+                                Erstellen
+                            </MudButton>
+                        </MudStack>
+
+                        @if (!string.IsNullOrEmpty(_createdImporterRawToken))
+                        {
+                            <MudAlert Severity="Severity.Success" Variant="Variant.Outlined">
+                                <MudText Typo="Typo.body2" Class="mb-1">
+                                    <strong>Neues API-Token (wird nur einmal angezeigt):</strong>
+                                </MudText>
+                                <MudText Typo="Typo.caption" Style="font-family: monospace; word-break: break-all; display: block;">
+                                    @_createdImporterRawToken
+                                </MudText>
+                                <div class="mt-2 d-flex gap-2">
+                                    <MudButton Size="Size.Small"
+                                               Variant="Variant.Filled"
+                                               Color="Color.Success"
+                                               StartIcon="@Icons.Material.Rounded.ContentCopy"
+                                               OnClick="CopyImporterTokenAsync">
+                                        Token kopieren
+                                    </MudButton>
+                                    <MudButton Size="Size.Small"
+                                               Variant="Variant.Text"
+                                               Color="Color.Default"
+                                               OnClick="@(() => _createdImporterRawToken = null)">
+                                        Ausblenden
+                                    </MudButton>
+                                </div>
+                            </MudAlert>
+                        }
+                    </MudStack>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        <MudItem xs="12" md="6">
+            <MudCard Elevation="0" Style="border: 1px solid #2E374A; height: 100%;">
+                <MudCardHeader>
+                    <CardHeaderAvatar>
+                        <MudIcon Icon="@Icons.Material.Rounded.Key" Color="Color.Secondary" />
+                    </CardHeaderAvatar>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">API-Tokens</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                            Widerrufene Tokens verlieren sofort den Zugriff auf die Importer-API.
+                        </MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    @if (_companionTokens.Count == 0)
+                    {
+                        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                            Noch keine API-Tokens erstellt.
+                        </MudAlert>
+                    }
+                    else
+                    {
+                        <MudStack Spacing="2">
+                            @foreach (var token in _companionTokens)
+                            {
+                                <div class="d-flex align-center justify-space-between pa-3 rounded" style="background: #12151C; border: 1px solid #232A38;">
+                                    <div>
+                                        <div class="d-flex align-center gap-2">
+                                            <MudText Typo="Typo.body1" Style="font-weight: 600;">@token.Name</MudText>
+                                            <MudChip T="string"
+                                                     Size="Size.Small"
+                                                     Color="@(token.IsRevoked ? Color.Default : Color.Success)"
+                                                     Variant="Variant.Outlined">
+                                                @(token.IsRevoked ? "Widerrufen" : "Aktiv")
+                                            </MudChip>
+                                        </div>
+                                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                            Erstellt am @token.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm") (@token.CreatedByName)
+                                            @if (token.LastUsedAt.HasValue)
+                                            {
+                                                <span> · Zuletzt genutzt: @token.LastUsedAt.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</span>
+                                            }
+                                        </MudText>
+                                    </div>
+                                    @if (!token.IsRevoked)
+                                    {
+                                        <MudIconButton Icon="@Icons.Material.Rounded.Block"
+                                                       Size="Size.Small"
+                                                       Color="Color.Error"
+                                                       aria-label="Token widerrufen"
+                                                       OnClick="@(() => RevokeImporterTokenAsync(token))" />
+                                    }
+                                </div>
+                            }
+                        </MudStack>
+                    }
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        <MudItem xs="12">
+            <ImporterApiDocs ServerBaseUrl="@_serverBaseUrl" />
+        </MudItem>
+    </MudGrid>
+</SettingsShell>
+
+@code {
+    private IReadOnlyList<CompanionTokenSummaryDto> _companionTokens = Array.Empty<CompanionTokenSummaryDto>();
+    private string _newImporterTokenName = "Mein Musik-Importer";
+    private bool _creatingImporterToken;
+    private string? _createdImporterRawToken;
+    private string _serverBaseUrl = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _serverBaseUrl = Navigation.BaseUri.TrimEnd('/');
+        HouseholdContext.StateChanged += OnContextChanged;
+        await LoadDataAsync();
+    }
+
+    private async Task LoadDataAsync()
+    {
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+        _companionTokens = await CompanionTokenService.ListTokensAsync(scope.HouseholdId);
+    }
+
+    private async Task CreateImporterTokenAsync()
+    {
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        _creatingImporterToken = true;
+        try
+        {
+            var result = await CompanionTokenService.CreateTokenAsync(scope.HouseholdId, scope.UserId, _newImporterTokenName);
+            if (result.Succeeded && !string.IsNullOrEmpty(result.RawToken))
+            {
+                _createdImporterRawToken = result.RawToken;
+                _newImporterTokenName = string.Empty;
+                _companionTokens = await CompanionTokenService.ListTokensAsync(scope.HouseholdId);
+                Snackbar.Add(result.Message, Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add(result.Message, Severity.Warning);
+            }
+        }
+        finally
+        {
+            _creatingImporterToken = false;
+        }
+    }
+
+    private async Task RevokeImporterTokenAsync(CompanionTokenSummaryDto token)
+    {
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Importer-Token widerrufen?",
+            $"Soll das Token „{token.Name}“ wirklich widerrufen werden? Der verbundene Importer verliert sofort den Zugriff.",
+            yesText: "Widerrufen",
+            cancelText: "Abbrechen");
+        if (confirmed != true) return;
+
+        var revoked = await CompanionTokenService.RevokeTokenAsync(scope.HouseholdId, token.Id);
+        if (revoked)
+        {
+            _companionTokens = await CompanionTokenService.ListTokensAsync(scope.HouseholdId);
+            Snackbar.Add($"Importer-Token „{token.Name}“ wurde widerrufen.", Severity.Info);
+        }
+    }
+
+    private async Task CopyServerUrlAsync()
+    {
+        if (string.IsNullOrEmpty(_serverBaseUrl)) return;
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", _serverBaseUrl);
+            Snackbar.Add("Server-URL in die Zwischenablage kopiert.", Severity.Success);
+        }
+        catch
+        {
+            Snackbar.Add("Bitte kopiere die Server-URL manuell.", Severity.Warning);
+        }
+    }
+
+    private async Task CopyImporterTokenAsync()
+    {
+        if (string.IsNullOrEmpty(_createdImporterRawToken)) return;
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", _createdImporterRawToken);
+            Snackbar.Add("Importer-Token in die Zwischenablage kopiert.", Severity.Success);
+        }
+        catch
+        {
+            Snackbar.Add("Bitte kopiere das Token manuell.", Severity.Warning);
+        }
+    }
+
+    private async void OnContextChanged()
+    {
+        await InvokeAsync(async () =>
+        {
+            _createdImporterRawToken = null;
+            await LoadDataAsync();
+            StateHasChanged();
+        });
+    }
+
+    public void Dispose()
+    {
+        HouseholdContext.StateChanged -= OnContextChanged;
+    }
+}

@@ -1,0 +1,80 @@
+@using Microsoft.EntityFrameworkCore
+@inject IHouseholdContext HouseholdContext
+
+<PageTitle>@($"{SectionTitle} – {DeviceSettingsUiStrings.PageHeading} – JukePI")</PageTitle>
+
+<div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-4">
+    <div>
+        <MudText Typo="Typo.h4" Style="font-weight: 700;">@DeviceSettingsUiStrings.PageHeading</MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary">
+            @(!string.IsNullOrWhiteSpace(ActiveDeviceName)
+                ? $"Aktive Box: {ActiveDeviceName} · Haushalt: {HouseholdContext.HouseholdName}"
+                : HouseholdContext.HouseholdName)
+        </MudText>
+    </div>
+</div>
+
+<MudGrid Spacing="3">
+    <MudItem xs="12" md="3">
+        <MudPaper Elevation="1" Style="border: 1px solid #2E374A; background: #161A23;">
+            <MudNavMenu Class="py-2" aria-label="@DeviceSettingsUiStrings.NavAriaLabel">
+                <MudNavLink Href="/settings" Match="NavLinkMatch.All" Icon="@Icons.Material.Rounded.Tune">
+                    @DeviceSettingsUiStrings.NavBoxSettings
+                </MudNavLink>
+                <MudNavLink Href="/settings/backgrounds" Icon="@Icons.Material.Rounded.Wallpaper">
+                    @DeviceSettingsUiStrings.NavBackgrounds
+                </MudNavLink>
+                <MudNavLink Href="/settings/device" Icon="@Icons.Material.Rounded.Speaker">
+                    @DeviceSettingsUiStrings.NavDevice
+                </MudNavLink>
+                <MudNavLink Href="/settings/household" Icon="@Icons.Material.Rounded.People">
+                    @DeviceSettingsUiStrings.NavHousehold
+                </MudNavLink>
+                <MudNavLink Href="/settings/importer" Icon="@Icons.Material.Rounded.Api">
+                    @DeviceSettingsUiStrings.NavImporter
+                </MudNavLink>
+                <MudNavLink Href="/settings/backup" Icon="@Icons.Material.Rounded.Backup">
+                    @DeviceSettingsUiStrings.NavBackup
+                </MudNavLink>
+            </MudNavMenu>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" md="9">
+        @ChildContent
+    </MudItem>
+</MudGrid>
+
+@code {
+    [Parameter]
+    public string SectionTitle { get; set; } = DeviceSettingsUiStrings.NavBoxSettings;
+
+    [Parameter]
+    public string? ActiveDeviceName { get; set; }
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    internal static async Task<Device?> ResolveActiveDeviceAsync(
+        IDbContextFactory<AppDbContext> dbFactory,
+        IHouseholdContext householdContext,
+        Guid householdId)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var devices = await db.Devices
+            .AsNoTracking()
+            .Where(d => d.HouseholdId == householdId)
+            .OrderBy(d => d.Name)
+            .ToListAsync();
+
+        var active = devices.FirstOrDefault(d => d.Id == householdContext.SelectedDeviceId)
+            ?? devices.FirstOrDefault();
+
+        if (active is not null && householdContext.SelectedDeviceId != active.Id)
+        {
+            householdContext.SelectDevice(active.Id);
+        }
+
+        return active;
+    }
+}

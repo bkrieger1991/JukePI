@@ -1,0 +1,364 @@
+@page "/settings/household"
+@attribute [Authorize]
+@implements IDisposable
+@using JukePI.WebApp.Options
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject IHouseholdContext HouseholdContext
+@inject IAuthProvider AuthProvider
+@inject ILocalAuthService LocalAuthService
+@inject IHouseholdInviteService InviteService
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+<SettingsShell SectionTitle="@DeviceSettingsUiStrings.NavHousehold">
+    <MudGrid Spacing="3">
+        <MudItem xs="12" md="6">
+            <MudCard Elevation="0" Style="border: 1px solid #2E374A; height: 100%;">
+                <MudCardHeader>
+                    <CardHeaderAvatar>
+                        <MudIcon Icon="@Icons.Material.Rounded.People" Color="Color.Primary" />
+                    </CardHeaderAvatar>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">Haushalt &amp; Mitglieder</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@HouseholdContext.HouseholdName</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <MudStack Spacing="2" Class="mb-4">
+                        @foreach (var member in _members)
+                        {
+                            <div class="d-flex align-center justify-space-between pa-2 rounded" style="background: #12151C;">
+                                <div>
+                                    <MudText Typo="Typo.body1">@member.DisplayName</MudText>
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">@member.Email</MudText>
+                                </div>
+                                <MudChip T="string" Size="Size.Small" Color="@(member.Role == HouseholdRole.Owner ? Color.Primary : Color.Default)" Variant="Variant.Outlined">
+                                    @(member.Role == HouseholdRole.Owner ? "Eigentümer" : "Mitglied")
+                                </MudChip>
+                            </div>
+                        }
+                    </MudStack>
+
+                    @if (HouseholdContext.Role == HouseholdRole.Owner)
+                    {
+                        <MudDivider Class="my-3" />
+                        <MudText Typo="Typo.subtitle2" Class="mb-2">Zweites Elternteil einladen</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mb-3 d-block">
+                            Erstelle einen einmaligen Einladungslink (24 Stunden gültig), damit ein weiteres Elternteil diesem Haushalt beitreten kann.
+                        </MudText>
+
+                        <MudButton Variant="Variant.Filled"
+                                   Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Rounded.PersonAdd"
+                                   Disabled="_creatingInvite"
+                                   OnClick="CreateInviteAsync">
+                            Einladungslink erstellen
+                        </MudButton>
+
+                        @if (!string.IsNullOrEmpty(_createdInviteUrl))
+                        {
+                            <MudAlert Severity="Severity.Success" Variant="Variant.Outlined" Class="mt-3">
+                                <MudText Typo="Typo.body2" Class="mb-1">
+                                    <strong>Einmaliger Link erstellt:</strong>
+                                </MudText>
+                                <MudText Typo="Typo.caption" Style="word-break: break-all;">@_createdInviteUrl</MudText>
+                                <div class="mt-2">
+                                    <MudButton Size="Size.Small"
+                                               Variant="Variant.Outlined"
+                                               Color="Color.Success"
+                                               StartIcon="@Icons.Material.Rounded.ContentCopy"
+                                               OnClick="CopyInviteUrlAsync">
+                                        Link kopieren
+                                    </MudButton>
+                                </div>
+                            </MudAlert>
+                        }
+
+                        @if (_activeInvites.Count > 0)
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-4 mb-1 d-block">
+                                Offene Einladungen (@_activeInvites.Count)
+                            </MudText>
+                            <MudStack Spacing="1">
+                                @foreach (var invite in _activeInvites)
+                                {
+                                    <div class="d-flex align-center justify-space-between pa-2 rounded" style="background: #12151C;">
+                                        <MudText Typo="Typo.caption">
+                                            Gültig bis @invite.ExpiresAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")
+                                        </MudText>
+                                        <MudIconButton Icon="@Icons.Material.Rounded.DeleteOutline"
+                                                       Size="Size.Small"
+                                                       Color="Color.Error"
+                                                       aria-label="Einladung widerrufen"
+                                                       OnClick="@(() => RevokeInviteAsync(invite.Id))" />
+                                    </div>
+                                }
+                            </MudStack>
+                        }
+                    }
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        <MudItem xs="12" md="6">
+            <MudCard Elevation="0" Style="border: 1px solid #2E374A; height: 100%;">
+                <MudCardHeader>
+                    <CardHeaderAvatar>
+                        <MudIcon Icon="@Icons.Material.Rounded.Storage" Color="Color.Info" />
+                    </CardHeaderAvatar>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">Cloud-Speicher</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">Speicherplatz für deinen Haushalt</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <QuotaBar />
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        @if (AuthProvider.Mode == AuthMode.Local)
+        {
+            <MudItem xs="12">
+                <MudCard Elevation="0" Style="border: 1px solid #2E374A;">
+                    <MudCardHeader>
+                        <CardHeaderAvatar>
+                            <MudIcon Icon="@Icons.Material.Rounded.LockReset" Color="Color.Warning" />
+                        </CardHeaderAvatar>
+                        <CardHeaderContent>
+                            <MudText Typo="Typo.h6">Passwort &amp; Konten</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">Eigenes Passwort ändern oder Mitglieder-Passwort zurücksetzen</MudText>
+                        </CardHeaderContent>
+                    </MudCardHeader>
+                    <MudCardContent>
+                        <MudGrid Spacing="3">
+                            <MudItem xs="12" md="6">
+                                <MudStack Spacing="2">
+                                    <MudText Typo="Typo.subtitle2">Eigenes Passwort ändern</MudText>
+                                    <MudTextField @bind-Value="_currentPassword"
+                                                  Label="Aktuelles Passwort"
+                                                  InputType="InputType.Password"
+                                                  Variant="Variant.Outlined" />
+                                    <MudTextField @bind-Value="_newPassword"
+                                                  Label="Neues Passwort"
+                                                  InputType="InputType.Password"
+                                                  Variant="Variant.Outlined" />
+                                    <MudTextField @bind-Value="_confirmNewPassword"
+                                                  Label="Neues Passwort bestätigen"
+                                                  InputType="InputType.Password"
+                                                  Variant="Variant.Outlined" />
+                                    <div>
+                                        <MudButton Variant="Variant.Filled"
+                                                   Color="Color.Primary"
+                                                   Disabled="_changingPassword"
+                                                   OnClick="ChangeOwnPasswordAsync">
+                                            Passwort ändern
+                                        </MudButton>
+                                    </div>
+                                </MudStack>
+                            </MudItem>
+
+                            @if (HouseholdContext.Role == HouseholdRole.Owner && _members.Any(m => m.IsLocalAccount && m.UserId != HouseholdContext.UserId))
+                            {
+                                <MudItem xs="12" md="6">
+                                    <MudStack Spacing="2">
+                                        <MudText Typo="Typo.subtitle2">Mitglieder-Passwort zurücksetzen</MudText>
+                                        <MudSelect T="Guid?" @bind-Value="_resetTargetUserId" Label="Mitglied auswählen" Variant="Variant.Outlined">
+                                            @foreach (var member in _members.Where(m => m.IsLocalAccount && m.UserId != HouseholdContext.UserId))
+                                            {
+                                                <MudSelectItem T="Guid?" Value="@((Guid?)member.UserId)">@member.DisplayName (@member.Email)</MudSelectItem>
+                                            }
+                                        </MudSelect>
+                                        <MudTextField @bind-Value="_resetTargetPassword"
+                                                      Label="Neues Passwort für Mitglied"
+                                                      InputType="InputType.Password"
+                                                      Variant="Variant.Outlined" />
+                                        <div>
+                                            <MudButton Variant="Variant.Outlined"
+                                                       Color="Color.Warning"
+                                                       Disabled="_resettingMemberPassword || !_resetTargetUserId.HasValue"
+                                                       OnClick="ResetMemberPasswordAsync">
+                                                Passwort zurücksetzen
+                                            </MudButton>
+                                        </div>
+                                    </MudStack>
+                                </MudItem>
+                            }
+                        </MudGrid>
+                    </MudCardContent>
+                </MudCard>
+            </MudItem>
+        }
+    </MudGrid>
+</SettingsShell>
+
+@code {
+    private List<MemberInfo> _members = new();
+    private IReadOnlyList<HouseholdInvite> _activeInvites = Array.Empty<HouseholdInvite>();
+    private bool _creatingInvite;
+    private string? _createdInviteUrl;
+    private string _currentPassword = string.Empty;
+    private string _newPassword = string.Empty;
+    private string _confirmNewPassword = string.Empty;
+    private bool _changingPassword;
+    private Guid? _resetTargetUserId;
+    private string _resetTargetPassword = string.Empty;
+    private bool _resettingMemberPassword;
+
+    protected override async Task OnInitializedAsync()
+    {
+        HouseholdContext.StateChanged += OnContextChanged;
+        await LoadDataAsync();
+    }
+
+    private async Task LoadDataAsync()
+    {
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _members = await db.HouseholdMembers
+            .AsNoTracking()
+            .Include(m => m.User)
+            .Where(m => m.HouseholdId == scope.HouseholdId)
+            .Select(m => new MemberInfo(
+                m.UserId,
+                m.User.DisplayName,
+                m.User.Email,
+                m.Role,
+                m.User.AuthProvider == AuthProviders.Local))
+            .ToListAsync();
+
+        _activeInvites = await InviteService.GetActiveInvitesAsync(scope.HouseholdId);
+    }
+
+    private async Task CreateInviteAsync()
+    {
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        _creatingInvite = true;
+        try
+        {
+            var result = await InviteService.CreateInviteAsync(scope.HouseholdId, scope.UserId);
+            _createdInviteUrl = result.InviteUrl;
+            _activeInvites = await InviteService.GetActiveInvitesAsync(scope.HouseholdId);
+            Snackbar.Add("Einladungslink wurde erstellt.", Severity.Success);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            Snackbar.Add("Nur Eigentümer eines Haushalts dürfen Einladungen erstellen.", Severity.Error);
+        }
+        finally
+        {
+            _creatingInvite = false;
+        }
+    }
+
+    private async Task CopyInviteUrlAsync()
+    {
+        if (string.IsNullOrEmpty(_createdInviteUrl)) return;
+
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", _createdInviteUrl);
+            Snackbar.Add("Einladungslink in die Zwischenablage kopiert.", Severity.Success);
+        }
+        catch
+        {
+            Snackbar.Add("Bitte kopiere den Link manuell.", Severity.Warning);
+        }
+    }
+
+    private async Task RevokeInviteAsync(Guid inviteId)
+    {
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        var revoked = await InviteService.RevokeInviteAsync(scope.HouseholdId, inviteId, scope.UserId);
+        if (revoked)
+        {
+            _activeInvites = await InviteService.GetActiveInvitesAsync(scope.HouseholdId);
+            Snackbar.Add("Einladung widerrufen.", Severity.Info);
+        }
+    }
+
+    private async Task ChangeOwnPasswordAsync()
+    {
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        if (!string.Equals(_newPassword, _confirmNewPassword, StringComparison.Ordinal))
+        {
+            Snackbar.Add(AuthUiStrings.PasswordMismatch, Severity.Error);
+            return;
+        }
+
+        _changingPassword = true;
+        try
+        {
+            var result = await LocalAuthService.ChangePasswordAsync(scope.UserId, _currentPassword, _newPassword);
+            if (result.Succeeded)
+            {
+                _currentPassword = string.Empty;
+                _newPassword = string.Empty;
+                _confirmNewPassword = string.Empty;
+                Snackbar.Add(AuthUiStrings.PasswordChangedSuccess, Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add(result.ErrorMessage ?? AuthUiStrings.CurrentPasswordInvalid, Severity.Error);
+            }
+        }
+        finally
+        {
+            _changingPassword = false;
+        }
+    }
+
+    private async Task ResetMemberPasswordAsync()
+    {
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null || !_resetTargetUserId.HasValue) return;
+
+        _resettingMemberPassword = true;
+        try
+        {
+            var result = await LocalAuthService.AdminResetPasswordAsync(
+                scope.UserId,
+                _resetTargetUserId.Value,
+                _resetTargetPassword);
+            if (result.Succeeded)
+            {
+                _resetTargetPassword = string.Empty;
+                Snackbar.Add(AuthUiStrings.AdminResetSuccess, Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add(result.ErrorMessage ?? AuthUiStrings.AdminResetForbidden, Severity.Error);
+            }
+        }
+        finally
+        {
+            _resettingMemberPassword = false;
+        }
+    }
+
+    private async void OnContextChanged()
+    {
+        await InvokeAsync(async () =>
+        {
+            _createdInviteUrl = null;
+            await LoadDataAsync();
+            StateHasChanged();
+        });
+    }
+
+    public void Dispose()
+    {
+        HouseholdContext.StateChanged -= OnContextChanged;
+    }
+
+    private sealed record MemberInfo(Guid UserId, string DisplayName, string Email, HouseholdRole Role, bool IsLocalAccount);
+}

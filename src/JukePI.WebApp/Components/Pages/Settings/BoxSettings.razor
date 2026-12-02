@@ -1,0 +1,518 @@
+@page "/settings"
+@page "/settings/box"
+@attribute [Authorize]
+@implements IDisposable
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject IHouseholdContext HouseholdContext
+@inject IDeviceCommandService CommandService
+@inject IDeviceEventBus EventBus
+@inject ISnackbar Snackbar
+
+<SettingsShell SectionTitle="@DeviceSettingsUiStrings.NavBoxSettings" ActiveDeviceName="@_device?.Name">
+    @if (_device is null)
+    {
+        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+            Noch keine JukePI gekoppelt. Kopple zuerst eine Box unter
+            <MudLink Href="/pair">Box koppeln</MudLink>, um Geräteeinstellungen zu bearbeiten.
+        </MudAlert>
+    }
+    else
+    {
+        @if (!_device.IsOnline)
+        {
+            <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mb-4">
+                „@_device.Name“ ist aktuell offline. Gespeicherte Änderungen werden automatisch synchronisiert, sobald die Box wieder online ist.
+            </MudAlert>
+        }
+
+        <MudGrid Spacing="3">
+            @* Lautstärke & Wiedergabe *@
+            <MudItem xs="12" md="6">
+                <MudCard Elevation="0" Style="border: 1px solid #2E374A; height: 100%;">
+                    <MudCardHeader>
+                        <CardHeaderAvatar>
+                            <MudIcon Icon="@Icons.Material.Rounded.VolumeUp" Color="Color.Primary" />
+                        </CardHeaderAvatar>
+                        <CardHeaderContent>
+                            <MudText Typo="Typo.h6">Lautstärke &amp; Wiedergabe</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">Gehörschutz und Bedienung</MudText>
+                        </CardHeaderContent>
+                    </MudCardHeader>
+                    <MudCardContent>
+                        <MudStack Spacing="3">
+                            <div>
+                                <div class="d-flex justify-space-between">
+                                    <MudText Typo="Typo.body2">Maximale Lautstärke (Gehörschutz)</MudText>
+                                    <MudText Typo="Typo.body2" Color="Color.Primary"><strong>@_config.Volume.MaxHardwareLimit %</strong></MudText>
+                                </div>
+                                <MudSlider T="int" @bind-Value="_config.Volume.MaxHardwareLimit" Min="10" Max="100" Step="1" Color="Color.Primary" />
+                            </div>
+                            <div>
+                                <div class="d-flex justify-space-between">
+                                    <MudText Typo="Typo.body2">Start-Lautstärke</MudText>
+                                    <MudText Typo="Typo.body2"><strong>@_config.Volume.StartupVolume %</strong></MudText>
+                                </div>
+                                <MudSlider T="int" @bind-Value="_config.Volume.StartupVolume" Min="0" Max="100" Step="1" Color="Color.Secondary" />
+                            </div>
+                            <MudGrid Spacing="2">
+                                <MudItem xs="6">
+                                    <MudNumericField T="int"
+                                                     @bind-Value="_config.Playback.GracePeriodSeconds"
+                                                     Label="Pause nach Abnehmen der Kachel (Sek.)"
+                                                     Min="1"
+                                                     Max="300"
+                                                     Disabled="@(!_config.Ui.TilesEnabled)"
+                                                     Variant="Variant.Outlined" />
+                                </MudItem>
+                                <MudItem xs="6">
+                                    <MudNumericField T="int"
+                                                     @bind-Value="_config.Playback.SeekStepSeconds"
+                                                     Label="Sprung beim Spulen (Sek.)"
+                                                     Min="1"
+                                                     Max="120"
+                                                     Variant="Variant.Outlined" />
+                                </MudItem>
+                            </MudGrid>
+                            <div>
+                                <MudSwitch @bind-Value="_config.Ui.TilesEnabled"
+                                           Color="Color.Primary"
+                                           Label="@DeviceSettingsUiStrings.TilesEnabledSwitchLabel" />
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                    @DeviceSettingsUiStrings.TilesEnabledHelperText
+                                </MudText>
+                            </div>
+                        </MudStack>
+                    </MudCardContent>
+                </MudCard>
+            </MudItem>
+
+            @* Schlafenszeit *@
+            <MudItem xs="12" md="6">
+                <MudCard Elevation="0" Style="border: 1px solid #2E374A; height: 100%;">
+                    <MudCardHeader>
+                        <CardHeaderAvatar>
+                            <MudIcon Icon="@Icons.Material.Rounded.Bedtime" Color="Color.Secondary" />
+                        </CardHeaderAvatar>
+                        <CardHeaderContent>
+                            <MudText Typo="Typo.h6">Schlafenszeit</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">Festlegen, wann die Box genutzt werden darf</MudText>
+                        </CardHeaderContent>
+                    </MudCardHeader>
+                    <MudCardContent>
+                        <MudStack Spacing="2">
+                            <MudSwitch @bind-Value="_config.UsageLimits.Enabled"
+                                       Color="Color.Secondary"
+                                       Label="Schlafenszeit aktivieren" />
+                            <MudGrid Spacing="2">
+                                <MudItem xs="6">
+                                    <MudTextField @bind-Value="_config.UsageLimits.MorningStart"
+                                                  Label="Mo–Fr ab"
+                                                  InputType="InputType.Time"
+                                                  Disabled="@(!_config.UsageLimits.Enabled)"
+                                                  Variant="Variant.Outlined" />
+                                </MudItem>
+                                <MudItem xs="6">
+                                    <MudTextField @bind-Value="_config.UsageLimits.EveningEnd"
+                                                  Label="Mo–Fr bis"
+                                                  InputType="InputType.Time"
+                                                  Disabled="@(!_config.UsageLimits.Enabled)"
+                                                  Variant="Variant.Outlined" />
+                                </MudItem>
+                                <MudItem xs="6">
+                                    <MudTextField @bind-Value="_config.UsageLimits.WeekendMorningStart"
+                                                  Label="Sa–So ab"
+                                                  InputType="InputType.Time"
+                                                  Disabled="@(!_config.UsageLimits.Enabled)"
+                                                  Variant="Variant.Outlined" />
+                                </MudItem>
+                                <MudItem xs="6">
+                                    <MudTextField @bind-Value="_config.UsageLimits.WeekendEveningEnd"
+                                                  Label="Sa–So bis"
+                                                  InputType="InputType.Time"
+                                                  Disabled="@(!_config.UsageLimits.Enabled)"
+                                                  Variant="Variant.Outlined" />
+                                </MudItem>
+                            </MudGrid>
+                        </MudStack>
+                    </MudCardContent>
+                </MudCard>
+            </MudItem>
+
+            @* Display & Ambient UI *@
+            <MudItem xs="12" md="6">
+                <MudCard Elevation="0" Style="border: 1px solid #2E374A; height: 100%;">
+                    <MudCardHeader>
+                        <CardHeaderAvatar>
+                            <MudIcon Icon="@Icons.Material.Rounded.DisplaySettings" Color="Color.Info" />
+                        </CardHeaderAvatar>
+                        <CardHeaderContent>
+                            <MudText Typo="Typo.h6">Bildschirm</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">Ruhemodus, Farben und Hintergrund-Zeiten</MudText>
+                        </CardHeaderContent>
+                    </MudCardHeader>
+                    <MudCardContent>
+                        <MudStack Spacing="2">
+                            <MudSwitch @bind-Value="_config.Display.SleepModeEnabled"
+                                       Color="Color.Primary"
+                                       Label="Bildschirm automatisch abdunkeln" />
+                            <MudSwitch @bind-Value="_config.Display.AmbientUiEnabled"
+                                       Color="Color.Primary"
+                                       Label="Farbiger Hintergrund passend zum Cover" />
+                            <MudNumericField T="int"
+                                             @bind-Value="_config.Display.IdleTimeoutSeconds"
+                                             Label="Abdunkeln nach Inaktivität (Sek.)"
+                                             Min="10"
+                                             Max="3600"
+                                             Disabled="@(!_config.Display.SleepModeEnabled)"
+                                             Variant="Variant.Outlined" />
+                            <MudGrid Spacing="2">
+                                <MudItem xs="6">
+                                    <MudTextField @bind-Value="_config.Display.DayMascotStart"
+                                                  Label="Tag-Hintergrund ab"
+                                                  InputType="InputType.Time"
+                                                  Variant="Variant.Outlined" />
+                                </MudItem>
+                                <MudItem xs="6">
+                                    <MudTextField @bind-Value="_config.Display.DayMascotEnd"
+                                                  Label="Tag-Hintergrund bis"
+                                                  InputType="InputType.Time"
+                                                  Variant="Variant.Outlined" />
+                                </MudItem>
+                            </MudGrid>
+                        </MudStack>
+                    </MudCardContent>
+                </MudCard>
+            </MudItem>
+
+            @* Webradio *@
+            <MudItem xs="12" md="6">
+                <MudCard Elevation="0" Style="border: 1px solid #2E374A; height: 100%;">
+                    <MudCardHeader>
+                        <CardHeaderAvatar>
+                            <MudIcon Icon="@Icons.Material.Rounded.Radio" Color="Color.Tertiary" />
+                        </CardHeaderAvatar>
+                        <CardHeaderContent>
+                            <MudText Typo="Typo.h6">Webradio</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">Verbindung und Wiederverbinden</MudText>
+                        </CardHeaderContent>
+                    </MudCardHeader>
+                    <MudCardContent>
+                        <MudStack Spacing="2">
+                            <MudSwitch @bind-Value="_config.Radio.Enabled"
+                                       Color="Color.Tertiary"
+                                       Label="Webradio erlauben" />
+                            <MudGrid Spacing="2">
+                                <MudItem xs="4">
+                                    <MudNumericField T="int"
+                                                     @bind-Value="_config.Radio.ReconnectAttempts"
+                                                     Label="Verbindungsversuche"
+                                                     Min="0"
+                                                     Max="10"
+                                                     Variant="Variant.Outlined" />
+                                </MudItem>
+                                <MudItem xs="4">
+                                    <MudNumericField T="int"
+                                                     @bind-Value="_config.Radio.ReconnectDelaySeconds"
+                                                     Label="Wartezeit (Sek.)"
+                                                     Min="1"
+                                                     Max="30"
+                                                     Variant="Variant.Outlined" />
+                                </MudItem>
+                                <MudItem xs="4">
+                                    <MudNumericField T="int"
+                                                     @bind-Value="_config.Radio.ConnectTimeoutSeconds"
+                                                     Label="Zeitlimit (Sek.)"
+                                                     Min="2"
+                                                     Max="60"
+                                                     Variant="Variant.Outlined" />
+                                </MudItem>
+                            </MudGrid>
+                        </MudStack>
+                    </MudCardContent>
+                </MudCard>
+            </MudItem>
+
+            @* Durchsagen & Sprachausgabe *@
+            <MudItem xs="12" md="6">
+                <MudCard Elevation="0" Style="border: 1px solid #2E374A; height: 100%;">
+                    <MudCardHeader>
+                        <CardHeaderAvatar>
+                            <MudIcon Icon="@Icons.Material.Rounded.RecordVoiceOver" Color="Color.Warning" />
+                        </CardHeaderAvatar>
+                        <CardHeaderContent>
+                            <MudText Typo="Typo.h6">Durchsagen &amp; Sprachausgabe</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">Stimme, Lautstärke und Gong</MudText>
+                        </CardHeaderContent>
+                    </MudCardHeader>
+                    <MudCardContent>
+                        <MudStack Spacing="2">
+                            <MudSwitch @bind-Value="_config.Announcement.Enabled"
+                                       Color="Color.Warning"
+                                       Label="Durchsagen erlauben" />
+                            <MudSwitch @bind-Value="_config.Announcement.ChimeEnabled"
+                                       Color="Color.Primary"
+                                       Label="Gong vor Durchsagen abspielen" />
+                            <MudGrid Spacing="2">
+                                <MudItem xs="6">
+                                    <MudNumericField T="int"
+                                                     @bind-Value="_config.Announcement.MinVolume"
+                                                     Label="Mindest-Lautstärke (%)"
+                                                     Min="0"
+                                                     Max="100"
+                                                     Variant="Variant.Outlined" />
+                                </MudItem>
+                                <MudItem xs="6">
+                                    <MudNumericField T="int"
+                                                     @bind-Value="_config.Announcement.DisplayHoldSeconds"
+                                                     Label="Anzeigedauer (Sek.)"
+                                                     Min="1"
+                                                     Max="60"
+                                                     Variant="Variant.Outlined" />
+                                </MudItem>
+                            </MudGrid>
+                            <MudSelect T="string"
+                                       @bind-Value="_config.Announcement.TtsEngine"
+                                       Label="Sprachausgabe"
+                                       Variant="Variant.Outlined">
+                                <MudSelectItem T="string" Value="@("auto")">Automatisch (empfohlen)</MudSelectItem>
+                                <MudSelectItem T="string" Value="@("piper")">Natürliche Stimme (Piper)</MudSelectItem>
+                                <MudSelectItem T="string" Value="@("pico2wave")">Standardstimme (Pico2Wave)</MudSelectItem>
+                                <MudSelectItem T="string" Value="@("espeak-ng")">Einfache Stimme (eSpeak)</MudSelectItem>
+                                <MudSelectItem T="string" Value="@("chime_only")">Nur Gong (ohne Vorlesen)</MudSelectItem>
+                            </MudSelect>
+                            <MudTextField @bind-Value="_config.Announcement.PiperModel"
+                                          Label="Stimmdatei (optional)"
+                                          Variant="Variant.Outlined" />
+                            <div>
+                                <div class="d-flex justify-space-between">
+                                    <MudText Typo="Typo.body2">Sprechgeschwindigkeit</MudText>
+                                    <MudText Typo="Typo.body2"><strong>@_config.Announcement.PiperLengthScale.ToString("0.00")</strong></MudText>
+                                </div>
+                                <MudSlider T="double" @bind-Value="_config.Announcement.PiperLengthScale" Min="0.5" Max="2.0" Step="0.05" Color="Color.Warning" />
+                            </div>
+                        </MudStack>
+                    </MudCardContent>
+                </MudCard>
+            </MudItem>
+
+            @* Lautstärkeausgleich & Übertragung *@
+            <MudItem xs="12" md="6">
+                <MudCard Elevation="0" Style="border: 1px solid #2E374A; height: 100%;">
+                    <MudCardHeader>
+                        <CardHeaderAvatar>
+                            <MudIcon Icon="@Icons.Material.Rounded.GraphicEq" Color="Color.Primary" />
+                        </CardHeaderAvatar>
+                        <CardHeaderContent>
+                            <MudText Typo="Typo.h6">Lautstärkeausgleich &amp; Übertragung</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">Gleichmäßige Lautstärke und Verbindungseinstellungen</MudText>
+                        </CardHeaderContent>
+                    </MudCardHeader>
+                    <MudCardContent>
+                        <MudStack Spacing="2">
+                            <MudSwitch @bind-Value="_config.AudioNormalization.Enabled"
+                                       Color="Color.Primary"
+                                       Label="Automatischer Lautstärkeausgleich" />
+                            <MudGrid Spacing="2">
+                                <MudItem xs="6">
+                                    <MudSelect T="string"
+                                               @bind-Value="_config.AudioNormalization.Mode"
+                                               Label="Modus"
+                                               Variant="Variant.Outlined">
+                                        <MudSelectItem T="string" Value="@("album")">Pro Album (empfohlen)</MudSelectItem>
+                                        <MudSelectItem T="string" Value="@("track")">Pro Titel</MudSelectItem>
+                                    </MudSelect>
+                                </MudItem>
+                                <MudItem xs="6">
+                                    <MudNumericField T="double"
+                                                     @bind-Value="_config.AudioNormalization.TargetLufs"
+                                                     Label="Ziel-Lautstärke (LUFS)"
+                                                     Min="-30"
+                                                     Max="-8"
+                                                     Step="0.5"
+                                                     Variant="Variant.Outlined" />
+                                </MudItem>
+                                <MudItem xs="6">
+                                    <MudNumericField T="double"
+                                                     @bind-Value="_config.AudioNormalization.PreampDb"
+                                                     Label="Grundlautstärke (dB)"
+                                                     Min="-15"
+                                                     Max="15"
+                                                     Step="0.5"
+                                                     Variant="Variant.Outlined" />
+                                </MudItem>
+                                <MudItem xs="6">
+                                    <MudNumericField T="double"
+                                                     @bind-Value="_config.AudioNormalization.UntaggedFallbackDb"
+                                                     Label="Standard-Anpassung (dB)"
+                                                     Min="-15"
+                                                     Max="15"
+                                                     Step="0.5"
+                                                     Variant="Variant.Outlined" />
+                                </MudItem>
+                            </MudGrid>
+                            <MudSwitch @bind-Value="_config.AudioNormalization.RadioLevelingEnabled"
+                                       Color="Color.Primary"
+                                       Label="Webradio-Lautstärke anpassen" />
+                            <MudGrid Spacing="2">
+                                <MudItem xs="6">
+                                    <MudNumericField T="double"
+                                                     @bind-Value="_config.AudioNormalization.RadioGainDb"
+                                                     Label="Webradio-Anpassung (dB)"
+                                                     Min="-15"
+                                                     Max="6"
+                                                     Step="0.5"
+                                                     Variant="Variant.Outlined" />
+                                </MudItem>
+                                <MudItem xs="6" Class="d-flex align-center">
+                                    <MudSwitch @bind-Value="_config.AudioNormalization.PreventClipping"
+                                               Color="Color.Primary"
+                                               Label="Übersteuern verhindern" />
+                                </MudItem>
+                            </MudGrid>
+
+                            <MudDivider Class="my-2" />
+                            <MudText Typo="Typo.subtitle2">Verbindung &amp; Speicher der Box</MudText>
+                            <MudGrid Spacing="2">
+                                <MudItem xs="4">
+                                    <MudNumericField T="int"
+                                                     @bind-Value="_config.Cloud.HeartbeatIntervalSeconds"
+                                                     Label="Status-Intervall (Sek.)"
+                                                     Min="5"
+                                                     Max="300"
+                                                     Variant="Variant.Outlined" />
+                                </MudItem>
+                                <MudItem xs="4">
+                                    <MudNumericField T="int"
+                                                     @bind-Value="_config.Cloud.MaxDownloadRateKbps"
+                                                     Label="Max. Tempo in KB/s (0 = unbegrenzt)"
+                                                     Min="0"
+                                                     Max="100000"
+                                                     Variant="Variant.Outlined" />
+                                </MudItem>
+                                <MudItem xs="4">
+                                    <MudNumericField T="int"
+                                                     @bind-Value="_config.Cloud.MinFreeDiskMb"
+                                                     Label="Freier Mindestspeicher (MB)"
+                                                     Min="50"
+                                                     Max="50000"
+                                                     Variant="Variant.Outlined" />
+                                </MudItem>
+                            </MudGrid>
+                        </MudStack>
+                    </MudCardContent>
+                </MudCard>
+            </MudItem>
+        </MudGrid>
+
+        <div class="d-flex justify-end mt-4">
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       Size="Size.Large"
+                       StartIcon="@Icons.Material.Rounded.Save"
+                       Disabled="_savingConfig"
+                       OnClick="SaveConfigAsync">
+                @(_savingConfig ? "Wird gespeichert …" : "Einstellungen speichern")
+            </MudButton>
+        </div>
+    }
+</SettingsShell>
+
+@code {
+    private Device? _device;
+    private DeviceConfigDto _config = new();
+    private bool _savingConfig;
+    private Guid? _loadedDeviceId;
+    private IDisposable? _eventSubscription;
+    private Guid? _subscribedHouseholdId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        HouseholdContext.StateChanged += OnContextChanged;
+        await LoadDataAsync(reloadConfigForm: true);
+    }
+
+    private async Task LoadDataAsync(bool reloadConfigForm)
+    {
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null)
+        {
+            ResetEventSubscription(null);
+            return;
+        }
+
+        ResetEventSubscription(scope.HouseholdId);
+        _device = await SettingsShell.ResolveActiveDeviceAsync(DbFactory, HouseholdContext, scope.HouseholdId);
+        if (_device is null)
+        {
+            _loadedDeviceId = null;
+            return;
+        }
+
+        if (reloadConfigForm || _loadedDeviceId != _device.Id)
+        {
+            _config = DeviceConfigDto.ParseOrDefault(_device.DesiredConfigJson, _device.Name);
+            _loadedDeviceId = _device.Id;
+        }
+    }
+
+    private async Task SaveConfigAsync()
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        _savingConfig = true;
+        try
+        {
+            _config.DeviceName = _device.Name;
+            var res = await CommandService.UpdateConfigAsync(scope.HouseholdId, _device.Id, _config);
+            Snackbar.Add(res.Message, res.Succeeded ? (res.DeliveredLive ? Severity.Success : Severity.Info) : Severity.Error);
+            await LoadDataAsync(reloadConfigForm: true);
+        }
+        finally
+        {
+            _savingConfig = false;
+        }
+    }
+
+    private void ResetEventSubscription(Guid? householdId)
+    {
+        if (_subscribedHouseholdId == householdId) return;
+        _eventSubscription?.Dispose();
+        _eventSubscription = null;
+        _subscribedHouseholdId = householdId;
+
+        if (householdId.HasValue)
+        {
+            _eventSubscription = EventBus.Subscribe(householdId.Value, OnDeviceEvent);
+        }
+    }
+
+    private void OnDeviceEvent(DeviceRealtimeEvent realtimeEvent)
+    {
+        if (realtimeEvent is DevicePresenceChangedEvent or DevicePairedEvent or DeviceUnpairedEvent or DeviceRenamedEvent or DeviceConfigUpdatedEvent)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                await LoadDataAsync(reloadConfigForm: realtimeEvent is DevicePairedEvent or DeviceUnpairedEvent or DeviceRenamedEvent or DeviceConfigUpdatedEvent);
+                StateHasChanged();
+            });
+        }
+    }
+
+    private async void OnContextChanged()
+    {
+        await InvokeAsync(async () =>
+        {
+            await LoadDataAsync(reloadConfigForm: true);
+            StateHasChanged();
+        });
+    }
+
+    public void Dispose()
+    {
+        HouseholdContext.StateChanged -= OnContextChanged;
+        _eventSubscription?.Dispose();
+    }
+}

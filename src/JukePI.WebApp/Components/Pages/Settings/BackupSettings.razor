@@ -1,0 +1,320 @@
+@page "/settings/backup"
+@attribute [Authorize]
+@implements IAsyncDisposable
+@using System.Text.Json.Serialization
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject IHouseholdContext HouseholdContext
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+<SettingsShell SectionTitle="@DeviceSettingsUiStrings.NavBackup" ActiveDeviceName="@_device?.Name">
+    <MudGrid Spacing="3">
+        <MudItem xs="12" md="6">
+            <MudCard Elevation="0" Style="border: 1px solid #2E374A; height: 100%;">
+                <MudCardHeader>
+                    <CardHeaderAvatar>
+                        <MudIcon Icon="@Icons.Material.Rounded.CloudDownload" Color="Color.Primary" />
+                    </CardHeaderAvatar>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">Backup exportieren</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                            Sichert Einstellungen, Wecker und Mediathek-Infos als ZIP-Datei
+                        </MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <MudStack Spacing="3">
+                        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                            Enthält Einstellungen, Wecker, Album- und Webradio-Infos, Cover, Kachel-Zuordnungen, Hörbuch-Fortschritte und Hörstatistiken (ohne Audiodateien).
+                        </MudAlert>
+
+                        <MudButton Variant="Variant.Filled"
+                                   Color="Color.Primary"
+                                   FullWidth="true"
+                                   StartIcon="@Icons.Material.Rounded.Archive"
+                                   Disabled="_exportingBackup"
+                                   OnClick="@(() => ExportBackupAsync(null))">
+                            Gesamten Haushalt als ZIP herunterladen
+                        </MudButton>
+
+                        @if (_device is not null)
+                        {
+                            <MudButton Variant="Variant.Outlined"
+                                       Color="Color.Secondary"
+                                       FullWidth="true"
+                                       StartIcon="@Icons.Material.Rounded.Speaker"
+                                       Disabled="_exportingBackup"
+                                       OnClick="@(() => ExportBackupAsync(_device.Id))">
+                                Nur „@_device.Name“ als ZIP herunterladen
+                            </MudButton>
+                        }
+                    </MudStack>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        <MudItem xs="12" md="6">
+            <MudCard Elevation="0" Style="border: 1px solid #2E374A; height: 100%;">
+                <MudCardHeader>
+                    <CardHeaderAvatar>
+                        <MudIcon Icon="@Icons.Material.Rounded.Restore" Color="Color.Warning" />
+                    </CardHeaderAvatar>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">Backup wiederherstellen</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                            Vorhandene Backup-Datei einspielen und auf deine Boxen übertragen
+                        </MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <MudStack Spacing="2">
+                        <div class="pa-3 rounded" style="background: #12151C; border: 1px dashed #3A4660;">
+                            <label for="@BackupFileInputId" style="cursor: pointer; display: block;">
+                                <MudText Typo="Typo.body2" Style="font-weight: 600;">
+                                    @(string.IsNullOrEmpty(_selectedBackupFileName) ? "Backup-ZIP auswählen (.zip)" : _selectedBackupFileName)
+                                </MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                    Maximal 50 MB
+                                </MudText>
+                            </label>
+                            <input id="@BackupFileInputId"
+                                   type="file"
+                                   accept=".zip,application/zip"
+                                   style="margin-top: 8px; width: 100%; color: #C9D1D9;"
+                                   @onchange="OnBackupFileSelectedAsync" />
+                        </div>
+
+                        <MudCheckBox @bind-Value="_restoreConfig"
+                                     Color="Color.Primary"
+                                     Dense="true"
+                                     Label="Box-Einstellungen wiederherstellen" />
+                        <MudCheckBox @bind-Value="_restoreAlarms"
+                                     Color="Color.Primary"
+                                     Dense="true"
+                                     Label="Wecker wiederherstellen (ersetzt bestehende Wecker)" />
+                        <MudCheckBox @bind-Value="_restoreAlbums"
+                                     Color="Color.Primary"
+                                     Dense="true"
+                                     Label="Album-Infos, Webradios &amp; Cover wiederherstellen" />
+                        <MudCheckBox @bind-Value="_restoreStats"
+                                     Color="Color.Primary"
+                                     Dense="true"
+                                     Label="Kacheln, Hörbuch-Fortschritt &amp; Statistiken wiederherstellen" />
+
+                        @if (_device is not null)
+                        {
+                            <MudSwitch @bind-Value="_mapBackupToActiveDevice"
+                                       Color="Color.Secondary"
+                                       Label="@($"Einzel-Backup auf „{_device.Name}“ anwenden (z. B. nach SD-Karten-Tausch)")" />
+                        }
+
+                        <MudButton Variant="Variant.Filled"
+                                   Color="Color.Warning"
+                                   FullWidth="true"
+                                   Class="mt-2"
+                                   StartIcon="@Icons.Material.Rounded.UploadFile"
+                                   Disabled="@(_importingBackup || string.IsNullOrEmpty(_selectedBackupFileName))"
+                                   OnClick="ImportBackupAsync">
+                            @(_importingBackup ? "Wird wiederhergestellt …" : "Backup jetzt wiederherstellen")
+                        </MudButton>
+
+                        @if (_lastBackupImportResult is not null)
+                        {
+                            <MudAlert Severity="@(_lastBackupImportResult.Ok ? Severity.Success : Severity.Error)"
+                                      Variant="Variant.Outlined"
+                                      Class="mt-2">
+                                <MudText Typo="Typo.body2"><strong>@_lastBackupImportResult.Message</strong></MudText>
+                                @if (_lastBackupImportResult.Summary?.Warnings is { Count: > 0 } warnings)
+                                {
+                                    <ul class="mt-2 mb-0 pl-4" style="font-size: 0.8rem;">
+                                        @foreach (var warning in warnings)
+                                        {
+                                            <li>@warning</li>
+                                        }
+                                    </ul>
+                                }
+                            </MudAlert>
+                        }
+                    </MudStack>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+    </MudGrid>
+</SettingsShell>
+
+@code {
+    private const string BackupFileInputId = "jb-backup-zip-input";
+
+    private Device? _device;
+    private IJSObjectReference? _backupJsModule;
+    private bool _exportingBackup;
+    private bool _importingBackup;
+    private string _selectedBackupFileName = string.Empty;
+    private bool _restoreConfig = true;
+    private bool _restoreAlarms = true;
+    private bool _restoreAlbums = true;
+    private bool _restoreStats = true;
+    private bool _mapBackupToActiveDevice = true;
+    private BackupImportJsResponse? _lastBackupImportResult;
+
+    protected override async Task OnInitializedAsync()
+    {
+        HouseholdContext.StateChanged += OnContextChanged;
+        await LoadDataAsync();
+    }
+
+    private async Task LoadDataAsync()
+    {
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+        _device = await SettingsShell.ResolveActiveDeviceAsync(DbFactory, HouseholdContext, scope.HouseholdId);
+    }
+
+    private async Task<IJSObjectReference> GetBackupJsModuleAsync()
+    {
+        _backupJsModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/backupManager.js");
+        return _backupJsModule;
+    }
+
+    private async Task ExportBackupAsync(Guid? deviceId)
+    {
+        _exportingBackup = true;
+        try
+        {
+            var module = await GetBackupJsModuleAsync();
+            var url = deviceId.HasValue
+                ? $"/api/backup/export?deviceId={deviceId.Value:D}"
+                : "/api/backup/export";
+            await module.InvokeVoidAsync("triggerDownload", url);
+            Snackbar.Add("Backup-Download wurde gestartet.", Severity.Success);
+        }
+        catch
+        {
+            Snackbar.Add("Backup-Download konnte nicht gestartet werden.", Severity.Error);
+        }
+        finally
+        {
+            _exportingBackup = false;
+        }
+    }
+
+    private async Task OnBackupFileSelectedAsync()
+    {
+        try
+        {
+            var module = await GetBackupJsModuleAsync();
+            _selectedBackupFileName = await module.InvokeAsync<string>("getSelectedFileName", BackupFileInputId) ?? string.Empty;
+            _lastBackupImportResult = null;
+        }
+        catch
+        {
+            _selectedBackupFileName = string.Empty;
+        }
+    }
+
+    private async Task ImportBackupAsync()
+    {
+        if (string.IsNullOrEmpty(_selectedBackupFileName))
+        {
+            Snackbar.Add("Bitte wähle zuerst eine Backup-ZIP-Datei aus.", Severity.Warning);
+            return;
+        }
+
+        if (!_restoreConfig && !_restoreAlarms && !_restoreAlbums && !_restoreStats)
+        {
+            Snackbar.Add("Bitte wähle mindestens eine Kategorie zum Wiederherstellen aus.", Severity.Warning);
+            return;
+        }
+
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Backup wiederherstellen?",
+            $"Möchtest du die ausgewählten Daten aus „{_selectedBackupFileName}“ wiederherstellen? Bestehende Einstellungen und Wecker werden dabei überschrieben.",
+            yesText: "Wiederherstellen",
+            cancelText: "Abbrechen");
+        if (confirmed != true) return;
+
+        _importingBackup = true;
+        _lastBackupImportResult = null;
+        try
+        {
+            var module = await GetBackupJsModuleAsync();
+            var targetDeviceId = _mapBackupToActiveDevice && _device is not null
+                ? _device.Id.ToString("D")
+                : null;
+
+            _lastBackupImportResult = await module.InvokeAsync<BackupImportJsResponse>(
+                "uploadBackupZip",
+                BackupFileInputId,
+                new
+                {
+                    targetDeviceId,
+                    restoreConfig = _restoreConfig,
+                    restoreAlarms = _restoreAlarms,
+                    restoreAlbums = _restoreAlbums,
+                    restoreStats = _restoreStats
+                });
+
+            if (_lastBackupImportResult is not null)
+            {
+                Snackbar.Add(
+                    _lastBackupImportResult.Message,
+                    _lastBackupImportResult.Ok ? Severity.Success : Severity.Error);
+
+                if (_lastBackupImportResult.Ok)
+                {
+                    await module.InvokeVoidAsync("clearSelectedFile", BackupFileInputId);
+                    _selectedBackupFileName = string.Empty;
+                    HouseholdContext.NotifyStateChanged();
+                    await LoadDataAsync();
+                }
+            }
+        }
+        catch
+        {
+            Snackbar.Add("Backup konnte nicht hochgeladen werden.", Severity.Error);
+        }
+        finally
+        {
+            _importingBackup = false;
+        }
+    }
+
+    private async void OnContextChanged()
+    {
+        await InvokeAsync(async () =>
+        {
+            await LoadDataAsync();
+            StateHasChanged();
+        });
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        HouseholdContext.StateChanged -= OnContextChanged;
+        if (_backupJsModule is not null)
+        {
+            try
+            {
+                await _backupJsModule.DisposeAsync();
+            }
+            catch
+            {
+                // Ignore JS disconnect errors during circuit disposal.
+            }
+        }
+    }
+
+    private sealed class BackupImportJsResponse
+    {
+        [JsonPropertyName("ok")]
+        public bool Ok { get; set; }
+
+        [JsonPropertyName("message")]
+        public string Message { get; set; } = string.Empty;
+
+        [JsonPropertyName("summary")]
+        public BackupImportSummaryDto? Summary { get; set; }
+    }
+}

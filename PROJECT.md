@@ -124,8 +124,9 @@ JoniBox/                                   # Solution: JukePI.slnx (product name
 │   │   ├── Workers/StorageCleanupWorker.cs# Periodic cleanup (5 min) of expired blobs/sessions/tokens
 │   │   ├── Components/
 │   │   │   ├── Layout/                    # MainLayout, DeviceSelector, LoginPrompt, QuotaBar, JukePITheme (Theme/)
-│   │   │   ├── Pages/                     # Dashboard, Library, UploadAndRadio, Announce, Alarms, Settings,
-│   │   │   │                              # Pair, Invite, Setup, Login, Register, Error
+│   │   │   ├── Pages/                     # Dashboard, Library, UploadAndRadio, Announce, Alarms, Pair,
+│   │   │   │                              # Invite, Setup, Login, Register, Error,
+│   │   │   │                              # Settings/{SettingsShell,BoxSettings,BackgroundsSettings,DeviceSettings,HouseholdSettings,ImporterSettings,BackupSettings}
 │   │   │   ├── Dialogs/                   # AlbumEditorDialog, TrackListEditor, RadioBuilder, NfcTagDialog,
 │   │   │   │                              # AlarmEditorDialog, BoxMediaImportDialog
 │   │   │   └── Shared/ImporterApiDocs.razor
@@ -142,9 +143,9 @@ JoniBox/                                   # Solution: JukePI.slnx (product name
 │       ├── Converters/ValueConverters.cs
 │       ├── Helpers/WindowDarkModeHelper.cs
 │       └── Themes/DarkTheme.xaml
-├── test/                                  # xUnit Test Suites (183 tests total)
+├── test/                                  # xUnit Test Suites (189 tests total)
 │   ├── JukePI.Pi.Test/                    # 49 tests (FSM, IPlaybackBackend/VolumeScaler/WASAPI, SleepTimer, LibraryBrowser, config, RFID, OTA, sync, announcements, alarms)
-│   ├── JukePI.WebApp.Test/                # 116 tests (SqliteDbFixture, multi-provider & concurrency, LocalAuth/OIDC, SleepTimer, TileToggle, Postgres CI suite)
+│   ├── JukePI.WebApp.Test/                # 122 tests (SqliteDbFixture, multi-provider & concurrency, LocalAuth/OIDC, SleepTimer, TileToggle, Postgres CI suite)
 │   └── JukePI.DesktopImporter.Test/       # 18 tests (discovery providers, packaging, DPAPI/transport)
 ├── scripts/
 │   ├── bootstrap-pi.sh                    # 1-command Raspberry Pi installer fetched from Cloud /api/setup/bootstrap.sh
@@ -512,7 +513,13 @@ dotnet ef migrations add <Name> --context SqliteAppDbContext --output-dir Data/M
   * `/upload` (`UploadAndRadio.razor`): Tab 1 local folder/multi-file chunked upload (`chunkedUploader.js`) with Stage-2 preview/cover lookup/M4B chapter split; Tab 2 curated German kids radio presets + `radio-browser.info` search + server-side stream test (`RadioBuilder.razor`).
   * `/announce` (`Announce.razor`): 5 German quick presets, custom TTS text, and browser voice recorder (`voiceRecorder.js`) with live announcement status & dismiss.
   * `/alarms` (`Alarms.razor` + `AlarmEditorDialog.razor`): Multi-alarm CRUD, weekday pills, sound selector (populated from `Device.AlarmSoundsJson`), live test/snooze/dismiss.
-  * `/settings` (`Settings.razor`): Pi device config (`config.json`), custom `800×480` background & kiosk splash editor (`DeviceBackgroundService`), device management + **OTA Software-Update** card (single box, all outdated boxes, force reinstall, cancel pending job, live progress), household members & 24h invite links, Desktop-Importer token management + setup guide (`ImporterApiDocs.razor`), and Backup ZIP export/import (`backupManager.js`).
+  * `/settings` & `/settings/*` (`Settings/SettingsShell.razor` secondary left vertical menu + 6 routed subpages):
+    * `/settings` (`BoxSettings.razor`): Pi device config (`config.json`, including `ui.tiles_enabled`).
+    * `/settings/backgrounds` (`BackgroundsSettings.razor`): Custom `800×480` background & kiosk splash editor (`DeviceBackgroundService`).
+    * `/settings/device` (`DeviceSettings.razor`): Device rename, library rescan, **OTA Software-Update** card (single box, all outdated boxes, force reinstall, cancel pending job, live progress), power/player controls, and unpair.
+    * `/settings/household` (`HouseholdSettings.razor`): Household members, 24h invite links, quota bar, and local auth password change/reset.
+    * `/settings/importer` (`ImporterSettings.razor`): Importer API token management + setup guide (`ImporterApiDocs.razor`).
+    * `/settings/backup` (`BackupSettings.razor`): Backup ZIP export/import (`backupManager.js`).
   * `/pair` (`Pair.razor`): Tab 1 one-command Pi setup (`jb_prov_...` generator + copyable `curl | bash` command + active token list); Tab 2 classic 6-digit code / QR deep-link (`?code=...`) pairing.
   * `/invite/{token}` (`Invite.razor`): Household invitation redemption.
 * **Key Cloud Workflows:**
@@ -541,12 +548,12 @@ Lightweight `.NET 10` WPF companion dedicated solely to online media discovery, 
 ### Local Verification Commands
 
 ```powershell
-# 1. Run entire solution test suite (183 tests total)
+# 1. Run entire solution test suite (189 tests total)
 dotnet test JukePI.slnx
 
 # Or run individual xUnit test suites:
 dotnet test test/JukePI.Pi.Test                  # 49 tests
-dotnet test test/JukePI.WebApp.Test              # 116 tests (SQLite/unit/integration; Postgres test skips unless JUKEPI_TEST_POSTGRES_CONNECTION is set)
+dotnet test test/JukePI.WebApp.Test              # 122 tests (SQLite/unit/integration; Postgres test skips unless JUKEPI_TEST_POSTGRES_CONNECTION is set)
 dotnet test test/JukePI.DesktopImporter.Test     # 18 tests
 
 # 2. Build Windows Desktop Media-Importer WPF app

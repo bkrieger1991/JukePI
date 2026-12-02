@@ -1,0 +1,267 @@
+@page "/settings/backgrounds"
+@attribute [Authorize]
+@implements IDisposable
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject IHouseholdContext HouseholdContext
+@inject IDeviceBackgroundService BackgroundService
+@inject IDeviceEventBus EventBus
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<SettingsShell SectionTitle="@DeviceSettingsUiStrings.NavBackgrounds" ActiveDeviceName="@_device?.Name">
+    @if (_device is null)
+    {
+        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+            Noch keine JukePI gekoppelt. Kopple zuerst eine Box unter
+            <MudLink Href="/pair">Box koppeln</MudLink>, um die Hintergrundbilder der Box anzupassen.
+        </MudAlert>
+    }
+    else
+    {
+        <div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-3">
+            <div>
+                <MudText Typo="Typo.subtitle1" Style="font-weight: 600;">
+                    Hintergrundbilder für „@_device.Name“
+                </MudText>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                    Hochgeladene Bilder werden automatisch auf das Display-Format angepasst und auf die Box übertragen.
+                </MudText>
+            </div>
+            <MudButton Variant="Variant.Outlined"
+                       Color="Color.Info"
+                       Size="Size.Small"
+                       StartIcon="@Icons.Material.Rounded.Sync"
+                       Disabled="_syncingBackgrounds"
+                       OnClick="SyncBackgroundsNowAsync">
+                @(_syncingBackgrounds ? "Wird übertragen …" : "Alle Bilder übertragen")
+            </MudButton>
+        </div>
+
+        @if (!_device.IsOnline)
+        {
+            <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mb-4">
+                „@_device.Name“ ist aktuell offline. Hochgeladene oder zurückgesetzte Bilder werden automatisch übertragen, sobald die JukePI wieder online ist.
+            </MudAlert>
+        }
+
+        <MudGrid Spacing="3">
+            @foreach (var slot in _backgroundSlots)
+            {
+                var slotKey = slot.Slot;
+                var isBusy = _busyBackgroundSlot == slotKey;
+                var inputId = $"jb-bg-input-{slotKey}";
+                <MudItem xs="12" md="6">
+                    <MudCard Elevation="0" Style="border: 1px solid #2E374A; height: 100%;">
+                        <MudCardHeader>
+                            <CardHeaderContent>
+                                <div class="d-flex align-center justify-space-between gap-2 flex-wrap">
+                                    <MudText Typo="Typo.h6">@slot.DisplayName</MudText>
+                                    <MudChip T="string"
+                                             Size="Size.Small"
+                                             Color="@(slot.IsCustom ? Color.Primary : Color.Default)"
+                                             Variant="Variant.Outlined">
+                                        @(slot.IsCustom ? "Eigenes Bild" : "Standardbild")
+                                    </MudChip>
+                                </div>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                    @slot.Description
+                                </MudText>
+                            </CardHeaderContent>
+                        </MudCardHeader>
+                        <MudCardContent>
+                            <MudStack Spacing="2">
+                                <div style="aspect-ratio: 5 / 3; width: 100%; border-radius: 10px; overflow: hidden; border: 1px solid #2E374A; background: #10141A;">
+                                    <img src="@slot.PreviewUrl"
+                                         alt="@slot.DisplayName"
+                                         style="width: 100%; height: 100%; object-fit: cover; display: block;" />
+                                </div>
+
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                    @QuotaService.FormatBytes(slot.SizeBytes)
+                                    @if (slot.IsCustom && slot.UpdatedAt.HasValue)
+                                    {
+                                        <span> · Geändert: @slot.UpdatedAt.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</span>
+                                    }
+                                </MudText>
+
+                                <div class="d-flex flex-wrap gap-2 pt-1">
+                                    <InputFile id="@inputId"
+                                               accept="image/jpeg,image/png,image/webp,image/bmp"
+                                               OnChange="@(e => OnBackgroundFileSelectedAsync(slotKey, e))"
+                                               disabled="@isBusy"
+                                               style="display: none;" />
+                                    <MudButton HtmlTag="label"
+                                               for="@inputId"
+                                               Variant="Variant.Filled"
+                                               Color="Color.Primary"
+                                               Size="Size.Small"
+                                               StartIcon="@Icons.Material.Rounded.Upload"
+                                               Disabled="@isBusy">
+                                        @(isBusy ? "Wird verarbeitet …" : "Eigenes Bild wählen")
+                                    </MudButton>
+                                    <MudButton Variant="Variant.Outlined"
+                                               Color="Color.Default"
+                                               Size="Size.Small"
+                                               StartIcon="@Icons.Material.Rounded.Restore"
+                                               Disabled="@(isBusy || !slot.IsCustom)"
+                                               OnClick="@(() => ResetBackgroundSlotAsync(slotKey, slot.DisplayName))">
+                                        Auf Standard zurücksetzen
+                                    </MudButton>
+                                </div>
+                            </MudStack>
+                        </MudCardContent>
+                    </MudCard>
+                </MudItem>
+            }
+        </MudGrid>
+    }
+</SettingsShell>
+
+@code {
+    private Device? _device;
+    private IReadOnlyList<DeviceBackgroundSlotStatusDto> _backgroundSlots = Array.Empty<DeviceBackgroundSlotStatusDto>();
+    private string? _busyBackgroundSlot;
+    private bool _syncingBackgrounds;
+    private IDisposable? _eventSubscription;
+    private Guid? _subscribedHouseholdId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        HouseholdContext.StateChanged += OnContextChanged;
+        await LoadDataAsync();
+    }
+
+    private async Task LoadDataAsync()
+    {
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null)
+        {
+            ResetEventSubscription(null);
+            return;
+        }
+
+        ResetEventSubscription(scope.HouseholdId);
+        _device = await SettingsShell.ResolveActiveDeviceAsync(DbFactory, HouseholdContext, scope.HouseholdId);
+        _backgroundSlots = _device is null
+            ? Array.Empty<DeviceBackgroundSlotStatusDto>()
+            : await BackgroundService.GetDeviceBackgroundsAsync(scope.HouseholdId, _device.Id);
+    }
+
+    private async Task OnBackgroundFileSelectedAsync(string slot, InputFileChangeEventArgs e)
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        var file = e.File;
+        if (file is null) return;
+
+        _busyBackgroundSlot = slot;
+        try
+        {
+            await using var stream = file.OpenReadStream(DeviceBackgroundService.MaxInputBytes);
+            var res = await BackgroundService.UploadBackgroundAsync(scope.HouseholdId, _device.Id, slot, stream);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Success : Severity.Error);
+            if (res.Succeeded)
+            {
+                _backgroundSlots = await BackgroundService.GetDeviceBackgroundsAsync(scope.HouseholdId, _device.Id);
+            }
+        }
+        catch (IOException)
+        {
+            Snackbar.Add("Die Bilddatei ist zu groß (maximal 10 MB erlaubt).", Severity.Error);
+        }
+        finally
+        {
+            _busyBackgroundSlot = null;
+        }
+    }
+
+    private async Task ResetBackgroundSlotAsync(string slot, string displayName)
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Auf Standardbild zurücksetzen?",
+            $"Soll „{displayName}“ auf „{_device.Name}“ wieder auf das Standardbild zurückgesetzt werden?",
+            yesText: "Zurücksetzen",
+            cancelText: "Abbrechen");
+        if (confirmed != true) return;
+
+        _busyBackgroundSlot = slot;
+        try
+        {
+            var res = await BackgroundService.ResetBackgroundAsync(scope.HouseholdId, _device.Id, slot);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Info : Severity.Error);
+            if (res.Succeeded)
+            {
+                _backgroundSlots = await BackgroundService.GetDeviceBackgroundsAsync(scope.HouseholdId, _device.Id);
+            }
+        }
+        finally
+        {
+            _busyBackgroundSlot = null;
+        }
+    }
+
+    private async Task SyncBackgroundsNowAsync()
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        _syncingBackgrounds = true;
+        try
+        {
+            var res = await BackgroundService.SyncAllBackgroundsToDeviceAsync(scope.HouseholdId, _device.Id);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Info : Severity.Error);
+        }
+        finally
+        {
+            _syncingBackgrounds = false;
+        }
+    }
+
+    private void ResetEventSubscription(Guid? householdId)
+    {
+        if (_subscribedHouseholdId == householdId) return;
+        _eventSubscription?.Dispose();
+        _eventSubscription = null;
+        _subscribedHouseholdId = householdId;
+
+        if (householdId.HasValue)
+        {
+            _eventSubscription = EventBus.Subscribe(householdId.Value, OnDeviceEvent);
+        }
+    }
+
+    private void OnDeviceEvent(DeviceRealtimeEvent realtimeEvent)
+    {
+        if (realtimeEvent is DevicePresenceChangedEvent or DevicePairedEvent or DeviceUnpairedEvent or DeviceRenamedEvent or DeviceBackgroundsUpdatedEvent)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                await LoadDataAsync();
+                StateHasChanged();
+            });
+        }
+    }
+
+    private async void OnContextChanged()
+    {
+        await InvokeAsync(async () =>
+        {
+            await LoadDataAsync();
+            StateHasChanged();
+        });
+    }
+
+    public void Dispose()
+    {
+        HouseholdContext.StateChanged -= OnContextChanged;
+        _eventSubscription?.Dispose();
+    }
+}
