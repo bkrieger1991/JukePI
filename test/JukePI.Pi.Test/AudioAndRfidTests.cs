@@ -273,4 +273,54 @@ public sealed class AudioAndRfidTests
         backend.StopBackend();
         Assert.False(backend.IsRunning);
     }
+
+    [Fact]
+    public void WindowsPlaybackBackend_LoadAlbumFiles_StartsPlayingImmediatelyWithoutPauseToggle()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var tempWav = Path.Combine(Path.GetTempPath(), $"jukepi_silent_{Guid.NewGuid():N}.wav");
+        try
+        {
+            const int sampleRate = 44100;
+            const short channels = 1;
+            const short bitsPerSample = 16;
+            const int dataBytes = sampleRate / 5 * (bitsPerSample / 8); // 200 ms silence
+
+            using (var fs = File.Create(tempWav))
+            using (var bw = new BinaryWriter(fs))
+            {
+                bw.Write("RIFF"u8.ToArray());
+                bw.Write(36 + dataBytes);
+                bw.Write("WAVE"u8.ToArray());
+                bw.Write("fmt "u8.ToArray());
+                bw.Write(16);
+                bw.Write((short)1); // PCM
+                bw.Write(channels);
+                bw.Write(sampleRate);
+                bw.Write(sampleRate * channels * (bitsPerSample / 8));
+                bw.Write((short)(channels * (bitsPerSample / 8)));
+                bw.Write(bitsPerSample);
+                bw.Write("data"u8.ToArray());
+                bw.Write(dataBytes);
+                bw.Write(new byte[dataBytes]);
+            }
+
+            using var backend = new WindowsPlaybackBackend(startupVolume: 35, maxHardwareLimit: 60);
+            backend.LoadAlbumFiles([tempWav]);
+            var status = backend.PollStatus();
+
+            // On headless CI without an audio endpoint WasapiOut throws and marks EofReached=true.
+            if (!status.EofReached)
+            {
+                Assert.False(status.Paused);
+                Assert.False(status.IdleActive);
+            }
+        }
+        finally
+        {
+            try { File.Delete(tempWav); } catch { }
+        }
+    }
 }

@@ -357,6 +357,10 @@ public sealed class WindowsPlaybackBackend : IPlaybackBackend, IDisposable
     {
         StopInternalLocked();
         var capturedGen = ++_generation;
+        _isPaused = false;
+        _pausedForCache = false;
+        _idleActive = false;
+        _eofReached = false;
         _currentPath = path;
         _currentTitle = LibraryHelpers.DeriveTrackTitleFromFilename(path);
         _lastTimePos = startTimePos;
