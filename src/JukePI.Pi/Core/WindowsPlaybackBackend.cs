@@ -63,11 +63,16 @@ public sealed class WindowsPlaybackBackend : IPlaybackBackend, IDisposable
 
     public void StopBackend()
     {
+        WasapiOut? oldOut;
+        MediaFoundationReader? oldReader;
+
         lock (_lock)
         {
             _isRunning = false;
-            StopInternalLocked();
+            DetachForStopLocked(out oldOut, out oldReader);
         }
+
+        DisposeDetached(oldOut, oldReader);
     }
 
     public void Dispose() => StopBackend();
@@ -77,24 +82,28 @@ public sealed class WindowsPlaybackBackend : IPlaybackBackend, IDisposable
         if (files.Count == 0)
             return;
 
+        string path;
+        long capturedGen;
+        WasapiOut? oldOut;
+        MediaFoundationReader? oldReader;
+
         lock (_lock)
         {
             _isRunning = true;
-            _playlist = files.Where(f => !string.IsNullOrWhiteSpace(f)).ToList();
-            if (_playlist.Count == 0)
+            var cleaned = files.Where(f => !string.IsNullOrWhiteSpace(f)).ToList();
+            if (cleaned.Count == 0)
                 return;
 
+            _playlist = cleaned;
             _playlistIndex = Math.Clamp(startIndex, 0, _playlist.Count - 1);
             _loopCurrentFile = false;
             _isStream = false;
-            _isPaused = false;
-            _pausedForCache = false;
-            _idleActive = false;
-            _eofReached = false;
-            var path = _playlist[_playlistIndex];
-            OpenAndStartLocked(path, Math.Max(0.0, startTimePos));
+            path = _playlist[_playlistIndex];
+            PrepareTrackOpenLocked(path, Math.Max(0.0, startTimePos), out capturedGen, out oldOut, out oldReader);
         }
 
+        DisposeDetached(oldOut, oldReader);
+        OpenAndStart(path, Math.Max(0.0, startTimePos), capturedGen);
         NotifyIfStateChanged(PollStatus());
     }
 
@@ -103,6 +112,10 @@ public sealed class WindowsPlaybackBackend : IPlaybackBackend, IDisposable
         if (string.IsNullOrWhiteSpace(filePath))
             return false;
 
+        long capturedGen;
+        WasapiOut? oldOut;
+        MediaFoundationReader? oldReader;
+
         lock (_lock)
         {
             _isRunning = true;
@@ -110,13 +123,11 @@ public sealed class WindowsPlaybackBackend : IPlaybackBackend, IDisposable
             _playlistIndex = 0;
             _loopCurrentFile = loop;
             _isStream = false;
-            _isPaused = false;
-            _pausedForCache = false;
-            _idleActive = false;
-            _eofReached = false;
-            OpenAndStartLocked(filePath, 0.0);
+            PrepareTrackOpenLocked(filePath, 0.0, out capturedGen, out oldOut, out oldReader);
         }
 
+        DisposeDetached(oldOut, oldReader);
+        OpenAndStart(filePath, 0.0, capturedGen);
         NotifyIfStateChanged(PollStatus());
         return true;
     }
@@ -137,12 +148,14 @@ public sealed class WindowsPlaybackBackend : IPlaybackBackend, IDisposable
 
         var cleanUrl = url.Trim();
         long capturedGen;
+        WasapiOut? oldOut;
+        MediaFoundationReader? oldReader;
 
         lock (_lock)
         {
             _isRunning = true;
-            StopInternalLocked();
-            capturedGen = ++_generation;
+            DetachAudioResourcesLocked(out oldOut, out oldReader);
+            capturedGen = Interlocked.Read(ref _generation);
             _playlist = [cleanUrl];
             _playlistIndex = 0;
             _currentPath = cleanUrl;
@@ -157,7 +170,11 @@ public sealed class WindowsPlaybackBackend : IPlaybackBackend, IDisposable
             _lastDuration = 0.0;
         }
 
-        _ = Task.Run(() => OpenStreamAsync(cleanUrl, capturedGen));
+        _ = Task.Run(() =>
+        {
+            DisposeDetached(oldOut, oldReader);
+            OpenStreamAsync(cleanUrl, capturedGen);
+        });
         return true;
     }
 
@@ -187,40 +204,28 @@ public sealed class WindowsPlaybackBackend : IPlaybackBackend, IDisposable
 
     public void Stop()
     {
+        WasapiOut? oldOut;
+        MediaFoundationReader? oldReader;
+
         lock (_lock)
         {
-            StopInternalLocked();
-        }
-    }
-
-    public void NextTrack()
-    {
-        lock (_lock)
-        {
-            if (_isStream || _playlist.Count == 0)
-                return;
-            var nextIdx = Math.Clamp(_playlistIndex + 1, 0, _playlist.Count - 1);
-            SelectTrackLocked(nextIdx);
+            DetachForStopLocked(out oldOut, out oldReader);
         }
 
-        NotifyIfStateChanged(PollStatus());
+        DisposeDetached(oldOut, oldReader);
     }
 
-    public void PrevTrack()
-    {
-        lock (_lock)
-        {
-            if (_isStream || _playlist.Count == 0)
-                return;
-            var prevIdx = Math.Clamp(_playlistIndex - 1, 0, _playlist.Count - 1);
-            SelectTrackLocked(prevIdx);
-        }
+    public void NextTrack() => StepPlaylist(delta: 1);
 
-        NotifyIfStateChanged(PollStatus());
-    }
+    public void PrevTrack() => StepPlaylist(delta: -1);
 
     public bool SelectTrack(int index, int? playlistCount = null)
     {
+        string path;
+        long capturedGen;
+        WasapiOut? oldOut;
+        MediaFoundationReader? oldReader;
+
         lock (_lock)
         {
             var count = playlistCount is > 0 ? playlistCount.Value : _playlist.Count;
@@ -228,9 +233,15 @@ public sealed class WindowsPlaybackBackend : IPlaybackBackend, IDisposable
                 return false;
 
             var target = Math.Clamp(index, 0, Math.Min(count, _playlist.Count) - 1);
-            SelectTrackLocked(target);
+            _playlistIndex = target;
+            _loopCurrentFile = false;
+            _isStream = false;
+            path = _playlist[_playlistIndex];
+            PrepareTrackOpenLocked(path, 0.0, out capturedGen, out oldOut, out oldReader);
         }
 
+        DisposeDetached(oldOut, oldReader);
+        OpenAndStart(path, 0.0, capturedGen);
         NotifyIfStateChanged(PollStatus());
         return true;
     }
@@ -341,22 +352,38 @@ public sealed class WindowsPlaybackBackend : IPlaybackBackend, IDisposable
             return _currentPath;
     }
 
-    private void SelectTrackLocked(int index)
+    private void StepPlaylist(int delta)
     {
-        _playlistIndex = Math.Clamp(index, 0, _playlist.Count - 1);
-        _loopCurrentFile = false;
-        _isStream = false;
-        _isPaused = false;
-        _pausedForCache = false;
-        _idleActive = false;
-        _eofReached = false;
-        OpenAndStartLocked(_playlist[_playlistIndex], 0.0);
+        string path;
+        long capturedGen;
+        WasapiOut? oldOut;
+        MediaFoundationReader? oldReader;
+
+        lock (_lock)
+        {
+            if (_isStream || _playlist.Count == 0)
+                return;
+
+            _playlistIndex = Math.Clamp(_playlistIndex + delta, 0, _playlist.Count - 1);
+            _loopCurrentFile = false;
+            path = _playlist[_playlistIndex];
+            PrepareTrackOpenLocked(path, 0.0, out capturedGen, out oldOut, out oldReader);
+        }
+
+        DisposeDetached(oldOut, oldReader);
+        OpenAndStart(path, 0.0, capturedGen);
+        NotifyIfStateChanged(PollStatus());
     }
 
-    private void OpenAndStartLocked(string path, double startTimePos)
+    private void PrepareTrackOpenLocked(
+        string path,
+        double startTimePos,
+        out long capturedGen,
+        out WasapiOut? oldOut,
+        out MediaFoundationReader? oldReader)
     {
-        StopInternalLocked();
-        var capturedGen = ++_generation;
+        DetachAudioResourcesLocked(out oldOut, out oldReader);
+        capturedGen = Interlocked.Read(ref _generation);
         _isPaused = false;
         _pausedForCache = false;
         _idleActive = false;
@@ -365,66 +392,116 @@ public sealed class WindowsPlaybackBackend : IPlaybackBackend, IDisposable
         _currentTitle = LibraryHelpers.DeriveTrackTitleFromFilename(path);
         _lastTimePos = startTimePos;
         _lastDuration = 0.0;
+    }
+
+    private void OpenAndStart(string path, double startTimePos, long capturedGen)
+    {
+        if (capturedGen != Interlocked.Read(ref _generation))
+            return;
+
+        MediaFoundationReader? reader = null;
+        WasapiOut? output = null;
+        VolumeSampleProvider? volumeProvider = null;
 
         try
         {
-            var reader = new MediaFoundationReader(path);
+            reader = new MediaFoundationReader(path);
+            var boundedPos = startTimePos;
+            var duration = 0.0;
+
+            var total = reader.TotalTime.TotalSeconds;
+            if (double.IsFinite(total) && total > 0.0)
+                duration = total;
+
             if (startTimePos > 0.0 && reader.CanSeek)
             {
-                var total = reader.TotalTime.TotalSeconds;
-                var bounded = total > 0.0 ? Math.Clamp(startTimePos, 0.0, total) : startTimePos;
-                reader.CurrentTime = TimeSpan.FromSeconds(bounded);
-                _lastTimePos = bounded;
+                boundedPos = duration > 0.0 ? Math.Clamp(startTimePos, 0.0, duration) : startTimePos;
+                reader.CurrentTime = TimeSpan.FromSeconds(boundedPos);
             }
 
-            _lastDuration = reader.TotalTime.TotalSeconds > 0.0 ? reader.TotalTime.TotalSeconds : 0.0;
-            AttachOutputLocked(reader, capturedGen);
-            if (!_isPaused)
-                _output?.Play();
+            CreateOutputWithoutSyncContext(reader, capturedGen, out output, out volumeProvider);
+
+            bool shouldDisposeNew;
+            lock (_lock)
+            {
+                shouldDisposeNew = capturedGen != Interlocked.Read(ref _generation) || !_isRunning;
+                if (!shouldDisposeNew)
+                {
+                    var realVol = VolumeScaler.VirtualToRealVolume(VirtualVolume, MaxHardwareLimit);
+                    volumeProvider.Volume = (float)Math.Clamp(realVol / 100.0, 0.0, 1.0);
+                    _reader = reader;
+                    _volumeProvider = volumeProvider;
+                    _output = output;
+                    _lastTimePos = boundedPos;
+                    _lastDuration = duration;
+                    if (!_isPaused)
+                        output.Play();
+                }
+            }
+
+            if (shouldDisposeNew)
+                DisposeDetached(output, reader);
         }
         catch
         {
-            DisposeAudioResourcesLocked();
-            _eofReached = true;
-            _idleActive = true;
-            _isPaused = true;
+            DisposeDetached(output, reader);
+            lock (_lock)
+            {
+                if (capturedGen == Interlocked.Read(ref _generation))
+                {
+                    _eofReached = true;
+                    _idleActive = true;
+                    _isPaused = true;
+                }
+            }
         }
     }
 
     private void OpenStreamAsync(string cleanUrl, long capturedGen)
     {
-        MediaFoundationReader? openedReader = null;
+        if (capturedGen != Interlocked.Read(ref _generation))
+            return;
+
+        MediaFoundationReader? reader = null;
+        WasapiOut? output = null;
+        VolumeSampleProvider? volumeProvider = null;
+
         try
         {
-            openedReader = new MediaFoundationReader(cleanUrl);
+            reader = new MediaFoundationReader(cleanUrl);
+            CreateOutputWithoutSyncContext(reader, capturedGen, out output, out volumeProvider);
+
+            bool shouldDisposeNew;
             lock (_lock)
             {
-                if (capturedGen != _generation || !_isRunning)
+                shouldDisposeNew = capturedGen != Interlocked.Read(ref _generation) || !_isRunning;
+                if (!shouldDisposeNew)
                 {
-                    openedReader.Dispose();
-                    return;
+                    var realVol = VolumeScaler.VirtualToRealVolume(VirtualVolume, MaxHardwareLimit);
+                    volumeProvider.Volume = (float)Math.Clamp(realVol / 100.0, 0.0, 1.0);
+                    _reader = reader;
+                    _volumeProvider = volumeProvider;
+                    _output = output;
+                    _pausedForCache = false;
+                    _idleActive = false;
+                    _eofReached = false;
+                    _currentTitle = null;
+                    if (!_isPaused)
+                        output.Play();
                 }
-
-                _pausedForCache = false;
-                _idleActive = false;
-                _eofReached = false;
-                _currentTitle = null;
-                AttachOutputLocked(openedReader, capturedGen);
-                openedReader = null;
-
-                if (!_isPaused)
-                    _output?.Play();
             }
+
+            if (shouldDisposeNew)
+                DisposeDetached(output, reader);
         }
         catch
         {
-            try { openedReader?.Dispose(); } catch { }
+            DisposeDetached(output, reader);
             lock (_lock)
             {
-                if (capturedGen != _generation)
+                if (capturedGen != Interlocked.Read(ref _generation))
                     return;
 
-                DisposeAudioResourcesLocked();
                 _pausedForCache = false;
                 _eofReached = true;
                 _idleActive = true;
@@ -435,42 +512,58 @@ public sealed class WindowsPlaybackBackend : IPlaybackBackend, IDisposable
         NotifyIfStateChanged(PollStatus());
     }
 
-    private void AttachOutputLocked(MediaFoundationReader reader, long capturedGen)
+    private void CreateOutputWithoutSyncContext(
+        MediaFoundationReader reader,
+        long capturedGen,
+        out WasapiOut output,
+        out VolumeSampleProvider volumeProvider)
     {
-        var sampleProvider = new VolumeSampleProvider(reader.ToSampleProvider());
+        volumeProvider = new VolumeSampleProvider(reader.ToSampleProvider());
         var realVol = VolumeScaler.VirtualToRealVolume(VirtualVolume, MaxHardwareLimit);
-        sampleProvider.Volume = (float)Math.Clamp(realVol / 100.0, 0.0, 1.0);
+        volumeProvider.Volume = (float)Math.Clamp(realVol / 100.0, 0.0, 1.0);
 
-        var output = new WasapiOut(AudioClientShareMode.Shared, latency: 100);
+        // Clear SynchronizationContext so PlaybackStopped runs on a background thread and never marshals synchronously to the UI thread.
+        var prevContext = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(null);
+        try
+        {
+            output = new WasapiOut(AudioClientShareMode.Shared, latency: 100);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(prevContext);
+        }
+
         output.PlaybackStopped += (_, args) => OnPlaybackStopped(capturedGen, args.Exception is not null);
-        output.Init(sampleProvider);
-
-        _reader = reader;
-        _volumeProvider = sampleProvider;
-        _output = output;
+        output.Init(volumeProvider);
     }
 
     private void OnPlaybackStopped(long capturedGen, bool hadError)
     {
+        if (capturedGen != Interlocked.Read(ref _generation))
+            return;
+
         string? nextPath = null;
-        double restartPos = 0.0;
+        long nextGen = 0;
+        WasapiOut? oldOut = null;
+        MediaFoundationReader? oldReader = null;
         bool emitEndedState = false;
 
         lock (_lock)
         {
-            if (capturedGen != _generation || !_isRunning)
+            if (capturedGen != Interlocked.Read(ref _generation) || !_isRunning)
                 return;
 
             if (_loopCurrentFile && !string.IsNullOrEmpty(_currentPath) && !hadError)
             {
                 nextPath = _currentPath;
-                restartPos = 0.0;
+                PrepareTrackOpenLocked(nextPath, 0.0, out nextGen, out oldOut, out oldReader);
             }
             else if (!_isStream && !hadError && (_playlistIndex + 1) < _playlist.Count)
             {
                 _playlistIndex++;
                 nextPath = _playlist[_playlistIndex];
-                restartPos = 0.0;
+                PrepareTrackOpenLocked(nextPath, 0.0, out nextGen, out oldOut, out oldReader);
             }
             else
             {
@@ -486,14 +579,8 @@ public sealed class WindowsPlaybackBackend : IPlaybackBackend, IDisposable
         {
             _ = Task.Run(() =>
             {
-                lock (_lock)
-                {
-                    if (capturedGen != _generation || !_isRunning)
-                        return;
-
-                    OpenAndStartLocked(nextPath, restartPos);
-                }
-
+                DisposeDetached(oldOut, oldReader);
+                OpenAndStart(nextPath, 0.0, nextGen);
                 NotifyIfStateChanged(PollStatus());
             });
         }
@@ -503,24 +590,27 @@ public sealed class WindowsPlaybackBackend : IPlaybackBackend, IDisposable
         }
     }
 
-    private void StopInternalLocked()
+    private void DetachForStopLocked(out WasapiOut? output, out MediaFoundationReader? reader)
     {
-        _generation++;
+        DetachAudioResourcesLocked(out output, out reader);
         _isPaused = true;
         _pausedForCache = false;
         _idleActive = true;
         _eofReached = false;
-        DisposeAudioResourcesLocked();
     }
 
-    private void DisposeAudioResourcesLocked()
+    private void DetachAudioResourcesLocked(out WasapiOut? output, out MediaFoundationReader? reader)
     {
-        var output = _output;
-        var reader = _reader;
+        Interlocked.Increment(ref _generation);
+        output = _output;
+        reader = _reader;
         _output = null;
         _reader = null;
         _volumeProvider = null;
+    }
 
+    private static void DisposeDetached(WasapiOut? output, MediaFoundationReader? reader)
+    {
         if (output is not null)
         {
             try { output.Stop(); } catch { }

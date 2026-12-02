@@ -283,29 +283,7 @@ public sealed class AudioAndRfidTests
         var tempWav = Path.Combine(Path.GetTempPath(), $"jukepi_silent_{Guid.NewGuid():N}.wav");
         try
         {
-            const int sampleRate = 44100;
-            const short channels = 1;
-            const short bitsPerSample = 16;
-            const int dataBytes = sampleRate / 5 * (bitsPerSample / 8); // 200 ms silence
-
-            using (var fs = File.Create(tempWav))
-            using (var bw = new BinaryWriter(fs))
-            {
-                bw.Write("RIFF"u8.ToArray());
-                bw.Write(36 + dataBytes);
-                bw.Write("WAVE"u8.ToArray());
-                bw.Write("fmt "u8.ToArray());
-                bw.Write(16);
-                bw.Write((short)1); // PCM
-                bw.Write(channels);
-                bw.Write(sampleRate);
-                bw.Write(sampleRate * channels * (bitsPerSample / 8));
-                bw.Write((short)(channels * (bitsPerSample / 8)));
-                bw.Write(bitsPerSample);
-                bw.Write("data"u8.ToArray());
-                bw.Write(dataBytes);
-                bw.Write(new byte[dataBytes]);
-            }
+            WriteSilentWavFile(tempWav, durationMs: 200);
 
             using var backend = new WindowsPlaybackBackend(startupVolume: 35, maxHardwareLimit: 60);
             backend.LoadAlbumFiles([tempWav]);
@@ -322,5 +300,66 @@ public sealed class AudioAndRfidTests
         {
             try { File.Delete(tempWav); } catch { }
         }
+    }
+
+    [Fact]
+    public async Task WindowsPlaybackBackend_NextPrevAndStop_DoNotDeadlockWhilePlaying()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var wav1 = Path.Combine(Path.GetTempPath(), $"jukepi_deadlock_1_{Guid.NewGuid():N}.wav");
+        var wav2 = Path.Combine(Path.GetTempPath(), $"jukepi_deadlock_2_{Guid.NewGuid():N}.wav");
+        try
+        {
+            WriteSilentWavFile(wav1, durationMs: 500);
+            WriteSilentWavFile(wav2, durationMs: 500);
+
+            using var backend = new WindowsPlaybackBackend(startupVolume: 35, maxHardwareLimit: 60);
+            backend.LoadAlbumFiles([wav1, wav2]);
+            await Task.Delay(50);
+
+            var switchTask = Task.Run(() =>
+            {
+                backend.NextTrack();
+                backend.PrevTrack();
+                backend.SelectTrack(1);
+                backend.Stop();
+            });
+
+            var completed = await Task.WhenAny(switchTask, Task.Delay(TimeSpan.FromSeconds(5))) == switchTask;
+            Assert.True(completed, "Deadlock detected while switching tracks on WindowsPlaybackBackend.");
+            await switchTask;
+        }
+        finally
+        {
+            try { File.Delete(wav1); } catch { }
+            try { File.Delete(wav2); } catch { }
+        }
+    }
+
+    private static void WriteSilentWavFile(string path, int durationMs)
+    {
+        const int sampleRate = 44100;
+        const short channels = 1;
+        const short bitsPerSample = 16;
+        var dataBytes = (sampleRate * durationMs / 1000) * (bitsPerSample / 8);
+
+        using var fs = File.Create(path);
+        using var bw = new BinaryWriter(fs);
+        bw.Write("RIFF"u8.ToArray());
+        bw.Write(36 + dataBytes);
+        bw.Write("WAVE"u8.ToArray());
+        bw.Write("fmt "u8.ToArray());
+        bw.Write(16);
+        bw.Write((short)1); // PCM
+        bw.Write(channels);
+        bw.Write(sampleRate);
+        bw.Write(sampleRate * channels * (bitsPerSample / 8));
+        bw.Write((short)(channels * (bitsPerSample / 8)));
+        bw.Write(bitsPerSample);
+        bw.Write("data"u8.ToArray());
+        bw.Write(dataBytes);
+        bw.Write(new byte[dataBytes]);
     }
 }
