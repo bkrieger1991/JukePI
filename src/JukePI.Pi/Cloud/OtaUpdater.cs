@@ -18,7 +18,11 @@ public sealed class OtaUpdateException : Exception
     }
 }
 
-public sealed record OtaUpdateResult(string TargetVersion, string Sha256, string? BackupDir);
+public sealed record OtaUpdateResult(
+    string TargetVersion,
+    string Sha256,
+    string? BackupDir,
+    OtaMigrationRunSummary? Migrations = null);
 
 /// <summary>
 /// Atomic, SHA-256-verified, rollback-safe OTA updater for Raspberry Pi bundles.
@@ -36,6 +40,7 @@ public sealed partial class OtaUpdater
         "alarms.json",
         "device_credentials.json",
         InstalledBundleSha256Filename,
+        OtaMigrationRunner.AppliedMigrationsFilename,
         "uninstall.sh",
         "assets",
         "scripts",
@@ -49,17 +54,20 @@ public sealed partial class OtaUpdater
     private readonly Func<string, long> _freeBytesProvider;
     private readonly Func<string> _appDirProvider;
     private readonly Func<string> _dataDirProvider;
+    private readonly IOtaMigrationRunner _migrationRunner;
 
     public OtaUpdater(
         Func<HttpClient>? httpClientFactory = null,
         Func<string, long>? freeBytesProvider = null,
         Func<string>? homeDirProvider = null,
-        Func<string>? dataDirProvider = null)
+        Func<string>? dataDirProvider = null,
+        IOtaMigrationRunner? migrationRunner = null)
     {
         _httpClientFactory = httpClientFactory ?? (() => new HttpClient { Timeout = TimeSpan.FromSeconds(120) });
         _freeBytesProvider = freeBytesProvider ?? DefaultFreeBytes;
         _appDirProvider = homeDirProvider ?? PiPaths.ResolveAppDir;
         _dataDirProvider = dataDirProvider ?? homeDirProvider ?? PiPaths.ResolveDataDir;
+        _migrationRunner = migrationRunner ?? new OtaMigrationRunner();
     }
 
     public static bool IsValidSha256Hex(string? value)
@@ -141,10 +149,22 @@ public sealed partial class OtaUpdater
             var backupDir = AtomicInstall(appDir, dataDir, extractedDir);
 
             WriteInstalledBundleSha256(appDir, cleanSha);
+
+            onProgress?.Invoke("migrating", "scripts/ota-migrations", downloaded, downloaded, 90, true);
+            var migrationSummary = _migrationRunner.RunPendingMigrations(
+                appDir,
+                dataDir,
+                cleanVersion,
+                (scriptName, _, idx, total) =>
+                {
+                    var pct = total <= 0 ? 98 : 90 + (int)Math.Round(8.0 * idx / total);
+                    onProgress?.Invoke("migrating", scriptName, downloaded, downloaded, Math.Clamp(pct, 90, 98), true);
+                });
+
             PruneOldBackups(Path.Combine(dataDir, ".ota_backup"), keep: 1);
 
             onProgress?.Invoke("restarting", $"v{cleanVersion}", downloaded, downloaded, 100, true);
-            return new OtaUpdateResult(cleanVersion, cleanSha, backupDir);
+            return new OtaUpdateResult(cleanVersion, cleanSha, backupDir, migrationSummary);
         }
         finally
         {

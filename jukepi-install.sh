@@ -640,10 +640,66 @@ if [[ -f "$APP_DIR/scripts/uninstall.sh" ]]; then
   run_root chmod +x "$APP_DIR/scripts/uninstall.sh"
   run_root ln -sfn "$APP_DIR/scripts/uninstall.sh" "$APP_DIR/uninstall.sh"
 fi
+if [[ -d "$APP_DIR/scripts/ota-migrations" ]]; then
+  run_root find "$APP_DIR/scripts/ota-migrations" -maxdepth 1 -type f -name '*.sh' -exec chmod 0755 {} +
+fi
+
+OTA_HELPER_PATH="/usr/local/sbin/jukepi-run-ota-migration"
+OTA_HELPER_TMP="$(mktemp)"
+cat > "$OTA_HELPER_TMP" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+
+APP_DIR="${APP_DIR}"
+DATA_DIR="${DATA_DIR}"
+JUKEPI_USER="${JUKEPI_USER}"
+
+if [[ "\$#" -ne 1 ]]; then
+  echo "ERROR: Expected exactly one argument (--check or NNN_<name>.sh)." >&2
+  exit 2
+fi
+
+ARG="\$1"
+if [[ "\$ARG" == "--check" ]]; then
+  exit 0
+fi
+
+if [[ ! "\$ARG" =~ ^[0-9]{3}_[A-Za-z0-9._-]+\\.sh\$ ]]; then
+  echo "ERROR: Invalid OTA migration script name '\$ARG'." >&2
+  exit 2
+fi
+
+MIGRATIONS_DIR="\${APP_DIR}/scripts/ota-migrations"
+TARGET_SCRIPT="\${MIGRATIONS_DIR}/\${ARG}"
+
+if [[ -L "\$TARGET_SCRIPT" || ! -f "\$TARGET_SCRIPT" ]]; then
+  echo "ERROR: OTA migration script missing or invalid: \${TARGET_SCRIPT}" >&2
+  exit 2
+fi
+
+export JUKEPI_APP_DIR="\$APP_DIR"
+export JUKEPI_DATA_DIR="\$DATA_DIR"
+export JUKEPI_CONFIG_PATH="\${APP_DIR}/config.json"
+export JUKEPI_USER="\$JUKEPI_USER"
+export JUKEPI_IS_PRIVILEGED="1"
+
+exec /usr/bin/env bash "\$TARGET_SCRIPT"
+EOF
+if ! run_root test -f "$OTA_HELPER_PATH" || ! run_root cmp -s "$OTA_HELPER_TMP" "$OTA_HELPER_PATH"; then
+  run_root mkdir -p "$(dirname "$OTA_HELPER_PATH")"
+  run_root install -m 0755 "$OTA_HELPER_TMP" "$OTA_HELPER_PATH"
+  if [[ "${JUKEPI_NO_SUDO:-0}" != "1" ]]; then
+    run_root chown root:root "$OTA_HELPER_PATH"
+  fi
+  echo "    Installed ${OTA_HELPER_PATH}."
+else
+  echo "    ${OTA_HELPER_PATH} is already up to date."
+fi
+rm -f "$OTA_HELPER_TMP"
 
 SUDOERS_TMP="$(mktemp)"
 cat > "$SUDOERS_TMP" <<EOF
-${JUKEPI_USER} ALL=(ALL) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/systemctl restart jukepi.service
+${JUKEPI_USER} ALL=(ALL) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff, /usr/bin/systemctl restart jukepi.service, ${OTA_HELPER_PATH} --check, ${OTA_HELPER_PATH} [0-9][0-9][0-9]_*.sh
 EOF
 if ! run_root test -f /etc/sudoers.d/jukepi || ! run_root cmp -s "$SUDOERS_TMP" /etc/sudoers.d/jukepi; then
   if command -v visudo >/dev/null 2>&1; then

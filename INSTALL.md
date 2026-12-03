@@ -24,7 +24,7 @@ A freshly flashed 64-bit Raspberry Pi 3B can be provisioned completely with **a 
 ### 1.2 Generate the Install Command in the Cloud WebApp
 1. Open your JukePI Cloud WebApp in a browser and navigate to **Box koppeln** (`/pair`).
 2. Select the **„Neue Box einrichten“** tab.
-3. Enter a device name (e.g., *„Kinderzimmer“*), keep **Piper TTS** and **Automatischer Neustart** enabled if desired, and click **„Installations-Befehl generieren“**.
+3. Enter a device name (e.g., *„Kinderzimmer“*), keep **Piper TTS** and **Automatischer Neustart** enabled if desired, optionally toggle **Spotify-Unterstützung mitinstallieren (`go-librespot`)** (`--with-spotify`, off by default), and click **„Installations-Befehl erstellen“**.
 4. Copy the generated one-liner:
    ```bash
    curl -fsSL https://jukepi.example.com/api/setup/bootstrap.sh | bash -s -- --token jb_prov_XXXX --server https://jukepi.example.com
@@ -265,7 +265,7 @@ Instead of wiring an SPI RC522 module, you can connect a USB 13.56 MHz / 125 kHz
 `jukepi-install.sh` idempotently installs only the minimal native runtime packages (no Python or pip):
 - **Required (`apt`):** `mpv`, `ffmpeg`, `jq`, `fonts-noto-color-emoji`, `fonts-dejavu-core`, `libfontconfig1`, `libice6`, `libsm6`, `libx11-6`, `pipewire`, `pipewire-pulse`, `wireplumber`, `wlopm`, `wlr-randr`, `x11-xserver-utils`, `wireless-tools`, `plymouth`, `plymouth-themes`.
 - **Optional (`apt`):** `plymouth-label`, `unclutter`, `espeak-ng`, `libttspico-utils`.
-- **Hardware & Groups:** Enables SPI/audio (`dtparam=spi=on`, `dtparam=audio=on`), adds `jukepi` to `spi,gpio,audio,input,video,render,netdev,tty,dialout`, writes `/etc/udev/rules.d/99-jukepi-rfid.rules` (`input` / `dialout` `0660`), and configures passwordless maintenance in `/etc/sudoers.d/jukepi` (`systemctl reboot`, `systemctl poweroff`, `systemctl restart jukepi.service`).
+- **Hardware & Groups:** Enables SPI/audio (`dtparam=spi=on`, `dtparam=audio=on`), adds `jukepi` to `spi,gpio,audio,input,video,render,netdev,tty,dialout`, writes `/etc/udev/rules.d/99-jukepi-rfid.rules` (`input` / `dialout` `0660`), installs the root-owned OTA migration helper `/usr/local/sbin/jukepi-run-ota-migration`, and configures passwordless maintenance in `/etc/sudoers.d/jukepi` (`systemctl reboot`, `systemctl poweroff`, `systemctl restart jukepi.service`, and `/usr/local/sbin/jukepi-run-ota-migration`).
 
 ### 3.5 Audio Subsystem, ReplayGain 2.0 & Local Alarms
 - **Headless `mpv` IPC:** Audio is played exclusively by `mpv` over `/tmp/mpvsocket` (`MpvPlaybackBackend` implementing `IPlaybackBackend`) via the onboard 3.5mm jack.
@@ -344,6 +344,15 @@ ss -tlnp | grep -E ':8080|:443|:445' || echo "Clean: no legacy local API/SMB por
 # 5. Reboot and confirm: custom JukePI splash -> seamless JukePI Avalonia UI, zero Linux text/taskbar
 sudo reboot
 ```
+
+### 3.8 Automatic OTA Post-Update Migrations (`scripts/ota-migrations/`)
+OTA update bundles (`jukepi-pi-bundle.tar.gz`) can include idempotent migration scripts under `scripts/ota-migrations/NNN_<name>.sh` (for example, `001_ensure_spotify_if_enabled.sh`) to roll out package installations, system tweaks, or third-party components without bundling third-party binaries inside the OTA archive itself:
+- **Execution & Idempotency:** After swapping `bin/`, `OtaMigrationRunner` executes pending scripts in ordinal filename order (`NNN_<slug>.sh`) and persists applied script SHA-256 hashes in `/opt/jukepi/.applied_ota_migrations.json` (preserved across OTA updates). Unchanged scripts run at most once; failed or timed-out scripts are not marked applied and automatically retry on the next update.
+- **Directives & Environment:** Add optional header comments within the first 20 lines:
+  - `# jukepi-migration: requires-root` — delegates execution to the root-owned helper `/usr/local/sbin/jukepi-run-ota-migration` (configured in `/etc/sudoers.d/jukepi` by `jukepi-install.sh`).
+  - `# jukepi-migration: timeout=<seconds>` — custom execution timeout clamped to `10–600` seconds (default `180`).
+  - Scripts receive `JUKEPI_APP_DIR`, `JUKEPI_DATA_DIR`, `JUKEPI_CONFIG_PATH`, `JUKEPI_TARGET_VERSION`, and `JUKEPI_IS_PRIVILEGED`.
+- **Upgrading Legacy Boxes:** Pis originally set up before this mechanism existed do not yet have `/usr/local/sbin/jukepi-run-ota-migration` in `/etc/sudoers.d/jukepi`. Unprivileged migrations run immediately via OTA; for root-privileged migrations, run `sudo /opt/jukepi/jukepi-install.sh --kiosk-only` once to install the helper and update `/etc/sudoers.d/jukepi`.
 
 ---
 

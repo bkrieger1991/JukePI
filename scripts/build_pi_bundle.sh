@@ -84,6 +84,17 @@ for sh_file in "$STAGE_DIR/jukepi-install.sh" "$STAGE_DIR/scripts/setup_piper.sh
     normalize_lf "$sh_file"
     chmod 0755 "$sh_file"
 done
+
+if [[ -d "$REPO_ROOT/scripts/ota-migrations" ]]; then
+    mkdir -p "$STAGE_DIR/scripts/ota-migrations"
+    while IFS= read -r -d '' mig_file; do
+        mig_name="$(basename "$mig_file")"
+        cp "$mig_file" "$STAGE_DIR/scripts/ota-migrations/$mig_name"
+        normalize_lf "$STAGE_DIR/scripts/ota-migrations/$mig_name"
+        chmod 0755 "$STAGE_DIR/scripts/ota-migrations/$mig_name"
+    done < <(find "$REPO_ROOT/scripts/ota-migrations" -maxdepth 1 -type f -name '*.sh' -print0)
+fi
+
 chmod 0755 "$STAGE_DIR/bin/JukePI.Pi" 2>/dev/null || true
 
 BUNDLE_PATH="$OUTPUT_DIR/jukepi-pi-bundle.tar.gz"
