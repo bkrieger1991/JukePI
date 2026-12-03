@@ -37,19 +37,11 @@ env:
 
 jobs:
   # ---------------------------------------------------------------------------
-  # 1. Cloud WebApp: Tests + Docker Image Build & Push to GHCR
+  # 1a. Pi & WebApp (SQLite) Unit Tests
   # ---------------------------------------------------------------------------
-  docker-webapp:
-    name: WebApp (Tests & GHCR Docker Image)
+  unit-tests:
+    name: Unit Tests (Pi & WebApp SQLite)
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    outputs:
-      image_name: ${{ steps.prep.outputs.image_name }}
-      image_tags: ${{ steps.meta.outputs.tags }}
-      image_digest: ${{ steps.build.outputs.digest }}
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -64,6 +56,27 @@ jobs:
 
       - name: Run Cloud WebApp unit tests (SQLite)
         run: dotnet test test/JukePI.WebApp.Test/JukePI.WebApp.Test.csproj -c Release
+
+  # ---------------------------------------------------------------------------
+  # 1b. Cloud WebApp: Docker Image Build & Push to GHCR (after all tests pass)
+  # ---------------------------------------------------------------------------
+  docker-webapp:
+    name: WebApp (GHCR Docker Image)
+    runs-on: ubuntu-latest
+    needs:
+      - unit-tests
+      - postgres-tests
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image_name: ${{ steps.prep.outputs.image_name }}
+      image_tags: ${{ steps.meta.outputs.tags }}
+      image_digest: ${{ steps.build.outputs.digest }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
       - name: Prepare GHCR image name and dispatch tags
         id: prep

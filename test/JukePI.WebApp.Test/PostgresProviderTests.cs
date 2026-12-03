@@ -61,8 +61,9 @@ public sealed class PostgresProviderTests
                 var album1 = new Album { Household = household, FolderSlug = "pg-a1", Title = "PG 1" };
                 var album2 = new Album { Household = household, FolderSlug = "pg-a2", Title = "PG 2" };
                 var album3 = new Album { Household = household, FolderSlug = "pg-a3", Title = "PG 3" };
+                var album4 = new Album { Household = household, FolderSlug = "pg-a4", Title = "PG 4" };
 
-                db.AddRange(household, user, device, album1, album2, album3);
+                db.AddRange(household, user, device, album1, album2, album3, album4);
                 db.HouseholdMembers.Add(new HouseholdMember { Household = household, User = user, Role = HouseholdRole.Owner });
                 db.DeviceAlbums.AddRange(
                     new DeviceAlbum { Device = device, Album = album1, TagId = string.Empty },
@@ -71,7 +72,7 @@ public sealed class PostgresProviderTests
                 await db.SaveChangesAsync();
 
                 // Duplicate non-empty TagId on same device must fail.
-                db.DeviceAlbums.Add(new DeviceAlbum { DeviceId = device.Id, AlbumId = album1.Id, TagId = "1234567890" });
+                db.DeviceAlbums.Add(new DeviceAlbum { DeviceId = device.Id, AlbumId = album4.Id, TagId = "1234567890" });
                 await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
                 db.ChangeTracker.Clear();
 
