@@ -244,6 +244,7 @@ public class AppDbContext : DbContext
         entity.Property(e => e.Title).IsRequired().HasMaxLength(300);
         entity.Property(e => e.Artist).IsRequired().HasMaxLength(300);
         entity.Property(e => e.StreamUrl).HasMaxLength(2048);
+        entity.Property(e => e.SpotifyUri).HasMaxLength(256);
         entity.Property(e => e.CoverStorageKey).HasMaxLength(512);
         ConfigureJsonColumn(entity.Property(e => e.StationsJson), isPostgres, "[]");
         ConfigureJsonColumn(entity.Property(e => e.TracksJson), isPostgres, "[]");

@@ -41,6 +41,22 @@ public interface IDeviceCommandService
         int durationSeconds = 15,
         CancellationToken cancellationToken = default);
 
+    Task<CommandDispatchResult> StartSpotifyLinkingAsync(
+        Guid householdId,
+        Guid deviceId,
+        int? timeoutSeconds = null,
+        CancellationToken cancellationToken = default);
+
+    Task<CommandDispatchResult> CancelSpotifyLinkingAsync(
+        Guid householdId,
+        Guid deviceId,
+        CancellationToken cancellationToken = default);
+
+    Task<CommandDispatchResult> DisconnectSpotifyAsync(
+        Guid householdId,
+        Guid deviceId,
+        CancellationToken cancellationToken = default);
+
     Task<CommandDispatchResult> UpdateConfigAsync(
         Guid householdId,
         Guid deviceId,
@@ -215,6 +231,65 @@ public sealed class DeviceCommandService : IDeviceCommandService
             successMessage: normalizedPhase == "off"
                 ? SleepTrainerUiStrings.PreviewStoppedMessage
                 : SleepTrainerUiStrings.FormatPreviewStartedMessage(normalizedPhase, clampedDuration),
+            cancellationToken);
+    }
+
+    public async Task<CommandDispatchResult> StartSpotifyLinkingAsync(
+        Guid householdId,
+        Guid deviceId,
+        int? timeoutSeconds = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (!await OwnsDeviceAsync(householdId, deviceId, cancellationToken))
+        {
+            return new CommandDispatchResult(false, false, false, "JukePI nicht gefunden.");
+        }
+
+        object? payload = timeoutSeconds.HasValue
+            ? new { timeout_seconds = Math.Clamp(timeoutSeconds.Value, 60, 600) }
+            : null;
+
+        return await SendLiveCommandAsync(
+            deviceId,
+            DeviceActions.SpotifyStartLinking,
+            payload,
+            successMessage: "Spotify-Verbindungsmodus auf der JukePI gestartet.",
+            cancellationToken);
+    }
+
+    public async Task<CommandDispatchResult> CancelSpotifyLinkingAsync(
+        Guid householdId,
+        Guid deviceId,
+        CancellationToken cancellationToken = default)
+    {
+        if (!await OwnsDeviceAsync(householdId, deviceId, cancellationToken))
+        {
+            return new CommandDispatchResult(false, false, false, "JukePI nicht gefunden.");
+        }
+
+        return await SendLiveCommandAsync(
+            deviceId,
+            DeviceActions.SpotifyCancelLinking,
+            payload: null,
+            successMessage: "Spotify-Verbindungsmodus abgebrochen.",
+            cancellationToken);
+    }
+
+    public async Task<CommandDispatchResult> DisconnectSpotifyAsync(
+        Guid householdId,
+        Guid deviceId,
+        CancellationToken cancellationToken = default)
+    {
+        if (!await OwnsDeviceAsync(householdId, deviceId, cancellationToken))
+        {
+            return new CommandDispatchResult(false, false, false, "JukePI nicht gefunden.");
+        }
+
+        return await SendLiveCommandAsync(
+            deviceId,
+            DeviceActions.SpotifyDisconnect,
+            payload: null,
+            successMessage: "Spotify-Konto auf der JukePI getrennt.",
             cancellationToken);
     }
 

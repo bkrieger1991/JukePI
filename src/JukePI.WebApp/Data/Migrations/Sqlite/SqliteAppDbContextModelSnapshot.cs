@@ -118,6 +118,10 @@ namespace JukePI.WebApp.Data.Migrations.Sqlite
                     b.Property<int>("MetaVersion")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("SpotifyUri")
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("StationsJson")
                         .IsRequired()
                         .ValueGeneratedOnAdd()

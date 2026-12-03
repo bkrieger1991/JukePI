@@ -154,6 +154,9 @@ public sealed class BackupAlbumEntryDto
     [JsonPropertyName("stream_url")]
     public string? StreamUrl { get; set; }
 
+    [JsonPropertyName("spotify_uri")]
+    public string? SpotifyUri { get; set; }
+
     [JsonPropertyName("stations")]
     public List<RadioStationDto> Stations { get; set; } = new();
 
@@ -418,11 +421,17 @@ public sealed partial class BackupService : IBackupService
             {
                 Id = album.Id,
                 FolderSlug = album.FolderSlug,
-                MediaType = album.MediaType == AlbumMediaType.Radio ? "radio" : "album",
+                MediaType = album.MediaType switch
+                {
+                    AlbumMediaType.Radio => "radio",
+                    AlbumMediaType.Spotify => "spotify",
+                    _ => "album"
+                },
                 Title = album.Title,
                 Artist = album.Artist,
                 Audiobook = album.Audiobook,
                 StreamUrl = album.StreamUrl,
+                SpotifyUri = album.SpotifyUri,
                 Stations = RadioStationDto.ParseList(album.StationsJson),
                 Tracks = AlbumTrackDto.ParseList(album.TracksJson),
                 CoverEntry = coverEntry,
@@ -693,6 +702,7 @@ public sealed partial class BackupService : IBackupService
                 }
 
                 var isRadio = string.Equals(entry.MediaType, "radio", StringComparison.OrdinalIgnoreCase);
+                var isSpotify = string.Equals(entry.MediaType, "spotify", StringComparison.OrdinalIgnoreCase);
 
                 if (existing is not null)
                 {
@@ -714,6 +724,14 @@ public sealed partial class BackupService : IBackupService
                         {
                             existing.StationsJson = JsonSerializer.Serialize(validStations, DeviceJsonOptions.SnakeCase);
                             existing.StreamUrl = validStations[0].StreamUrl;
+                        }
+                    }
+                    else if (existing.MediaType == AlbumMediaType.Spotify)
+                    {
+                        existing.Audiobook = false;
+                        if (SpotifyUtils.TryNormalizeUri(entry.SpotifyUri, out var normUri))
+                        {
+                            existing.SpotifyUri = normUri;
                         }
                     }
                     else
@@ -811,6 +829,69 @@ public sealed partial class BackupService : IBackupService
                     albumById[createdRadio.Id] = createdRadio;
                     albumBySlug[createdRadio.FolderSlug] = createdRadio;
                     resolvedAlbumMap[entry.Id] = createdRadio;
+                    radiosCreated++;
+                }
+                else if (isSpotify)
+                {
+                    if (!SpotifyUtils.TryNormalizeUri(entry.SpotifyUri, out var normSpotifyUri))
+                    {
+                        warnings.Add($"Spotify-Kachel „{entry.Title}“ enthält keine gültige Spotify-URI und wurde übersprungen.");
+                        continue;
+                    }
+
+                    var newAlbumId = Guid.CreateVersion7();
+                    var baseSlug = string.IsNullOrWhiteSpace(entry.FolderSlug)
+                        ? BuildSafeFileSlug(entry.Title, "spotify")
+                        : entry.FolderSlug.Trim();
+                    var uniqueSlug = EnsureUniqueSlug(baseSlug, albumBySlug.Keys);
+
+                    var cleanTitle = string.IsNullOrWhiteSpace(entry.Title) ? "Spotify" : entry.Title.Trim();
+                    if (cleanTitle.Length > 300) cleanTitle = cleanTitle[..300];
+                    var cleanArtist = string.IsNullOrWhiteSpace(entry.Artist) ? "Spotify" : entry.Artist.Trim();
+                    if (cleanArtist.Length > 300) cleanArtist = cleanArtist[..300];
+
+                    var now = DateTimeOffset.UtcNow;
+                    var createdSpotify = new Album
+                    {
+                        Id = newAlbumId,
+                        HouseholdId = householdId,
+                        FolderSlug = uniqueSlug,
+                        MediaType = AlbumMediaType.Spotify,
+                        Title = cleanTitle,
+                        Artist = cleanArtist,
+                        Audiobook = false,
+                        SpotifyUri = normSpotifyUri,
+                        StationsJson = "[]",
+                        TracksJson = "[]",
+                        MetaVersion = 1,
+                        ContentVersion = 1,
+                        CreatedAt = now,
+                        UpdatedAt = now
+                    };
+
+                    var restoredFromZip = await TryRestoreCoverFromArchiveAsync(
+                        householdId,
+                        createdSpotify,
+                        entry.CoverEntry,
+                        coverPayloads,
+                        rootPath,
+                        cancellationToken);
+
+                    if (restoredFromZip)
+                    {
+                        coversRestored++;
+                    }
+                    else
+                    {
+                        var fallback = CoverImageProcessor.GenerateFallbackCover(cleanTitle, cleanArtist, isRadio: false);
+                        await WriteCoverToAlbumAsync(householdId, createdSpotify, fallback, rootPath, cancellationToken);
+                    }
+
+                    db.Albums.Add(createdSpotify);
+                    householdAlbums.Add(createdSpotify);
+                    albumById[createdSpotify.Id] = createdSpotify;
+                    albumBySlug[createdSpotify.FolderSlug] = createdSpotify;
+                    resolvedAlbumMap[entry.Id] = createdSpotify;
                     radiosCreated++;
                 }
                 else

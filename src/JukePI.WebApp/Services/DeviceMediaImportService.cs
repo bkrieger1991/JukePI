@@ -338,6 +338,12 @@ public sealed partial class DeviceMediaImportService : IDeviceMediaImportService
 
             var existsInHousehold = hasValidGuid && householdAlbumIds.Contains(parsedAlbumId);
             var isRadio = string.Equals(entry.MediaType, "radio", StringComparison.OrdinalIgnoreCase);
+            var isSpotify = string.Equals(entry.MediaType, "spotify", StringComparison.OrdinalIgnoreCase);
+            if (isSpotify)
+            {
+                // Spotify tiles have no local audio files to upload back from the box.
+                continue;
+            }
             var mediaType = isRadio ? AlbumMediaType.Radio : AlbumMediaType.Album;
             var audiobook = !isRadio && entry.Audiobook;
             var title = string.IsNullOrWhiteSpace(entry.Title) ? folder : entry.Title.Trim();

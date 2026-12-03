@@ -32,14 +32,16 @@ public sealed record LibraryAlbumItemDto(
     IReadOnlyList<RadioStationDto> Stations,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    IReadOnlyList<DeviceAlbumAssignmentDto> Assignments);
+    IReadOnlyList<DeviceAlbumAssignmentDto> Assignments,
+    string? SpotifyUri = null);
 
 public sealed record AlbumMetadataUpdateInput(
     string Title,
     string Artist,
     bool Audiobook,
     IReadOnlyList<AlbumTrackDto>? Tracks = null,
-    IReadOnlyList<RadioStationDto>? Stations = null);
+    IReadOnlyList<RadioStationDto>? Stations = null,
+    string? SpotifyUri = null);
 
 public sealed record LibraryOperationResult(
     bool Succeeded,

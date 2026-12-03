@@ -10,6 +10,7 @@ public sealed class Album
     public string Artist { get; set; } = string.Empty;
     public bool Audiobook { get; set; }
     public string? StreamUrl { get; set; }
+    public string? SpotifyUri { get; set; }
     public string StationsJson { get; set; } = "[]";
     public string TracksJson { get; set; } = "[]";
     public string? CoverStorageKey { get; set; }

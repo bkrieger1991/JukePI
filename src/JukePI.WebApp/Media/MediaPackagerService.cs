@@ -50,6 +50,14 @@ public sealed record CreateRadioAlbumRequest(
     byte[]? CustomCoverBytes = null,
     IReadOnlyList<TargetDeviceAssignmentInput>? TargetDevices = null);
 
+public sealed record CreateSpotifyAlbumRequest(
+    string Title,
+    string Artist,
+    string SpotifyUriOrUrl,
+    string? CoverImageUrl = null,
+    byte[]? CustomCoverBytes = null,
+    IReadOnlyList<TargetDeviceAssignmentInput>? TargetDevices = null);
+
 public sealed record PackageAlbumResult(
     bool Succeeded,
     string Message,
@@ -115,6 +123,11 @@ public interface IMediaPackagerService
     Task<PackageAlbumResult> CreateRadioAlbumAsync(
         Guid householdId,
         CreateRadioAlbumRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<PackageAlbumResult> CreateSpotifyAlbumAsync(
+        Guid householdId,
+        CreateSpotifyAlbumRequest request,
         CancellationToken cancellationToken = default);
 }
 
@@ -1252,6 +1265,128 @@ public sealed partial class MediaPackagerService : IMediaPackagerService
             return new PackageAlbumResult(
                 false,
                 $"Webradio konnte nicht angelegt werden: {ex.Message}",
+                HttpStatusCode: StatusCodes.Status400BadRequest);
+        }
+    }
+
+    public async Task<PackageAlbumResult> CreateSpotifyAlbumAsync(
+        Guid householdId,
+        CreateSpotifyAlbumRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (!SpotifyUtils.TryNormalizeUri(request.SpotifyUriOrUrl, out var normalizedUri))
+        {
+            return new PackageAlbumResult(
+                false,
+                "Bitte gib einen gültigen Spotify-Album- oder Playlist-Link ein.",
+                HttpStatusCode: StatusCodes.Status400BadRequest);
+        }
+
+        var cleanTitle = (request.Title ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(cleanTitle))
+        {
+            return new PackageAlbumResult(
+                false,
+                "Bitte gib einen Titel für die Spotify-Kachel ein.",
+                HttpStatusCode: StatusCodes.Status400BadRequest);
+        }
+
+        var cleanArtist = string.IsNullOrWhiteSpace(request.Artist)
+            ? "Spotify"
+            : request.Artist.Trim();
+
+        var albumId = Guid.CreateVersion7();
+        var rootPath = AnnouncementService.ResolveStorageRootPath(_storageOptions.RootPath);
+        var albumRelDir = LibraryService.GetAlbumRelativeDir(householdId, albumId);
+        if (!AnnouncementService.TryResolvePathWithinRoot(rootPath, albumRelDir, out var albumFullDir))
+        {
+            return new PackageAlbumResult(false, "Speicherpfad ungültig.", HttpStatusCode: StatusCodes.Status500InternalServerError);
+        }
+
+        Directory.CreateDirectory(albumFullDir);
+
+        try
+        {
+            var coverImage = await ResolveCoverImageAsync(
+                request.CustomCoverBytes,
+                request.CoverImageUrl,
+                sessionPreviewCoverPath: null,
+                cleanTitle,
+                cleanArtist,
+                isRadio: false,
+                cancellationToken);
+
+            var coverDestPath = Path.Combine(albumFullDir, "cover.jpg");
+            await File.WriteAllBytesAsync(coverDestPath, coverImage.JpegBytes, cancellationToken);
+
+            var manifest = await ComputeDirectoryManifestAsync(albumFullDir, cancellationToken);
+            var totalBytes = manifest.Files.Sum(f => f.Size);
+            var folderSlug = await AllocateUniqueFolderSlugAsync(householdId, cleanArtist, cleanTitle, albumId, isRadio: false, cancellationToken);
+
+            var now = DateTimeOffset.UtcNow;
+            var album = new Album
+            {
+                Id = albumId,
+                HouseholdId = householdId,
+                FolderSlug = folderSlug,
+                MediaType = AlbumMediaType.Spotify,
+                Title = cleanTitle[..Math.Min(cleanTitle.Length, 300)],
+                Artist = cleanArtist[..Math.Min(cleanArtist.Length, 300)],
+                Audiobook = false,
+                SpotifyUri = normalizedUri,
+                StationsJson = "[]",
+                TracksJson = "[]",
+                CoverStorageKey = LibraryService.GetAlbumCoverRelativeKey(householdId, albumId),
+                ManifestJson = JsonSerializer.Serialize(manifest, DeviceJsonOptions.SnakeCase),
+                TotalBytes = totalBytes,
+                MetaVersion = 1,
+                ContentVersion = 1,
+                CreatedAt = now,
+                UpdatedAt = now
+            };
+
+            var committed = await _quotaService.CommitAlbumAsync(album, releaseUploadSessionId: null, cancellationToken);
+            if (!committed.Succeeded)
+            {
+                TryDeleteDirectoryQuietly(albumFullDir);
+                return new PackageAlbumResult(
+                    false,
+                    committed.ErrorMessage ?? "Speicherlimit überschritten.",
+                    HttpStatusCode: StatusCodes.Status409Conflict);
+            }
+
+            if (request.TargetDevices is { Count: > 0 })
+            {
+                foreach (var target in request.TargetDevices)
+                {
+                    await _libraryService.AssignAlbumToDeviceAsync(
+                        householdId,
+                        album.Id,
+                        target.DeviceId,
+                        target.TagId,
+                        target.ForceReassignTag,
+                        cancellationToken);
+                }
+            }
+            else
+            {
+                _eventBus.Publish(new LibraryUpdatedEvent(householdId, Guid.Empty, album.Id, now));
+            }
+
+            return new PackageAlbumResult(
+                true,
+                $"Spotify-Kachel „{album.Title}“ wurde angelegt.",
+                AlbumId: album.Id,
+                TotalBytes: totalBytes,
+                HttpStatusCode: StatusCodes.Status200OK);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            TryDeleteDirectoryQuietly(albumFullDir);
+            _logger.LogWarning(ex, "Failed to create spotify album '{Title}'", cleanTitle);
+            return new PackageAlbumResult(
+                false,
+                $"Spotify-Kachel konnte nicht angelegt werden: {ex.Message}",
                 HttpStatusCode: StatusCodes.Status400BadRequest);
         }
     }

@@ -32,6 +32,7 @@ builder.Services.Configure<DatabaseOptions>(builder.Configuration.GetSection(Dat
 builder.Services.Configure<StorageOptions>(builder.Configuration.GetSection(StorageOptions.SectionName));
 builder.Services.Configure<MediaOptions>(builder.Configuration.GetSection(MediaOptions.SectionName));
 builder.Services.Configure<SetupOptions>(builder.Configuration.GetSection(SetupOptions.SectionName));
+builder.Services.Configure<SpotifyOptions>(builder.Configuration.GetSection(SpotifyOptions.SectionName));
 
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
@@ -67,6 +68,7 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddHttpClient();
 builder.Services.AddHttpClient(RadioBrowserProvider.HttpClientName);
 builder.Services.AddHttpClient(CoverLookupService.HttpClientName);
+builder.Services.AddHttpClient(SpotifyMetadataService.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(10));
 builder.Services.AddSingleton<IDeviceEventBus, DeviceEventBus>();
 builder.Services.AddSingleton<IDeviceConnectionManager, DeviceConnectionManager>();
 builder.Services.AddSingleton<DeviceWebSocketHandler>();
@@ -88,6 +90,7 @@ builder.Services.AddScoped<IDeviceOtaService, DeviceOtaService>();
 builder.Services.AddScoped<IDeviceBackgroundService, DeviceBackgroundService>();
 builder.Services.AddScoped<IBackupService, BackupService>();
 builder.Services.AddScoped<IRadioBrowserProvider, RadioBrowserProvider>();
+builder.Services.AddScoped<ISpotifyMetadataService, SpotifyMetadataService>();
 builder.Services.AddScoped<ICoverLookupService, CoverLookupService>();
 builder.Services.AddScoped<IReplayGainService, ReplayGainService>();
 builder.Services.AddScoped<IUploadInspectService, UploadInspectService>();

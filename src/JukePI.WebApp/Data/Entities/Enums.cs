@@ -9,7 +9,8 @@ public enum HouseholdRole
 public enum AlbumMediaType
 {
     Album,
-    Radio
+    Radio,
+    Spotify
 }
 
 public enum DeviceAlbumSyncStatus

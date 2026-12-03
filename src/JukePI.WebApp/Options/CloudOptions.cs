@@ -146,3 +146,15 @@ public sealed class SetupOptions
     /// <summary>Maximum number of concurrent active (unconsumed, unrevoked, unexpired) tokens per household.</summary>
     public int MaxActiveTokensPerHousehold { get; set; } = 5;
 }
+
+public sealed class SpotifyOptions
+{
+    public const string SectionName = "Spotify";
+
+    public string ClientId { get; set; } = string.Empty;
+    public string ClientSecret { get; set; } = string.Empty;
+
+    public bool IsWebApiConfigured =>
+        !string.IsNullOrWhiteSpace(ClientId) &&
+        !string.IsNullOrWhiteSpace(ClientSecret);
+}

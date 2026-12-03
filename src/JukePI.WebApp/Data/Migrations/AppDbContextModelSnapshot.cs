@@ -123,6 +123,10 @@ namespace JukePI.WebApp.Data.Migrations
                     b.Property<int>("MetaVersion")
                         .HasColumnType("integer");
 
+                    b.Property<string>("SpotifyUri")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
                     b.Property<string>("StationsJson")
                         .IsRequired()
                         .ValueGeneratedOnAdd()

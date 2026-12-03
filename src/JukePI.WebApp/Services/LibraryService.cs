@@ -480,6 +480,18 @@ public sealed class LibraryService : ILibraryService
                 album.StreamUrl = validStations[0].StreamUrl;
             }
         }
+        else if (album.MediaType == AlbumMediaType.Spotify)
+        {
+            album.Audiobook = false;
+            if (!string.IsNullOrWhiteSpace(input.SpotifyUri))
+            {
+                if (!SpotifyUtils.TryNormalizeUri(input.SpotifyUri, out var normalizedUri))
+                {
+                    return new LibraryOperationResult(false, "Bitte gib einen gültigen Spotify-Album- oder Playlist-Link ein.");
+                }
+                album.SpotifyUri = normalizedUri;
+            }
+        }
         else
         {
             album.Audiobook = input.Audiobook;
@@ -979,12 +991,21 @@ public sealed class LibraryService : ILibraryService
             ["tag_id"] = link.TagId ?? string.Empty,
             ["titel"] = album.Title,
             ["interpret"] = album.Artist,
-            ["type"] = album.MediaType == AlbumMediaType.Radio ? "radio" : "album",
+            ["type"] = album.MediaType switch
+            {
+                AlbumMediaType.Radio => "radio",
+                AlbumMediaType.Spotify => "spotify",
+                _ => "album"
+            },
             ["meta_version"] = album.MetaVersion,
             ["content_version"] = album.ContentVersion
         };
 
-        if (album.MediaType == AlbumMediaType.Radio)
+        if (album.MediaType == AlbumMediaType.Spotify)
+        {
+            doc["spotify_uri"] = album.SpotifyUri ?? string.Empty;
+        }
+        else if (album.MediaType == AlbumMediaType.Radio)
         {
             var stations = RadioStationDto.ParseList(album.StationsJson);
             doc["stream_url"] = !string.IsNullOrWhiteSpace(album.StreamUrl)
@@ -1092,6 +1113,7 @@ public sealed class LibraryService : ILibraryService
             Stations: RadioStationDto.ParseList(album.StationsJson),
             CreatedAt: album.CreatedAt,
             UpdatedAt: album.UpdatedAt,
-            Assignments: assignments);
+            Assignments: assignments,
+            SpotifyUri: album.SpotifyUri);
     }
 }
