@@ -154,6 +154,31 @@ public sealed class LibraryScanner
                 };
             }
 
+            if (rawType == "spotify")
+            {
+                var rawSpotifyUri = TryGetString(root, "spotify_uri");
+                if (!SpotifyUtils.TryNormalizeUri(rawSpotifyUri, out var spotifyUri))
+                    return null;
+
+                return new Album
+                {
+                    TagId = tagId,
+                    Titel = titel,
+                    Interpret = interpret,
+                    Files = [],
+                    Cover = coverPath,
+                    Path = albumDir,
+                    Audiobook = false,
+                    SavedTrackIndex = 0,
+                    SavedTimePos = 0.0,
+                    MediaType = "spotify",
+                    SpotifyUri = spotifyUri,
+                    AlbumId = albumId,
+                    MetaVersion = metaVersion,
+                    ContentVersion = contentVersion
+                };
+            }
+
             var audioFiles = CollectAudioFiles(albumDir);
             if (audioFiles.Count == 0)
                 return null;
@@ -517,7 +542,7 @@ public sealed class LibraryScanner
 
             var hasCover = !string.IsNullOrEmpty(album.Cover) && File.Exists(album.Cover);
             long totalBytes = 0;
-            if (!album.IsRadio)
+            if (!album.IsRadio && !album.IsSpotify)
             {
                 foreach (var filePath in album.Files)
                 {
@@ -533,7 +558,7 @@ public sealed class LibraryScanner
                 try { totalBytes += new FileInfo(album.Cover).Length; } catch { }
             }
 
-            var trackCount = album.IsRadio ? 0 : (album.Tracks.Count > 0 ? album.Tracks.Count : album.Files.Count);
+            var trackCount = (album.IsRadio || album.IsSpotify) ? 0 : (album.Tracks.Count > 0 ? album.Tracks.Count : album.Files.Count);
             var stationCount = album.IsRadio ? album.Stations.Count : 0;
             if (album.IsRadio && stationCount == 0 && !string.IsNullOrEmpty(album.StreamUrl))
                 stationCount = 1;
@@ -544,8 +569,8 @@ public sealed class LibraryScanner
                 Folder = folder,
                 Titel = string.IsNullOrWhiteSpace(album.Titel) ? folder : album.Titel.Trim(),
                 Interpret = album.Interpret.Trim(),
-                MediaType = album.IsRadio ? "radio" : "album",
-                Audiobook = album.Audiobook && !album.IsRadio,
+                MediaType = album.IsSpotify ? "spotify" : (album.IsRadio ? "radio" : "album"),
+                Audiobook = album.Audiobook && !album.IsRadio && !album.IsSpotify,
                 TagId = album.TagId.Trim(),
                 TrackCount = trackCount,
                 StationCount = stationCount,

@@ -38,7 +38,8 @@ public sealed partial class OtaUpdater
         InstalledBundleSha256Filename,
         "uninstall.sh",
         "assets",
-        "scripts"
+        "scripts",
+        "spotify"
     };
 
     [GeneratedRegex("^[0-9a-f]{64}$")]

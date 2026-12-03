@@ -96,6 +96,7 @@ public sealed class Album
     public double SavedTimePos { get; set; }
     public string MediaType { get; set; } = "album";
     public string? StreamUrl { get; set; }
+    public string? SpotifyUri { get; set; }
     public List<RadioStationDto> Stations { get; set; } = [];
     public List<AlbumTrackDto> Tracks { get; set; } = [];
     public string AlbumId { get; set; } = string.Empty;
@@ -103,11 +104,14 @@ public sealed class Album
     public int ContentVersion { get; set; } = 1;
 
     public bool IsRadio => string.Equals(MediaType, "radio", StringComparison.OrdinalIgnoreCase);
+    public bool IsSpotify => string.Equals(MediaType, "spotify", StringComparison.OrdinalIgnoreCase);
     public bool IsMultiStation => IsRadio && Stations.Count > 1;
-    public int ItemCount => IsRadio
-        ? (Stations.Count > 0 ? Stations.Count : (!string.IsNullOrEmpty(StreamUrl) ? 1 : 0))
-        : (Tracks.Count > 0 ? Tracks.Count : Files.Count);
-    public bool HasTrackList => ItemCount > 1;
+    public int ItemCount => IsSpotify
+        ? 0
+        : IsRadio
+            ? (Stations.Count > 0 ? Stations.Count : (!string.IsNullOrEmpty(StreamUrl) ? 1 : 0))
+            : (Tracks.Count > 0 ? Tracks.Count : Files.Count);
+    public bool HasTrackList => !IsSpotify && ItemCount > 1;
     public bool Assigned => !string.IsNullOrWhiteSpace(TagId);
 
     public ActiveAlbumStatusDto ToActiveStatusDto() => new()

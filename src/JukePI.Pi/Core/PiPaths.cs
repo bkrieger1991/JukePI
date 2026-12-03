@@ -176,6 +176,37 @@ public static class PiPaths
         return !string.IsNullOrWhiteSpace(env) ? env.Trim() : Path.Combine(ResolveAssetsDir(), "piper");
     }
 
+    public static string ResolveSpotifyDir()
+    {
+        var env = Environment.GetEnvironmentVariable("JUKEPI_SPOTIFY_DIR");
+        return !string.IsNullOrWhiteSpace(env) ? Path.TrimEndingDirectorySeparator(Path.GetFullPath(env.Trim())) : Path.Combine(ResolveAppDir(), "spotify");
+    }
+
+    public static string? ResolveSpotifyBinaryPath(string? configuredPath = null)
+    {
+        var binName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "go-librespot.exe" : "go-librespot";
+        var candidates = new List<string?>
+        {
+            Environment.GetEnvironmentVariable("JUKEPI_SPOTIFY_BIN"),
+            configuredPath,
+            RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? null : "/usr/local/bin/go-librespot",
+            Path.Combine(ResolveSpotifyDir(), binName),
+            Path.Combine(ResolveAppDir(), binName)
+        };
+
+        foreach (var candidate in candidates)
+        {
+            if (string.IsNullOrWhiteSpace(candidate))
+                continue;
+
+            var trimmed = candidate.Trim();
+            if (File.Exists(trimmed))
+                return Path.GetFullPath(trimmed);
+        }
+
+        return null;
+    }
+
     public static IReadOnlyList<string> ResolveDayMascotPaths() => ResolveAssetPaths("idle-screen-day.jpg");
 
     public static IReadOnlyList<string> ResolveEveningMascotPaths() => ResolveAssetPaths("idle-screen-evening.jpg");
