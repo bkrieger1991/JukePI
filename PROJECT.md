@@ -61,13 +61,14 @@ All shared DTOs, JSON serializer conventions, WebSocket protocol constants (`Dev
 JoniBox/                                   # Solution: JukePI.slnx (product name: JukePI)
 ├── src/
 │   ├── JukePI.Pi/                         # Raspberry Pi .NET 10 + Avalonia 11.2.5 Kiosk App
-│   │   ├── JukePI.Pi.csproj               # <Version>3.6.0</Version> (single source of truth)
+│   │   ├── JukePI.Pi.csproj               # <Version>3.7.0</Version> (single source of truth)
 │   │   ├── Program.cs                     # Entry point (--windowed, --sim/--mock-rfid, --no-sim)
 │   │   ├── App.axaml(.cs)                 # Composition root: services, hardware/sim RFID, UI lifetime
 │   │   ├── Core/
 │   │   │   ├── PiPaths.cs                 # PiVersion, FHS path resolution (/opt/jukepi, /var/lib/jukepi), WriteTextAtomic
 │   │   │   ├── ConfigManager.cs           # Validated DeviceConfigDto, deep-merge updates, atomic config.json save
-│   │   │   ├── StateMachine.cs            # Deterministic ScreenMode FSM, playback/browse/bedtime/sleep-timer/alarm/announcement lifecycle
+│   │   │   ├── StateMachine.cs            # Deterministic ScreenMode FSM, playback/browse/bedtime/sleep-trainer/sleep-timer/alarm/announcement lifecycle
+│   │   │   ├── SleepTrainerScheduler.cs   # ISleepTrainerScheduler: weekday/weekend phase evaluation (Off/Night/PreWake/WakeOk), color & dim math
 │   │   │   ├── SleepTimerService.cs       # ISleepTimerService: in-memory wall-clock countdown + linear fade-out
 │   │   │   ├── IPlaybackBackend.cs        # Backend-agnostic playback contract + PlaybackStatus record
 │   │   │   ├── MpvPlaybackBackend.cs      # mpv Unix IPC backend (ReplayGain, radio leveling, StateChanged)
@@ -99,8 +100,8 @@ JoniBox/                                   # Solution: JukePI.slnx (product name
 │   │       ├── PiUiStrings.cs             # Centralized German UI strings for Pi views
 │   │       ├── ViewModels/                # MainViewModel, LibraryBrowserViewModel, RfidSimulatorViewModel
 │   │       └── Views/                     # MainWindow, PairingView, IdleView, LibraryBrowserView, PlayerView,
-│   │                                      # UnknownTagView, ErrorView, AlarmOverlayView, AnnouncementOverlayView,
-│   │                                      # TrackListOverlayView, SleepTimerOverlayView, RfidSimulatorWindow
+│   │                                      # SleepTrainerView, UnknownTagView, ErrorView, AlarmOverlayView,
+│   │                                      # AnnouncementOverlayView, TrackListOverlayView, SleepTimerOverlayView, RfidSimulatorWindow
 │   ├── JukePI.Shared/                     # Shared .NET 10 Contracts & Utilities
 │   │   ├── Dtos/                          # DeviceConfigDtos, ImporterDtos, LibraryDtos
 │   │   ├── Json/JukePIJsonOptions.cs      # Shared snake_case JSON serializer options
@@ -122,7 +123,8 @@ JoniBox/                                   # Solution: JukePI.slnx (product name
 │   │   │                                  # Announcement, Media, Upload, Importer, Backup
 │   │   ├── Services/                      # Pairing, Provisioning, Quota, SyncQueue, DeviceCommand, Alarm,
 │   │   │                                  # Announcement, Library, DeviceMediaImport, DeviceOta, DeviceBackground,
-│   │   │                                  # PiBundleProvider, CompanionToken, HouseholdInvite, Backup
+│   │   │                                  # PiBundleProvider, CompanionToken, HouseholdInvite, Backup,
+│   │   │                                  # SleepTimerUiStrings, DeviceSettingsUiStrings, SleepTrainerUiStrings
 │   │   ├── Media/                         # RadioBrowserProvider, UploadInspectService, MediaPackagerService,
 │   │   │                                  # CoverImageProcessor, CoverLookupService, ReplayGainService
 │   │   ├── Workers/StorageCleanupWorker.cs# Periodic cleanup (5 min) of expired blobs/sessions/tokens
@@ -130,7 +132,7 @@ JoniBox/                                   # Solution: JukePI.slnx (product name
 │   │   │   ├── Layout/                    # MainLayout, DeviceSelector, LoginPrompt, QuotaBar, JukePITheme (Theme/)
 │   │   │   ├── Pages/                     # Dashboard, Library, UploadAndRadio, Announce, Alarms, Pair,
 │   │   │   │                              # Invite, Setup, Login, Register, Error,
-│   │   │   │                              # Settings/{SettingsShell,BoxSettings,BackgroundsSettings,DeviceSettings,HouseholdSettings,ImporterSettings,BackupSettings}
+│   │   │   │                              # Settings/{SettingsShell,BoxSettings,SleepTrainerSettings,BackgroundsSettings,DeviceSettings,HouseholdSettings,ImporterSettings,BackupSettings}
 │   │   │   ├── Dialogs/                   # AlbumEditorDialog, TrackListEditor, RadioBuilder, NfcTagDialog,
 │   │   │   │                              # AlarmEditorDialog, BoxMediaImportDialog
 │   │   │   └── Shared/ImporterApiDocs.razor
@@ -147,9 +149,9 @@ JoniBox/                                   # Solution: JukePI.slnx (product name
 │       ├── Converters/ValueConverters.cs
 │       ├── Helpers/WindowDarkModeHelper.cs
 │       └── Themes/DarkTheme.xaml
-├── test/                                  # xUnit Test Suites (200 tests total)
-│   ├── JukePI.Pi.Test/                    # 59 tests (FSM, IPlaybackBackend/VolumeScaler/WASAPI, SleepTimer, LibraryBrowser, config, USB/SPI RFID, OTA, sync, announcements, alarms)
-│   ├── JukePI.WebApp.Test/                # 123 tests (SqliteDbFixture, multi-provider & concurrency, LocalAuth/OIDC, SleepTimer, TileToggle/Settings/RFID, Postgres CI suite)
+├── test/                                  # xUnit Test Suites (210 tests total)
+│   ├── JukePI.Pi.Test/                    # 66 tests (FSM, IPlaybackBackend/VolumeScaler/WASAPI, SleepTimer, SleepTrainer, LibraryBrowser, config, USB/SPI RFID, OTA, sync, announcements, alarms)
+│   ├── JukePI.WebApp.Test/                # 126 tests (SqliteDbFixture, multi-provider & concurrency, LocalAuth/OIDC, SleepTimer, SleepTrainer, TileToggle/Settings/RFID, Postgres CI suite)
 │   └── JukePI.DesktopImporter.Test/       # 18 tests (discovery providers, packaging, DPAPI/transport)
 ├── scripts/
 │   ├── bootstrap-pi.sh                    # 1-command Raspberry Pi installer fetched from Cloud /api/setup/bootstrap.sh
@@ -292,6 +294,21 @@ JoniBox/                                   # Solution: JukePI.slnx (product name
   },
   "ui": {
     "tiles_enabled": true
+  },
+  "sleep_trainer": {
+    "enabled": false,
+    "night_start": "20:00",
+    "wake_time": "07:00",
+    "weekend_night_start": "21:00",
+    "weekend_wake_time": "08:00",
+    "pre_wake_minutes": 0,
+    "green_duration_minutes": 60,
+    "night_color": "#D95B26",
+    "pre_wake_color": "#F5B041",
+    "wake_color": "#43B56C",
+    "night_brightness_percent": 25,
+    "show_clock": true,
+    "show_mascot": true
   }
 }
 ```
@@ -332,7 +349,7 @@ For web radio tiles (`"media_type": "radio"`), `tracks` is omitted and `"station
 
 ### 4.4 Deterministic State Machine & RFID (`Core/StateMachine.cs`, `Core/RfidService.cs`, `Core/SimulatedRfidReader.cs`)
 
-`ScreenMode` enum values: `Idle`, `LibraryBrowser`, `Playing`, `TagRemovedGrace`, `UnknownTag`, `Bedtime`, `Pairing`, `Error`.
+`ScreenMode` enum values: `Idle`, `LibraryBrowser`, `Playing`, `TagRemovedGrace`, `UnknownTag`, `Bedtime`, `SleepTrainer`, `Pairing`, `Error`.
 
 * **Unpaired Startup:** If `device_credentials.json` is absent (or revoked), enters `Pairing` and displays the 6-digit code + QR code (`PairingView`).
 * **Tile Mode vs. On-Device Browsing (`ui.tiles_enabled`):**
@@ -344,8 +361,9 @@ For web radio tiles (`"media_type": "radio"`), `tracks` is omitted and `"station
   * Tag removed while `Playing` → pauses playback and enters `TagRemovedGrace` for `grace_period_seconds` (default `10 s`). Placing the **same** tag back within grace resumes immediately without restart; timeout saves audiobook progress and returns to `Idle`.
   * Unknown tag placed → records `last_unknown_tag`, emits `UNKNOWN_TAG_SCANNED` to Cloud (so parents can one-tap assign it in the WebApp or Desktop Importer), and renders `UnknownTagView` with the normalized UID.
 * **Audiobook Checkpoints & Statistics:** Persists audiobook position every `5 s` (`AudiobookAutosaveIntervalSeconds = 5.0`), on pause/stop/track change, and resets to `(0, 0.0)` on natural album completion. `StatisticsManager` tracks play counts and listening duration in `statistics.json` and emits `STATISTICS_DELTA` / `PROGRESS_UPDATED` to Cloud.
-* **Bedtime (`usage_limits`):** Outside configured weekday/weekend windows, blocks playback, pauses active audio, and renders `Bedtime` (`assets/locked-screen.jpg`). Alarms with `bypass_bedtime: true` and parent announcements override bedtime.
-* **Display Sleep (`Core/DisplayManager.cs`):** Turns off display after `idle_timeout_seconds` when idle/bedtime via `wlopm`, `wlr-randr`, `xset dpms`, or `vcgencmd display_power`; wakes immediately on any touch/pointer event (`/dev/input/mice` or UI), RFID read, alarm, or announcement.
+* **Bedtime (`usage_limits`):** Outside configured weekday/weekend windows, blocks playback, pauses active audio, and renders `Bedtime` (`assets/locked-screen.jpg`) — or `SleepTrainer` when `sleep_trainer.enabled = true` and a phase is active. Alarms with `bypass_bedtime: true` and parent announcements override bedtime and the sleep trainer (`alarm > announcement > sleep trainer > bedtime`).
+* **Sleep Trainer / OK-to-Wake (`Core/SleepTrainerScheduler.cs`, `sleep_trainer`):** Disabled by default (`sleep_trainer.enabled = false`). Evaluates `Off` → `Night` → `PreWake` (optional) → `WakeOk` → `Off` across midnight using weekday/weekend schedules and configured `#RRGGBB` colors, plus temporary live previews triggered via `SLEEP_TRAINER_PREVIEW`. Reports `sleep_trainer_phase` and `sleep_trainer_preview_active` in `STATUS_SNAPSHOT`.
+* **Display Sleep (`Core/DisplayManager.cs`):** Turns off display after `idle_timeout_seconds` when idle/bedtime via `wlopm`, `wlr-randr`, `xset dpms`, or `vcgencmd display_power`; wakes immediately on any touch/pointer event (`/dev/input/mice` or UI), RFID read, alarm, or announcement. When Sleep Trainer is in an active phase (`Night`, `PreWake`, `WakeOk`, or preview), `DisplayManager` keeps the display awake so the night light remains visible instead of entering DPMS sleep.
 
 ### 4.5 Offline Alarms & Parent Announcements (`Core/AlarmManager.cs`, `Core/AnnouncementManager.cs`)
 
@@ -365,6 +383,7 @@ For web radio tiles (`"media_type": "radio"`), `tracks` is omitted and `"station
   * `IdleView`: Time-of-day background (`assets/idle-screen-day.jpg` during `[day_mascot_start, day_mascot_end)`, else `assets/idle-screen-evening.jpg`), clock/status badge (active when `ui.tiles_enabled = true`).
   * `LibraryBrowserView`: `800×480` touch cover grid with type filter buttons (`Alle`, `Alben`, `Hörbücher`, `Radio`), `DragScrollController` drag-scroll, and Page Up/Down rail (active when `ui.tiles_enabled = false`).
   * `PlayerView`: `340×340` album/station cover with dual-layer ambient glow, title/artist/ICY info, chapter/track progress bar, play/pause, prev/next (`±seek_step_seconds` or track/station switch), volume controls, moon sleep-timer button/badge (`SleepTimerOverlayView`), `TrackListOverlayView` trigger (`DragScrollController`), and `← Mediathek` back button (`CanReturnToBrowser`).
+  * `SleepTrainerView`: Fullscreen `800×480` color/motif screen (`Night` / `PreWake` / `WakeOk`) with portable Avalonia software dimming overlay (`night_brightness_percent`), optional large clock (`show_clock`) and icon (`show_mascot`), and `≥ 60 px` dismiss/browser buttons when previewing or in `WakeOk`.
   * `UnknownTagView` / `ErrorView` / `AlarmOverlayView` / `AnnouncementOverlayView` / `SleepTimerOverlayView`: Kid-friendly German prompts, normalized tag UID display, and fullscreen touch overlays (`≥ 60×60 px` targets).
 * **Dynamic Cover Colors (`UI/AmbientTheme.cs`):** Downscales cover to `24×24`, bins HSV hues (12 bins) weighted by saturation/value, clamps luminance and preserves high contrast (`BgTop`, `BgBottom`, `CardTint`, `AccentColor`, `CoverGlow`), caches palettes (LRU up to 12 entries), and smoothly blends transitions.
 
@@ -375,7 +394,7 @@ For web radio tiles (`"media_type": "radio"`), `tracks` is omitted and `"station
   * Connects outbound to `wss://<cloud>/ws/device` with `Authorization: Bearer jb_dev_...`.
   * Protocol v1 JSON envelope (`snake_case`, `DeviceEnvelope`): `{ "v": 1, "id": "<uuid>", "type": "COMMAND|EVENT|ACK", "action": "...", "ts": "<iso-utc>", "reply_to": null, "ok": true, "error": null, "payload": {} }`.
   * **Events (Pi → Cloud):** `DEVICE_HELLO` (includes `software_version`, `installed_bundle_sha256`, `alarm_sounds`, disk/WiFi stats, and `installed_albums` inventory), `STATUS_SNAPSHOT`, `HEARTBEAT`, `UNKNOWN_TAG_SCANNED`, `SYNC_PROGRESS`, `SYNC_JOB_RESULT`, `PROGRESS_UPDATED`, `STATISTICS_DELTA`, `ANNOUNCEMENT_REPLY`, `LOCAL_LIBRARY_INVENTORY`.
-  * **Commands (Cloud → Pi):** `SYNC_WAKEUP`, `SET_VOLUME`, `SET_SLEEP_TIMER`, `CANCEL_SLEEP_TIMER`, `APPLY_CONFIG`, `APPLY_ALARMS`, `ALARM_TEST`, `ALARM_SNOZE`, `ALARM_DISMISS`, `ANNOUNCE_TTS`, `ANNOUNCE_AUDIO`, `ANNOUNCE_DISMISS`, `RESET_ALBUM_PROGRESS`, `RESET_ALBUM_STATS`, `RESCAN_LIBRARY`, `SYSTEM_REBOOT`, `SYSTEM_RESTART_PLAYER`, `SYSTEM_SHUTDOWN`.
+  * **Commands (Cloud → Pi):** `SYNC_WAKEUP`, `SET_VOLUME`, `SET_SLEEP_TIMER`, `CANCEL_SLEEP_TIMER`, `SLEEP_TRAINER_PREVIEW`, `APPLY_CONFIG`, `APPLY_ALARMS`, `ALARM_TEST`, `ALARM_SNOZE`, `ALARM_DISMISS`, `ANNOUNCE_TTS`, `ANNOUNCE_AUDIO`, `ANNOUNCE_DISMISS`, `RESET_ALBUM_PROGRESS`, `RESET_ALBUM_STATS`, `RESCAN_LIBRARY`, `SYSTEM_REBOOT`, `SYSTEM_RESTART_PLAYER`, `SYSTEM_SHUTDOWN`.
   * Reconnects with exponential backoff (`1 s → 60 s`) and 20 s keepalive ping/pong. Receiving WebSocket close `4001` or HTTP `401` deletes `device_credentials.json` and transitions immediately to `PairingView`.
 * **Sync Manager (`SyncManager.cs`):**
   * Triggered on `DEVICE_HELLO` and `SYNC_WAKEUP`; polls `GET /api/device/sync/jobs` and processes jobs sequentially in server priority order.
@@ -517,8 +536,9 @@ dotnet ef migrations add <Name> --context SqliteAppDbContext --output-dir Data/M
   * `/upload` (`UploadAndRadio.razor`): Tab 1 local folder/multi-file chunked upload (`chunkedUploader.js`) with Stage-2 preview/cover lookup/M4B chapter split; Tab 2 curated German kids radio presets + `radio-browser.info` search + server-side stream test (`RadioBuilder.razor`).
   * `/announce` (`Announce.razor`): 5 German quick presets, custom TTS text, and browser voice recorder (`voiceRecorder.js`) with live announcement status & dismiss.
   * `/alarms` (`Alarms.razor` + `AlarmEditorDialog.razor`): Multi-alarm CRUD, weekday pills, sound selector (populated from `Device.AlarmSoundsJson`), live test/snooze/dismiss.
-  * `/settings` & `/settings/*` (`Settings/SettingsShell.razor` secondary left vertical menu + 6 routed subpages):
-    * `/settings` (`BoxSettings.razor`): Pi device config (`config.json`, including `ui.tiles_enabled`).
+  * `/settings` & `/settings/*` (`Settings/SettingsShell.razor` secondary left vertical menu + 7 routed subpages):
+    * `/settings` (`BoxSettings.razor`): Pi device config (`config.json`, including `ui.tiles_enabled` and `rfid` reader config).
+    * `/settings/sleep-trainer` (`SleepTrainerSettings.razor`): Sleep trainer / OK-to-Wake & night light settings (enable switch, weekday/weekend times, `MudColorPicker` phase colors, brightness slider, live visual preview, and `SLEEP_TRAINER_PREVIEW` box test).
     * `/settings/backgrounds` (`BackgroundsSettings.razor`): Custom `800×480` background & kiosk splash editor (`DeviceBackgroundService`).
     * `/settings/device` (`DeviceSettings.razor`): Device rename, library rescan, **OTA Software-Update** card (single box, all outdated boxes, force reinstall, cancel pending job, live progress), power/player controls, and unpair.
     * `/settings/household` (`HouseholdSettings.razor`): Household members, 24h invite links, quota bar, and local auth password change/reset.
@@ -552,12 +572,12 @@ Lightweight `.NET 10` WPF companion dedicated solely to online media discovery, 
 ### Local Verification Commands
 
 ```powershell
-# 1. Run entire solution test suite (200 tests total)
+# 1. Run entire solution test suite (210 tests total)
 dotnet test JukePI.slnx
 
 # Or run individual xUnit test suites:
-dotnet test test/JukePI.Pi.Test                  # 59 tests
-dotnet test test/JukePI.WebApp.Test              # 123 tests (SQLite/unit/integration; Postgres test skips unless JUKEPI_TEST_POSTGRES_CONNECTION is set)
+dotnet test test/JukePI.Pi.Test                  # 66 tests
+dotnet test test/JukePI.WebApp.Test              # 126 tests (SQLite/unit/integration; Postgres test skips unless JUKEPI_TEST_POSTGRES_CONNECTION is set)
 dotnet test test/JukePI.DesktopImporter.Test     # 18 tests
 
 # 2. Build Windows Desktop Media-Importer WPF app

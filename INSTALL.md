@@ -297,6 +297,8 @@ All kiosk appliance steps are automated idempotently by `./jukepi-install.sh` (o
    - Hides desktop icons (`pcmanfm`) and taskbars (`wayfire.ini`, `labwc/autostart`, `lxsession/LXDE-pi/autostart`) while setting `splash-screen.jpg` as wallpaper so the Plymouth → Desktop → Avalonia UI transition is seamless.
 4. **Systemd Service (`jukepi.service`):**
    - Installed and enabled automatically under `/etc/systemd/system/jukepi.service` (`WorkingDirectory=/opt/jukepi`, `ExecStart=/opt/jukepi/JukePI.Pi`). View live logs with `journalctl -u jukepi.service -f`.
+5. **Sleep Trainer / Night Light Display Dimming:**
+   - The optional Sleep Trainer / OK-to-Wake feature (disabled by default; configured under `/settings/sleep-trainer`) keeps the display awake during active `Night` / `PreWake` / `WakeOk` phases and dims the screen portably using an Avalonia software dimming overlay (`night_brightness_percent`). Hardware backlight brightness control varies by display model (HDMI vs. DSI) and is intentionally not required.
 
 #### Appliance Verification Checklist
 ```bash
