@@ -12,7 +12,8 @@ public enum LibraryBrowserFilter
     All,
     Album,
     Audiobook,
-    Radio
+    Radio,
+    Spotify
 }
 
 public sealed class LibraryBrowserItemViewModel
@@ -26,7 +27,8 @@ public sealed class LibraryBrowserItemViewModel
     public Bitmap? CoverBitmap { get; init; }
     public bool HasCoverImage => CoverBitmap is not null;
     public bool IsRadio => Album.IsRadio;
-    public bool IsAudiobook => Album.Audiobook && !Album.IsRadio;
+    public bool IsSpotify => Album.IsSpotify;
+    public bool IsAudiobook => Album.Audiobook && !Album.IsRadio && !Album.IsSpotify;
 }
 
 public sealed partial class LibraryBrowserViewModel : ObservableObject, IDisposable
@@ -42,18 +44,22 @@ public sealed partial class LibraryBrowserViewModel : ObservableObject, IDisposa
     private IReadOnlyList<Album> _lastEntries = [];
     private string _lastSignature = string.Empty;
     private LibraryBrowserFilter _lastAppliedFilter = (LibraryBrowserFilter)(-1);
+    private bool _lastSpotifyEnabled;
 
     [ObservableProperty] private LibraryBrowserFilter _selectedFilter = LibraryBrowserFilter.All;
+    [ObservableProperty] private bool _isSpotifyEnabled;
     [ObservableProperty] private bool _hasItems;
     [ObservableProperty] private string _emptyStateText = PiUiStrings.BrowserEmptyLibrary;
     [ObservableProperty] private IBrush _allFilterBrush = ActiveFilterBrush;
     [ObservableProperty] private IBrush _albumFilterBrush = InactiveFilterBrush;
     [ObservableProperty] private IBrush _audiobookFilterBrush = InactiveFilterBrush;
     [ObservableProperty] private IBrush _radioFilterBrush = InactiveFilterBrush;
+    [ObservableProperty] private IBrush _spotifyFilterBrush = InactiveFilterBrush;
     [ObservableProperty] private IBrush _allFilterBorderBrush = ActiveFilterBorderBrush;
     [ObservableProperty] private IBrush _albumFilterBorderBrush = InactiveFilterBorderBrush;
     [ObservableProperty] private IBrush _audiobookFilterBorderBrush = InactiveFilterBorderBrush;
     [ObservableProperty] private IBrush _radioFilterBorderBrush = InactiveFilterBorderBrush;
+    [ObservableProperty] private IBrush _spotifyFilterBorderBrush = InactiveFilterBorderBrush;
 
     public ObservableCollection<LibraryBrowserItemViewModel> Items { get; } = [];
 
@@ -63,20 +69,30 @@ public sealed partial class LibraryBrowserViewModel : ObservableObject, IDisposa
         _onUserActivity = onUserActivity ?? (() => { });
     }
 
-    public void Refresh(IReadOnlyList<Album> entries)
+    public void Refresh(IReadOnlyList<Album> entries, bool spotifyEnabled = false)
     {
         _lastEntries = entries;
+        IsSpotifyEnabled = spotifyEnabled;
+        if (!spotifyEnabled && SelectedFilter == LibraryBrowserFilter.Spotify)
+            SelectedFilter = LibraryBrowserFilter.All;
+
         var signature = BuildSignature(entries);
         if (string.Equals(signature, _lastSignature, StringComparison.Ordinal) &&
-            _lastAppliedFilter == SelectedFilter)
+            _lastAppliedFilter == SelectedFilter &&
+            _lastSpotifyEnabled == spotifyEnabled)
         {
             return;
         }
 
         _lastSignature = signature;
         _lastAppliedFilter = SelectedFilter;
+        _lastSpotifyEnabled = spotifyEnabled;
 
-        var filtered = entries
+        var visibleEntries = spotifyEnabled
+            ? entries
+            : entries.Where(a => !a.IsSpotify).ToList();
+
+        var filtered = visibleEntries
             .Where(MatchesFilter)
             .OrderBy(a => a.Titel, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(a => a.Interpret, StringComparer.CurrentCultureIgnoreCase)
@@ -86,10 +102,12 @@ public sealed partial class LibraryBrowserViewModel : ObservableObject, IDisposa
         foreach (var album in filtered)
         {
             var cover = GetOrLoadCover(album.Cover);
-            var badge = album.IsRadio
-                ? PiUiStrings.BrowserBadgeRadio
-                : (album.Audiobook ? PiUiStrings.BrowserBadgeAudiobook : PiUiStrings.BrowserBadgeAlbum);
-            var icon = album.IsRadio ? "📻" : (album.Audiobook ? "🎧" : "💿");
+            var badge = album.IsSpotify
+                ? PiUiStrings.BrowserBadgeSpotify
+                : album.IsRadio
+                    ? PiUiStrings.BrowserBadgeRadio
+                    : (album.Audiobook ? PiUiStrings.BrowserBadgeAudiobook : PiUiStrings.BrowserBadgeAlbum);
+            var icon = album.IsSpotify ? "🎵" : (album.IsRadio ? "📻" : (album.Audiobook ? "🎧" : "💿"));
 
             Items.Add(new LibraryBrowserItemViewModel
             {
@@ -104,7 +122,7 @@ public sealed partial class LibraryBrowserViewModel : ObservableObject, IDisposa
         }
 
         HasItems = Items.Count > 0;
-        EmptyStateText = entries.Count == 0
+        EmptyStateText = visibleEntries.Count == 0
             ? PiUiStrings.BrowserEmptyLibrary
             : PiUiStrings.BrowserEmptyFilter;
 
@@ -117,7 +135,7 @@ public sealed partial class LibraryBrowserViewModel : ObservableObject, IDisposa
     {
         _onUserActivity();
         SelectedFilter = filter;
-        Refresh(_lastEntries);
+        Refresh(_lastEntries, IsSpotifyEnabled);
     }
 
     [RelayCommand]
@@ -133,6 +151,9 @@ public sealed partial class LibraryBrowserViewModel : ObservableObject, IDisposa
     private void SelectRadioFilter() => SetFilter(LibraryBrowserFilter.Radio);
 
     [RelayCommand]
+    private void SelectSpotifyFilter() => SetFilter(LibraryBrowserFilter.Spotify);
+
+    [RelayCommand]
     private void SelectItem(LibraryBrowserItemViewModel? item)
     {
         if (item is null) return;
@@ -142,9 +163,10 @@ public sealed partial class LibraryBrowserViewModel : ObservableObject, IDisposa
 
     private bool MatchesFilter(Album album) => SelectedFilter switch
     {
-        LibraryBrowserFilter.Album => !album.IsRadio && !album.Audiobook,
-        LibraryBrowserFilter.Audiobook => !album.IsRadio && album.Audiobook,
+        LibraryBrowserFilter.Album => !album.IsRadio && !album.IsSpotify && !album.Audiobook,
+        LibraryBrowserFilter.Audiobook => !album.IsRadio && !album.IsSpotify && album.Audiobook,
         LibraryBrowserFilter.Radio => album.IsRadio,
+        LibraryBrowserFilter.Spotify => album.IsSpotify,
         _ => true
     };
 
@@ -154,11 +176,13 @@ public sealed partial class LibraryBrowserViewModel : ObservableObject, IDisposa
         AlbumFilterBrush = SelectedFilter == LibraryBrowserFilter.Album ? ActiveFilterBrush : InactiveFilterBrush;
         AudiobookFilterBrush = SelectedFilter == LibraryBrowserFilter.Audiobook ? ActiveFilterBrush : InactiveFilterBrush;
         RadioFilterBrush = SelectedFilter == LibraryBrowserFilter.Radio ? ActiveFilterBrush : InactiveFilterBrush;
+        SpotifyFilterBrush = SelectedFilter == LibraryBrowserFilter.Spotify ? ActiveFilterBrush : InactiveFilterBrush;
 
         AllFilterBorderBrush = SelectedFilter == LibraryBrowserFilter.All ? ActiveFilterBorderBrush : InactiveFilterBorderBrush;
         AlbumFilterBorderBrush = SelectedFilter == LibraryBrowserFilter.Album ? ActiveFilterBorderBrush : InactiveFilterBorderBrush;
         AudiobookFilterBorderBrush = SelectedFilter == LibraryBrowserFilter.Audiobook ? ActiveFilterBorderBrush : InactiveFilterBorderBrush;
         RadioFilterBorderBrush = SelectedFilter == LibraryBrowserFilter.Radio ? ActiveFilterBorderBrush : InactiveFilterBorderBrush;
+        SpotifyFilterBorderBrush = SelectedFilter == LibraryBrowserFilter.Spotify ? ActiveFilterBorderBrush : InactiveFilterBorderBrush;
     }
 
     private Bitmap? GetOrLoadCover(string? coverPath)

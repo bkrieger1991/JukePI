@@ -22,12 +22,26 @@ public static class PiUiStrings
     public const string BrowserFilterAlbums = "Alben";
     public const string BrowserFilterAudiobooks = "Hörbücher";
     public const string BrowserFilterRadio = "Radio";
+    public const string BrowserFilterSpotify = "Spotify";
     public const string BrowserEmptyLibrary = "Noch keine Inhalte auf der Box.";
     public const string BrowserEmptyFilter = "Keine Inhalte in dieser Kategorie.";
     public const string BrowserBackButton = "←  Mediathek";
     public const string BrowserBadgeAlbum = "Album";
     public const string BrowserBadgeAudiobook = "Hörbuch";
     public const string BrowserBadgeRadio = "Radio";
+    public const string BrowserBadgeSpotify = "Spotify";
+
+    public const string SpotifyDisabledError = "Spotify ist in den Einstellungen ausgeschaltet.";
+    public const string SpotifyNotLinkedError = "Spotify ist noch nicht mit einem Konto verbunden. Bitte in der App verbinden.";
+    public const string SpotifyOfflineError = "Spotify konnte nicht gestartet werden. Besteht eine Internetverbindung?";
+    public const string SpotifyLinkingTitle = "Mit Spotify verbinden";
+    public const string SpotifyLinkingCancelButton = "Abbrechen";
+
+    public static string FormatSpotifyLinkingInstruction(string deviceName)
+        => $"Öffne die Spotify-App auf deinem Smartphone, spiele etwas ab und wähle bei „Geräte“ die Box „{deviceName}“ aus.";
+
+    public static string FormatSpotifyLinkingCountdown(string formattedRemaining)
+        => $"Verbindungsmodus noch {formattedRemaining} aktiv";
 
     public const string SleepTrainerNightTitle = "Schlafenszeit";
     public const string SleepTrainerNightSubtitle = "Schlaf gut! Es ist noch Nacht.";

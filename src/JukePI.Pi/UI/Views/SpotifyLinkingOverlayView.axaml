@@ -1,0 +1,69 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:JukePI.Pi.UI.ViewModels"
+             xmlns:ui="using:JukePI.Pi.UI"
+             x:Class="JukePI.Pi.UI.Views.SpotifyLinkingOverlayView"
+             x:DataType="vm:MainViewModel"
+             Width="800" Height="480"
+             Background="#E60B1117">
+    <Border Width="620"
+            CornerRadius="24"
+            Background="#161C26"
+            BorderBrush="#1DB954"
+            BorderThickness="2"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            Padding="32">
+        <StackPanel Spacing="18" HorizontalAlignment="Center">
+            <Border Width="72" Height="72"
+                    CornerRadius="36"
+                    Background="#143A23"
+                    BorderBrush="#1DB954"
+                    BorderThickness="2"
+                    HorizontalAlignment="Center">
+                <TextBlock Text="🎵"
+                           FontSize="34"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center" />
+            </Border>
+
+            <TextBlock Text="{x:Static ui:PiUiStrings.SpotifyLinkingTitle}"
+                       FontSize="28"
+                       FontWeight="Bold"
+                       Foreground="#FFFFFF"
+                       HorizontalAlignment="Center" />
+
+            <TextBlock Text="{Binding SpotifyLinkingInstruction}"
+                       FontSize="18"
+                       Foreground="#D4E2F2"
+                       TextWrapping="Wrap"
+                       TextAlignment="Center"
+                       MaxWidth="540" />
+
+            <Border CornerRadius="12"
+                    Background="#11291B"
+                    BorderBrush="#1E5E38"
+                    BorderThickness="1"
+                    Padding="16,10"
+                    HorizontalAlignment="Center">
+                <TextBlock Text="{Binding SpotifyLinkingCountdown}"
+                           FontSize="18"
+                           FontWeight="SemiBold"
+                           Foreground="#6EE79D"
+                           HorizontalAlignment="Center" />
+            </Border>
+
+            <Button Classes="touch-btn"
+                    Width="240" Height="64"
+                    CornerRadius="16"
+                    Background="#2B2129"
+                    BorderBrush="#A64657"
+                    BorderThickness="1.5"
+                    Foreground="#FFDCE2"
+                    FontSize="20"
+                    HorizontalAlignment="Center"
+                    Content="{x:Static ui:PiUiStrings.SpotifyLinkingCancelButton}"
+                    Command="{Binding CancelSpotifyLinkingCommand}" />
+        </StackPanel>
+    </Border>
+</UserControl>

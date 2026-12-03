@@ -132,6 +132,14 @@ public sealed class App : Application
         var alarmManager = new AlarmManager();
         var announcementManager = new AnnouncementManager();
         var statisticsManager = new StatisticsManager();
+        var spotifyProcessManager = new SpotifyProcessManager();
+        var spotifyDaemonClient = new GoLibrespotClient();
+        var spotifyBackend = new SpotifyPlaybackBackend(
+            spotifyProcessManager,
+            spotifyDaemonClient,
+            startupVolume: cfg.Volume.StartupVolume,
+            maxHardwareLimit: cfg.Volume.MaxHardwareLimit,
+            normalizationConfig: cfg.AudioNormalization);
 
         var stateMachine = new StateMachine(
             configManager,
@@ -140,7 +148,8 @@ public sealed class App : Application
             displayManager,
             statisticsManager,
             alarmManager,
-            announcementManager);
+            announcementManager,
+            spotifyBackend: spotifyBackend);
 
         var credentialsStore = new CredentialsStore();
         var commandHandler = new CommandHandler(
@@ -185,6 +194,7 @@ public sealed class App : Application
             configManager,
             libraryScanner,
             playbackBackend,
+            spotifyBackend,
             displayManager,
             stateMachine,
             syncManager,
@@ -208,6 +218,7 @@ public sealed class App : Application
         public ConfigManager ConfigManager { get; }
         public LibraryScanner LibraryScanner { get; }
         public IPlaybackBackend PlaybackBackend { get; }
+        public SpotifyPlaybackBackend SpotifyBackend { get; }
         public DisplayManager DisplayManager { get; }
         public StateMachine StateMachine { get; }
         public SyncManager SyncManager { get; }
@@ -219,6 +230,7 @@ public sealed class App : Application
             ConfigManager configManager,
             LibraryScanner libraryScanner,
             IPlaybackBackend playbackBackend,
+            SpotifyPlaybackBackend spotifyBackend,
             DisplayManager displayManager,
             StateMachine stateMachine,
             SyncManager syncManager,
@@ -229,6 +241,7 @@ public sealed class App : Application
             ConfigManager = configManager;
             LibraryScanner = libraryScanner;
             PlaybackBackend = playbackBackend;
+            SpotifyBackend = spotifyBackend;
             DisplayManager = displayManager;
             StateMachine = stateMachine;
             SyncManager = syncManager;
@@ -240,6 +253,7 @@ public sealed class App : Application
         public void StartAll()
         {
             PlaybackBackend.Start();
+            SpotifyBackend.Start();
             CloudClient.Start();
             RfidService.Start();
         }
@@ -250,6 +264,7 @@ public sealed class App : Application
             RfidService.Stop();
             CloudClient.Stop();
             StateMachine.Shutdown();
+            SpotifyBackend.Dispose();
             PlaybackBackend.StopBackend();
             DisplayManager.Dispose();
         }

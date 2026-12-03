@@ -104,6 +104,9 @@ public sealed partial class CommandHandler
                 DeviceActions.SystemRestartPlayer => ScheduleSystemCommand(["sudo", "-n", "systemctl", "restart", "jukepi.service"], "restart_player"),
                 DeviceActions.SystemShutdown => ScheduleSystemCommand(["sudo", "-n", "shutdown", "-h", "now"], "shutdown"),
                 DeviceActions.SleepTrainerPreview => HandleSleepTrainerPreview(payload),
+                DeviceActions.SpotifyStartLinking => HandleSpotifyStartLinking(payload),
+                DeviceActions.SpotifyCancelLinking => HandleSpotifyCancelLinking(),
+                DeviceActions.SpotifyDisconnect => HandleSpotifyDisconnect(),
                 _ => null
             };
 
@@ -114,7 +117,8 @@ public sealed partial class CommandHandler
                 DeviceActions.AnnounceTts or DeviceActions.AnnounceAudio or DeviceActions.AnnounceDismiss or
                 DeviceActions.RescanLibrary or DeviceActions.ResetAlbumProgress or DeviceActions.ResetAlbumStats or
                 DeviceActions.SyncWakeup or DeviceActions.SystemReboot or DeviceActions.SystemRestartPlayer or
-                DeviceActions.SystemShutdown or DeviceActions.SleepTrainerPreview))
+                DeviceActions.SystemShutdown or DeviceActions.SleepTrainerPreview or
+                DeviceActions.SpotifyStartLinking or DeviceActions.SpotifyCancelLinking or DeviceActions.SpotifyDisconnect))
             {
                 return DeviceEnvelope.CreateAck(command.Id, action, ok: false, error: $"Unsupported command action: {action}");
             }
@@ -195,6 +199,58 @@ public sealed partial class CommandHandler
             phase = StateMachine.SleepTrainerScheduler.ToProtocolString(activePhase),
             preview_active = activePhase != SleepPhase.Off,
             duration_seconds = activePhase == SleepPhase.Off ? 0 : durationSeconds
+        };
+    }
+
+    private object HandleSpotifyStartLinking(JsonElement payload)
+    {
+        int? timeoutSeconds = null;
+        if (payload.ValueKind == JsonValueKind.Object &&
+            payload.TryGetProperty("timeout_seconds", out var el) &&
+            el.ValueKind == JsonValueKind.Number &&
+            el.TryGetInt32(out var parsed))
+        {
+            timeoutSeconds = parsed;
+        }
+
+        if (!StateMachine.StartSpotifyLinking(timeoutSeconds))
+        {
+            var status = StateMachine.GetSpotifyStatus();
+            throw new InvalidOperationException(status.ErrorMessage ?? "Spotify-Verknüpfung konnte nicht gestartet werden.");
+        }
+
+        EmitStatusSnapshot();
+        var updated = StateMachine.GetSpotifyStatus();
+        return new
+        {
+            link_state = updated.LinkState,
+            linking_remaining_seconds = updated.LinkingRemainingSeconds,
+            enabled = updated.Enabled,
+            binary_installed = updated.BinaryInstalled
+        };
+    }
+
+    private object HandleSpotifyCancelLinking()
+    {
+        StateMachine.CancelSpotifyLinking();
+        EmitStatusSnapshot();
+        var updated = StateMachine.GetSpotifyStatus();
+        return new
+        {
+            link_state = updated.LinkState,
+            linking_remaining_seconds = updated.LinkingRemainingSeconds
+        };
+    }
+
+    private object HandleSpotifyDisconnect()
+    {
+        StateMachine.DisconnectSpotify();
+        EmitStatusSnapshot();
+        var updated = StateMachine.GetSpotifyStatus();
+        return new
+        {
+            link_state = updated.LinkState,
+            account_display_name = updated.AccountDisplayName
         };
     }
 

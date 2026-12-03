@@ -65,6 +65,7 @@ public sealed partial class StateMachine
         public double PreviousVirtualVolume { get; init; } = 35.0;
         public bool WasPlaying { get; init; }
         public bool WasRadio { get; init; }
+        public bool WasSpotify { get; init; }
         public string? SavedTagId { get; init; }
         public int SavedTrackIndex { get; init; }
         public double SavedTimePos { get; init; }
@@ -113,12 +114,18 @@ public sealed partial class StateMachine
     public ConfigManager ConfigManager { get; }
     public LibraryScanner LibraryScanner { get; }
     public IPlaybackBackend PlaybackBackend { get; }
+    public ISpotifyPlaybackBackend? SpotifyBackend { get; }
     public IDisplayManager DisplayManager { get; }
     public StatisticsManager StatisticsManager { get; }
     public AlarmManager AlarmManager { get; }
     public AnnouncementManager AnnouncementManager { get; }
     public ISleepTimerService SleepTimerService { get; }
     public ISleepTrainerScheduler SleepTrainerScheduler { get; }
+
+    private IPlaybackBackend ActivePlaybackBackend
+        => (CurrentAlbum is { IsSpotify: true } && SpotifyBackend is not null)
+            ? SpotifyBackend
+            : PlaybackBackend;
 
     public string? CurrentTag { get; private set; }
     public Album? CurrentAlbum { get; private set; }
@@ -156,11 +163,13 @@ public sealed partial class StateMachine
         AlarmManager? alarmManager = null,
         AnnouncementManager? announcementManager = null,
         ISleepTimerService? sleepTimerService = null,
-        ISleepTrainerScheduler? sleepTrainerScheduler = null)
+        ISleepTrainerScheduler? sleepTrainerScheduler = null,
+        ISpotifyPlaybackBackend? spotifyBackend = null)
     {
         ConfigManager = configManager;
         LibraryScanner = libraryScanner;
         PlaybackBackend = playbackBackend;
+        SpotifyBackend = spotifyBackend;
         DisplayManager = displayManager ?? new DisplayManager(configManager);
         StatisticsManager = statisticsManager ?? new StatisticsManager();
         AlarmManager = alarmManager ?? new AlarmManager(
@@ -176,6 +185,12 @@ public sealed partial class StateMachine
         PlaybackBackend.MaxHardwareLimit = _appliedHardwareLimit;
         PlaybackBackend.VirtualVolume = VolumeVal;
         PlaybackBackend.ApplyNormalizationConfig(cfg.AudioNormalization, isRadioActive: false, force: false);
+        if (SpotifyBackend is not null)
+        {
+            SpotifyBackend.MaxHardwareLimit = _appliedHardwareLimit;
+            SpotifyBackend.VirtualVolume = VolumeVal;
+            SpotifyBackend.ApplySpotifyConfig(cfg.Spotify, cfg.DeviceName);
+        }
         StatisticsManager.OnStatsSaved = OnStatsSaved;
     }
 
@@ -267,11 +282,14 @@ public sealed partial class StateMachine
             snapshot.VirtualVolume, snapshot.MaxHardwareLimit,
             snapshot.SleepTimerRemainingSeconds > 0,
             snapshot.SleepTrainerPhase, snapshot.SleepTrainerPreviewActive,
+            snapshot.Spotify?.Enabled, snapshot.Spotify?.BinaryInstalled, snapshot.Spotify?.LinkState,
+            snapshot.Spotify?.LinkingRemainingSeconds > 0, snapshot.Spotify?.AccountDisplayName,
+            snapshot.Spotify?.PlaybackState,
             snapshot.Alarm?.State, snapshot.Alarm?.ActiveAlarmId,
             snapshot.Announcement?.Active, snapshot.Announcement?.Phase,
             snapshot.Announcement?.Text, snapshot.Announcement?.Icon);
 
-        var periodicActive = (IsPlaying || snapshot.SleepTimerRemainingSeconds > 0) &&
+        var periodicActive = (IsPlaying || snapshot.SleepTimerRemainingSeconds > 0 || snapshot.Spotify?.LinkState == "linking") &&
                              (currentTime - _lastStatusPushTime) >= 5.0;
         if (force || fp != _lastStatusFingerprint || periodicActive)
         {
@@ -351,7 +369,7 @@ public sealed partial class StateMachine
                 maxLimit = cfg.Volume.MaxHardwareLimit;
             }
             _appliedHardwareLimit = maxLimit;
-            var realVol = PlaybackBackend.SetVirtualVolume(clamped, maxLimit);
+            var realVol = ActivePlaybackBackend.SetVirtualVolume(clamped, maxLimit);
             MaybeEmitStatusSnapshot();
             return realVol;
         }
@@ -474,7 +492,7 @@ public sealed partial class StateMachine
                 if (_announcement is null && _activeAlarm is null)
                 {
                     _appliedHardwareLimit = cfg.Volume.MaxHardwareLimit;
-                    PlaybackBackend.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
+                    ActivePlaybackBackend.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
                 }
             }
 
@@ -493,7 +511,7 @@ public sealed partial class StateMachine
             if (wasFading && _announcement is null && _activeAlarm is null)
             {
                 _appliedHardwareLimit = ConfigManager.GetConfig().Volume.MaxHardwareLimit;
-                PlaybackBackend.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
+                ActivePlaybackBackend.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
             }
 
             if (cancelled)
@@ -577,7 +595,7 @@ public sealed partial class StateMachine
             var cleanIcon = string.IsNullOrWhiteSpace(icon) ? "📢" : icon.Trim();
 
             double prevVol;
-            bool wasPlaying, wasRadio;
+            bool wasPlaying, wasRadio, wasSpotify;
             string? savedTagId;
             int savedTrackIdx, savedRadioIdx;
             double savedPos;
@@ -588,6 +606,7 @@ public sealed partial class StateMachine
                 prevVol = prev.PreviousVirtualVolume;
                 wasPlaying = prev.WasPlaying;
                 wasRadio = prev.WasRadio;
+                wasSpotify = prev.WasSpotify;
                 savedTagId = prev.SavedTagId;
                 savedTrackIdx = prev.SavedTrackIndex;
                 savedPos = prev.SavedTimePos;
@@ -600,6 +619,7 @@ public sealed partial class StateMachine
                 prevVol = VolumeVal;
                 wasPlaying = IsPlaying;
                 wasRadio = CurrentAlbum is { IsRadio: true };
+                wasSpotify = CurrentAlbum is { IsSpotify: true };
                 savedTagId = CurrentTag;
                 savedRadioIdx = RadioStationIndex;
                 if (CurrentAlbum is not null && IsPlaying)
@@ -642,6 +662,7 @@ public sealed partial class StateMachine
                 PreviousVirtualVolume = prevVol,
                 WasPlaying = wasPlaying,
                 WasRadio = wasRadio,
+                WasSpotify = wasSpotify,
                 SavedTagId = savedTagId,
                 SavedTrackIndex = savedTrackIdx,
                 SavedTimePos = savedPos,
@@ -843,6 +864,40 @@ public sealed partial class StateMachine
                         StatisticsManager.OnPlaybackResumed(CurrentAlbum, RadioStationIndex, 0.0, currentTime);
                     }
                 }
+                else if (CurrentAlbum is { IsSpotify: true })
+                {
+                    var cfg = ConfigManager.GetConfig();
+                    if (!cfg.Spotify.Enabled)
+                    {
+                        IsPlaying = false;
+                        ErrorMessage = UI.PiUiStrings.SpotifyDisabledError;
+                        return;
+                    }
+                    if (SpotifyBackend is null || !SpotifyBackend.IsLinked)
+                    {
+                        IsPlaying = false;
+                        ErrorMessage = UI.PiUiStrings.SpotifyNotLinkedError;
+                        return;
+                    }
+                    if (!IsPlaying)
+                    {
+                        PlaybackBackend.Stop();
+                        _appliedHardwareLimit = cfg.Volume.MaxHardwareLimit;
+                        SpotifyBackend.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
+                        if (string.Equals(SpotifyBackend.GetMediaPath(), CurrentAlbum.SpotifyUri, StringComparison.Ordinal))
+                        {
+                            SpotifyBackend.Play();
+                        }
+                        else if (!SpotifyBackend.LoadSpotifyContext(CurrentAlbum.SpotifyUri ?? string.Empty))
+                        {
+                            IsPlaying = false;
+                            ErrorMessage = SpotifyBackend.LastErrorMessage ?? UI.PiUiStrings.SpotifyOfflineError;
+                            return;
+                        }
+                        IsPlaying = true;
+                        StatisticsManager.OnPlaybackResumed(CurrentAlbum, 0, SavedTimePos, currentTime);
+                    }
+                }
                 else if (CurrentAlbum is not null && !IsPlaying)
                 {
                     if (wasRemovedPastGrace && CurrentAlbum.Audiobook && CurrentAlbum.Files.Count > 0)
@@ -995,6 +1050,7 @@ public sealed partial class StateMachine
             }
 
             var cfg = ConfigManager.GetConfig();
+            SpotifyBackend?.Tick(currentTime);
             var keepDisplayAwakeForTrainer = GetSleepTrainerPhaseLocked(currentTime) != SleepPhase.Off;
             if (cfg.Volume.MaxHardwareLimit != _appliedHardwareLimit)
             {
@@ -1010,11 +1066,11 @@ public sealed partial class StateMachine
                 }
                 else if (SleepTimerService.IsFading && IsPlaying && _lastSleepFadeVirtualVolume.HasValue)
                 {
-                    PlaybackBackend.SetVirtualVolume(_lastSleepFadeVirtualVolume.Value, _appliedHardwareLimit);
+                    ActivePlaybackBackend.SetVirtualVolume(_lastSleepFadeVirtualVolume.Value, _appliedHardwareLimit);
                 }
                 else
                 {
-                    PlaybackBackend.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
+                    ActivePlaybackBackend.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
                 }
             }
 
@@ -1111,6 +1167,17 @@ public sealed partial class StateMachine
                 }
             }
 
+            var isSpotify = CurrentAlbum is { IsSpotify: true };
+            if (isSpotify && !cfg.Spotify.Enabled)
+            {
+                if (IsPlaying) PauseAndSavePosition(currentTime);
+                SpotifyBackend?.Stop();
+                ErrorMessage = UI.PiUiStrings.SpotifyDisabledError;
+                DisplayManager.Update(isActivePlayback: false, currentTime);
+                MaybeEmitStatusSnapshot(currentTime);
+                return;
+            }
+
             if (!ShouldShowPlayer(currentTime))
             {
                 MaybeEmitStatusSnapshot(currentTime);
@@ -1120,7 +1187,7 @@ public sealed partial class StateMachine
                 return;
 
             _lastPollTime = currentTime;
-            var status = PlaybackBackend.PollStatus(SavedTimePos);
+            var status = ActivePlaybackBackend.PollStatus(SavedTimePos);
 
             if (isRadio && CurrentAlbum is not null)
             {
@@ -1131,7 +1198,7 @@ public sealed partial class StateMachine
             if (!isScrubbing)
             {
                 TimePos = status.TimePos;
-                var resolvedIdx = ResolveTrackIndex(CurrentAlbum, status.PlaylistPos, status.MediaPath);
+                var resolvedIdx = isSpotify ? 0 : ResolveTrackIndex(CurrentAlbum, status.PlaylistPos, status.MediaPath);
                 if (IsPlaying)
                 {
                     var prevTrack = SavedTrackIndex;
@@ -1146,7 +1213,9 @@ public sealed partial class StateMachine
                 StatisticsManager.OnPlaybackUpdate(currentTime, status.TimePos, status.Duration, resolvedIdx, IsPlaying, status.Paused);
             }
             Duration = status.Duration;
-            TrackTitle = !string.IsNullOrEmpty(status.MediaTitle) ? status.MediaTitle : "Titel lädt...";
+            TrackTitle = !string.IsNullOrEmpty(status.MediaTitle)
+                ? status.MediaTitle
+                : (isSpotify ? (CurrentAlbum?.Titel ?? "Spotify") : "Titel lädt...");
             TrackArtist = !string.IsNullOrEmpty(status.Artist) ? status.Artist : (CurrentAlbum?.Interpret ?? string.Empty);
             TrackAlbum = !string.IsNullOrEmpty(status.Album) ? status.Album : (CurrentAlbum?.Titel ?? string.Empty);
             MaybeEmitStatusSnapshot(currentTime);
@@ -1201,6 +1270,49 @@ public sealed partial class StateMachine
                     }
                     StartRadioStation(RadioStationIndex, currentTime, resetRetries: true);
                     StatisticsManager.OnPlaybackResumed(CurrentAlbum, RadioStationIndex, 0.0, currentTime);
+                }
+                return;
+            }
+
+            if (CurrentAlbum is { IsSpotify: true })
+            {
+                if (IsPlaying)
+                {
+                    SpotifyBackend?.Pause();
+                    IsPlaying = false;
+                    StatisticsManager.OnPlaybackPaused(currentTime, TimePos, Duration);
+                }
+                else
+                {
+                    var cfg = ConfigManager.GetConfig();
+                    if (!cfg.Spotify.Enabled)
+                    {
+                        ErrorMessage = UI.PiUiStrings.SpotifyDisabledError;
+                        return;
+                    }
+                    if (SpotifyBackend is null || !SpotifyBackend.IsLinked)
+                    {
+                        ErrorMessage = UI.PiUiStrings.SpotifyNotLinkedError;
+                        return;
+                    }
+                    _sleepTimerPausedTagId = null;
+                    PlaybackBackend.Stop();
+                    if (!SleepTimerService.IsFading)
+                    {
+                        _appliedHardwareLimit = cfg.Volume.MaxHardwareLimit;
+                        SpotifyBackend.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
+                    }
+                    if (string.Equals(SpotifyBackend.GetMediaPath(), CurrentAlbum.SpotifyUri, StringComparison.Ordinal))
+                    {
+                        SpotifyBackend.Play();
+                    }
+                    else if (!SpotifyBackend.LoadSpotifyContext(CurrentAlbum.SpotifyUri ?? string.Empty))
+                    {
+                        ErrorMessage = SpotifyBackend.LastErrorMessage ?? UI.PiUiStrings.SpotifyOfflineError;
+                        return;
+                    }
+                    IsPlaying = true;
+                    StatisticsManager.OnPlaybackResumed(CurrentAlbum, 0, SavedTimePos, currentTime);
                 }
                 return;
             }
@@ -1316,7 +1428,7 @@ public sealed partial class StateMachine
             var clamped = Math.Max(0.0, targetSeconds);
             TimePos = clamped;
             SavedTimePos = clamped;
-            PlaybackBackend.SeekAbsolute(clamped);
+            ActivePlaybackBackend.SeekAbsolute(clamped);
             PersistAudiobookProgress(now);
             StatisticsManager.OnPositionChanged(TimePos, Duration, now, IsPlaying);
         }
@@ -1389,6 +1501,7 @@ public sealed partial class StateMachine
                 SleepTimerRemainingSeconds = SleepTimerService.GetRemainingWholeSeconds(currentTime),
                 SleepTrainerPhase = SleepTrainerScheduler.ToProtocolString(GetSleepTrainerPhaseLocked(currentTime)),
                 SleepTrainerPreviewActive = _sleepTrainerPreviewPhase != SleepPhase.Off && currentTime < _sleepTrainerPreviewUntil,
+                Spotify = GetSpotifyStatusLocked(currentTime),
                 Announcement = GetAnnouncementStatus(),
                 Alarm = new AlarmRuntimeStatusDto
                 {
@@ -1409,6 +1522,75 @@ public sealed partial class StateMachine
                 }
             };
         }
+    }
+
+    public bool StartSpotifyLinking(int? timeoutSeconds = null, double? now = null)
+    {
+        var currentTime = now ?? NowUnixSeconds();
+        lock (_lock)
+        {
+            if (SpotifyBackend is null)
+                return false;
+
+            var cfg = ConfigManager.GetConfig();
+            SpotifyBackend.ApplySpotifyConfig(cfg.Spotify, cfg.DeviceName);
+            var started = SpotifyBackend.StartLinking(timeoutSeconds, currentTime);
+            DisplayManager.NotifyActivity(currentTime);
+            MaybeEmitStatusSnapshot(currentTime, force: true);
+            return started;
+        }
+    }
+
+    public void CancelSpotifyLinking(double? now = null)
+    {
+        var currentTime = now ?? NowUnixSeconds();
+        lock (_lock)
+        {
+            SpotifyBackend?.CancelLinking();
+            DisplayManager.NotifyActivity(currentTime);
+            MaybeEmitStatusSnapshot(currentTime, force: true);
+        }
+    }
+
+    public void DisconnectSpotify(double? now = null)
+    {
+        var currentTime = now ?? NowUnixSeconds();
+        lock (_lock)
+        {
+            if (CurrentAlbum is { IsSpotify: true })
+                StopCurrentAlbumAndResetLocked(currentTime);
+
+            SpotifyBackend?.Disconnect();
+            DisplayManager.NotifyActivity(currentTime);
+            MaybeEmitStatusSnapshot(currentTime, force: true);
+        }
+    }
+
+    public SpotifyRuntimeStatusDto GetSpotifyStatus(double? now = null)
+    {
+        var currentTime = now ?? NowUnixSeconds();
+        lock (_lock)
+        {
+            return GetSpotifyStatusLocked(currentTime);
+        }
+    }
+
+    private SpotifyRuntimeStatusDto GetSpotifyStatusLocked(double currentTime)
+    {
+        var cfg = ConfigManager.GetConfig().Spotify;
+        if (SpotifyBackend is null)
+        {
+            return new SpotifyRuntimeStatusDto
+            {
+                Enabled = cfg.Enabled,
+                BinaryInstalled = false,
+                LinkState = "unlinked"
+            };
+        }
+
+        var status = SpotifyBackend.GetRuntimeStatus(currentTime);
+        status.Enabled = cfg.Enabled;
+        return status;
     }
 
     public void ApplyConfigChanges(double? explicitVirtualVolume = null)
@@ -1433,13 +1615,22 @@ public sealed partial class StateMachine
                     IsBrowsePlayback = true;
             }
 
+            if (!cfg.Spotify.Enabled && CurrentAlbum is { IsSpotify: true })
+                StopCurrentAlbumAndResetLocked(currentTime);
+
             var radioPlaying = IsRadioActive() && IsPlaying && !IsAnnouncementActive() && !IsAlarmActive();
             PlaybackBackend.ApplyNormalizationConfig(cfg.AudioNormalization, isRadioActive: radioPlaying);
             _appliedHardwareLimit = cfg.Volume.MaxHardwareLimit;
+            if (SpotifyBackend is not null)
+            {
+                SpotifyBackend.MaxHardwareLimit = _appliedHardwareLimit;
+                SpotifyBackend.ApplySpotifyConfig(cfg.Spotify, cfg.DeviceName);
+            }
+
             var targetVol = SleepTimerService.IsFading && IsPlaying && _lastSleepFadeVirtualVolume.HasValue && !explicitVirtualVolume.HasValue
                 ? _lastSleepFadeVirtualVolume.Value
                 : VolumeVal;
-            PlaybackBackend.SetVirtualVolume(targetVol, _appliedHardwareLimit);
+            ActivePlaybackBackend.SetVirtualVolume(targetVol, _appliedHardwareLimit);
             MaybeEmitStatusSnapshot(currentTime);
         }
     }
@@ -1506,6 +1697,7 @@ public sealed partial class StateMachine
             if (!matchesId && !matchesPath) return false;
 
             PlaybackBackend.Stop();
+            SpotifyBackend?.Stop();
             IsPlaying = false;
             ResetRadioState();
             CurrentAlbum = null;
@@ -1527,8 +1719,6 @@ public sealed partial class StateMachine
         var currentTime = now ?? NowUnixSeconds();
         lock (_lock)
         {
-            if (!IsTilesEnabled) return;
-
             if (_announcement is not null)
             {
                 CleanupAnnouncementFiles(_announcement.CleanupPaths);
@@ -1548,6 +1738,7 @@ public sealed partial class StateMachine
                 else PersistAudiobookProgress(currentTime);
                 StatisticsManager.EndAlbumSession(currentTime, SavedTimePos, Duration);
             }
+            SpotifyBackend?.StopBackend();
         }
     }
 
@@ -1564,7 +1755,7 @@ public sealed partial class StateMachine
         }
         else if (IsPlaying)
         {
-            var posNow = PlaybackBackend.GetTimePos();
+            var posNow = ActivePlaybackBackend.GetTimePos();
             if (posNow.HasValue) SavedTimePos = Math.Max(0.0, posNow.Value);
         }
         StatisticsManager.EndAlbumSession(currentTime, SavedTimePos, Duration);
@@ -1580,6 +1771,7 @@ public sealed partial class StateMachine
         }
 
         PlaybackBackend.Stop();
+        SpotifyBackend?.Stop();
         IsPlaying = false;
         IsBrowsePlayback = false;
         _sleepTimerPausedTagId = null;
@@ -1606,6 +1798,59 @@ public sealed partial class StateMachine
         UnknownTagDisplay = null;
         CurrentTag = tagId;
         CurrentAlbum = album;
+
+        if (album.IsSpotify)
+        {
+            ResetRadioState();
+            PlaybackBackend.Stop();
+            SavedTrackIndex = 0;
+            SavedTimePos = 0.0;
+            TimePos = 0.0;
+            Duration = 0.0;
+            _lastPollTime = 0.0;
+
+            var cfg = ConfigManager.GetConfig();
+            if (!cfg.Spotify.Enabled)
+            {
+                IsPlaying = false;
+                ErrorMessage = UI.PiUiStrings.SpotifyDisabledError;
+                TrackArtist = album.Interpret;
+                TrackTitle = album.Titel;
+                TrackAlbum = album.Titel;
+                return false;
+            }
+
+            if (SpotifyBackend is null || !SpotifyBackend.IsLinked)
+            {
+                IsPlaying = false;
+                ErrorMessage = UI.PiUiStrings.SpotifyNotLinkedError;
+                TrackArtist = album.Interpret;
+                TrackTitle = album.Titel;
+                TrackAlbum = album.Titel;
+                return false;
+            }
+
+            _appliedHardwareLimit = cfg.Volume.MaxHardwareLimit;
+            SpotifyBackend.MaxHardwareLimit = _appliedHardwareLimit;
+            SpotifyBackend.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
+
+            TrackArtist = album.Interpret;
+            TrackTitle = "Verbinde …";
+            TrackAlbum = album.Titel;
+
+            if (!SpotifyBackend.LoadSpotifyContext(album.SpotifyUri ?? string.Empty))
+            {
+                IsPlaying = false;
+                ErrorMessage = SpotifyBackend.LastErrorMessage ?? UI.PiUiStrings.SpotifyOfflineError;
+                return false;
+            }
+
+            IsPlaying = true;
+            StatisticsManager.StartAlbumSession(album, 0, 0.0, currentTime, isPlaying: true);
+            return true;
+        }
+
+        SpotifyBackend?.Stop();
 
         if (album.IsRadio)
         {
@@ -1815,6 +2060,13 @@ public sealed partial class StateMachine
                 _radioNextReconnectTime = 0.0;
                 StatisticsManager.OnPlaybackPaused(now, TimePos, 0.0);
             }
+            else if (CurrentAlbum.IsSpotify)
+            {
+                var posNow = SpotifyBackend?.GetTimePos();
+                if (posNow.HasValue) SavedTimePos = Math.Max(0.0, posNow.Value);
+                SpotifyBackend?.Pause();
+                StatisticsManager.OnPlaybackPaused(now, SavedTimePos, Duration);
+            }
             else
             {
                 var posNow = PlaybackBackend.GetTimePos();
@@ -1889,6 +2141,19 @@ public sealed partial class StateMachine
                 return;
             }
 
+            if (CurrentAlbum is { IsSpotify: true })
+            {
+                if (SpotifyBackend is not null)
+                {
+                    if (delta >= 0) SpotifyBackend.NextTrack();
+                    else SpotifyBackend.PrevTrack();
+                }
+                SavedTimePos = 0.0;
+                TimePos = 0.0;
+                _lastPollTime = 0.0;
+                return;
+            }
+
             if (delta >= 0) PlaybackBackend.NextTrack();
             else PlaybackBackend.PrevTrack();
 
@@ -1912,11 +2177,12 @@ public sealed partial class StateMachine
             if (ControlsLocked(now)) return;
             var cfg = ConfigManager.GetConfig();
             _appliedHardwareLimit = cfg.Volume.MaxHardwareLimit;
-            PlaybackBackend.MaxHardwareLimit = _appliedHardwareLimit;
-            PlaybackBackend.VirtualVolume = VolumeVal;
+            var backend = ActivePlaybackBackend;
+            backend.MaxHardwareLimit = _appliedHardwareLimit;
+            backend.VirtualVolume = VolumeVal;
             VolumeVal = Math.Clamp(VolumeVal + delta, 0.0, 100.0);
             cfg.Volume.CurrentVirtualVolume = (int)Math.Round(VolumeVal);
-            PlaybackBackend.AddVolume(delta);
+            backend.AddVolume(delta);
             MaybeEmitStatusSnapshot(now);
         }
     }
@@ -2062,7 +2328,35 @@ public sealed partial class StateMachine
             return;
         }
 
-        if (!CurrentAlbum.IsRadio && CurrentAlbum.Files.Count > 0)
+        if (ann.WasSpotify && CurrentAlbum.IsSpotify)
+        {
+            if (!cfg.Spotify.Enabled)
+            {
+                ErrorMessage = UI.PiUiStrings.SpotifyDisabledError;
+                return;
+            }
+            if (SpotifyBackend is null || !SpotifyBackend.IsLinked)
+            {
+                ErrorMessage = UI.PiUiStrings.SpotifyNotLinkedError;
+                return;
+            }
+
+            SpotifyBackend.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
+            if (string.Equals(SpotifyBackend.GetMediaPath(), CurrentAlbum.SpotifyUri, StringComparison.Ordinal))
+            {
+                SpotifyBackend.Play();
+            }
+            else if (!SpotifyBackend.LoadSpotifyContext(CurrentAlbum.SpotifyUri ?? string.Empty))
+            {
+                ErrorMessage = SpotifyBackend.LastErrorMessage ?? UI.PiUiStrings.SpotifyOfflineError;
+                return;
+            }
+            IsPlaying = true;
+            StatisticsManager.OnPlaybackResumed(CurrentAlbum, 0, ann.SavedTimePos, currentTime);
+            return;
+        }
+
+        if (!CurrentAlbum.IsRadio && !CurrentAlbum.IsSpotify && CurrentAlbum.Files.Count > 0)
         {
             var targetIdx = Math.Clamp(ann.SavedTrackIndex, 0, CurrentAlbum.Files.Count - 1);
             var targetPos = Math.Max(0.0, ann.SavedTimePos);
@@ -2096,7 +2390,7 @@ public sealed partial class StateMachine
                     PauseAndSavePosition(currentTime);
 
                 _appliedHardwareLimit = ConfigManager.GetConfig().Volume.MaxHardwareLimit;
-                PlaybackBackend.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
+                ActivePlaybackBackend.SetVirtualVolume(VolumeVal, _appliedHardwareLimit);
                 if (TagPresent && !string.IsNullOrEmpty(CurrentTag))
                     _sleepTimerPausedTagId = CurrentTag;
             }
@@ -2109,7 +2403,7 @@ public sealed partial class StateMachine
         {
             _appliedHardwareLimit = ConfigManager.GetConfig().Volume.MaxHardwareLimit;
             _lastSleepFadeVirtualVolume = tick.IsFading ? tick.TargetVirtualVolume.Value : null;
-            PlaybackBackend.SetVirtualVolume(tick.TargetVirtualVolume.Value, _appliedHardwareLimit);
+            ActivePlaybackBackend.SetVirtualVolume(tick.TargetVirtualVolume.Value, _appliedHardwareLimit);
         }
     }
 

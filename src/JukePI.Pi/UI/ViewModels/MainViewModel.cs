@@ -62,6 +62,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _isErrorVisible;
     [ObservableProperty] private bool _isTrackListVisible;
     [ObservableProperty] private bool _isSleepTimerVisible;
+    [ObservableProperty] private bool _isSpotifyLinkingVisible;
     [ObservableProperty] private bool _isAnnouncementVisible;
     [ObservableProperty] private bool _isAlarmVisible;
     [ObservableProperty] private bool _isBedtimeMode;
@@ -140,6 +141,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private IBrush _sleepTimerButtonBrush = new SolidColorBrush(Color.FromRgb(34, 41, 56));
     [ObservableProperty] private IBrush _sleepTimerButtonBorderBrush = new SolidColorBrush(Color.FromRgb(55, 67, 90));
     public ObservableCollection<SleepTimerPresetItemViewModel> SleepTimerPresets { get; } = [];
+
+    // Spotify linking overlay
+    [ObservableProperty] private string _spotifyLinkingInstruction = string.Empty;
+    [ObservableProperty] private string _spotifyLinkingCountdown = string.Empty;
 
     // Announcement overlay
     [ObservableProperty] private string _announcementIcon = "📢";
@@ -233,7 +238,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         else if (mode == ScreenMode.SleepTrainer)
             RefreshSleepTrainer(nowUnixSeconds);
         else if (mode == ScreenMode.LibraryBrowser)
-            LibraryBrowser.Refresh(_stateMachine.LibraryScanner.GetLibraryEntries());
+            LibraryBrowser.Refresh(
+                _stateMachine.LibraryScanner.GetLibraryEntries(),
+                spotifyEnabled: _stateMachine.ConfigManager.GetConfig().Spotify.Enabled);
         else if (mode == ScreenMode.UnknownTag)
             UnknownTagId = _stateMachine.UnknownTagDisplay ?? string.Empty;
         else if (mode == ScreenMode.Error)
@@ -373,6 +380,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 ? $"Sender {_stateMachine.RadioStationIndex + 1} von {count} • {album.Titel}"
                 : $"Webradio: {album.Titel}";
         }
+        else if (album.IsSpotify)
+        {
+            AlbumSubtitleDisplay = $"Spotify: {album.Titel}";
+        }
         else
         {
             AlbumSubtitleDisplay = $"Album: {album.Titel}";
@@ -486,6 +497,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         RefreshSleepTimerUi(nowUnixSeconds);
+
+        var spotify = _stateMachine.GetSpotifyStatus(nowUnixSeconds);
+        IsSpotifyLinkingVisible = !IsAlarmVisible &&
+                                  !IsAnnouncementVisible &&
+                                  spotify.Enabled &&
+                                  string.Equals(spotify.LinkState, "linking", StringComparison.OrdinalIgnoreCase);
+        if (IsSpotifyLinkingVisible)
+        {
+            var cfg = _stateMachine.ConfigManager.GetConfig();
+            var devName = !string.IsNullOrWhiteSpace(cfg.Spotify.DeviceName) ? cfg.Spotify.DeviceName! : cfg.DeviceName;
+            SpotifyLinkingInstruction = PiUiStrings.FormatSpotifyLinkingInstruction(devName);
+            SpotifyLinkingCountdown = PiUiStrings.FormatSpotifyLinkingCountdown(FormatTime(spotify.LinkingRemainingSeconds));
+        }
     }
 
     private void RefreshSleepTimerUi(double? nowUnixSeconds)
@@ -948,6 +972,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         NotifyUserActivity();
         _stateMachine.DismissSleepTrainerWakeOk();
+        RefreshFromState(IsScrubbing);
+    }
+
+    [RelayCommand]
+    private void CancelSpotifyLinking()
+    {
+        NotifyUserActivity();
+        _stateMachine.CancelSpotifyLinking();
         RefreshFromState(IsScrubbing);
     }
 
