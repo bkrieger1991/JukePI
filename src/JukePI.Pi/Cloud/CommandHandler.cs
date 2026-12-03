@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Runtime.InteropServices;
@@ -5,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using JukePI.Pi.Core;
+using JukePI.Shared.Dtos;
 using JukePI.Shared.Protocol;
 
 namespace JukePI.Pi.Cloud;
@@ -34,9 +36,20 @@ public sealed partial class CommandHandler
     [GeneratedRegex(@"filename=""?([^"";\r\n]+)""?", RegexOptions.IgnoreCase)]
     private static partial Regex ContentDispositionFilenameRegex();
 
+    private const string GoLibrespotBinaryPath = "/usr/local/bin/go-librespot";
+    private const string PiperBinaryPath = "/opt/piper/piper";
+    private const string SpotifyEnsureMigrationScript = "001_ensure_spotify_if_enabled.sh";
+    private const string PiperEnsureMigrationScript = "002_ensure_piper_if_enabled.sh";
+
     private readonly Action<string[]> _systemExecutor;
     private readonly Func<HttpClient> _httpClientFactory;
     private readonly int _systemActionDelayMs;
+    private readonly IOtaMigrationRunner _migrationRunner;
+    private readonly Func<string> _appDirProvider;
+    private readonly Func<string> _dataDirProvider;
+    private readonly Func<string, bool> _fileExistsProvider;
+    private readonly bool _runOnDemandSynchronously;
+    private readonly ConcurrentDictionary<string, byte> _inFlightMigrations = new(StringComparer.Ordinal);
 
     public ConfigManager ConfigManager { get; }
     public LibraryScanner LibraryScanner { get; }
@@ -58,7 +71,12 @@ public sealed partial class CommandHandler
         Action<string, object?>? eventSender = null,
         Action<string[]>? systemExecutor = null,
         Func<HttpClient>? httpClientFactory = null,
-        int systemActionDelayMs = 750)
+        int systemActionDelayMs = 750,
+        IOtaMigrationRunner? migrationRunner = null,
+        Func<string>? appDirProvider = null,
+        Func<string>? dataDirProvider = null,
+        Func<string, bool>? fileExistsProvider = null,
+        bool runOnDemandSynchronously = false)
     {
         ConfigManager = configManager;
         LibraryScanner = libraryScanner;
@@ -74,6 +92,11 @@ public sealed partial class CommandHandler
             Timeout = TimeSpan.FromSeconds(20)
         });
         _systemActionDelayMs = Math.Max(0, systemActionDelayMs);
+        _migrationRunner = migrationRunner ?? new OtaMigrationRunner();
+        _appDirProvider = appDirProvider ?? PiPaths.ResolveAppDir;
+        _dataDirProvider = dataDirProvider ?? PiPaths.ResolveDataDir;
+        _fileExistsProvider = fileExistsProvider ?? File.Exists;
+        _runOnDemandSynchronously = runOnDemandSynchronously;
     }
 
     public DeviceEnvelope HandleCommand(DeviceEnvelope command)
@@ -213,9 +236,18 @@ public sealed partial class CommandHandler
             timeoutSeconds = parsed;
         }
 
+        var cfg = ConfigManager.GetConfig();
+        if (cfg.Spotify.Enabled && !_fileExistsProvider(GoLibrespotBinaryPath))
+        {
+            TriggerOnDemandComponentsIfNeeded(cfg);
+        }
+
         if (!StateMachine.StartSpotifyLinking(timeoutSeconds))
         {
             var status = StateMachine.GetSpotifyStatus();
+            if (_inFlightMigrations.ContainsKey(SpotifyEnsureMigrationScript))
+                throw new InvalidOperationException("go-librespot wird gerade im Hintergrund installiert – bitte in ca. 15 Sekunden erneut versuchen.");
+
             throw new InvalidOperationException(status.ErrorMessage ?? "Spotify-Verknüpfung konnte nicht gestartet werden.");
         }
 
@@ -282,8 +314,87 @@ public sealed partial class CommandHandler
 
         var updated = ConfigManager.Update(merged);
         StateMachine.ApplyConfigChanges(explicitVolume);
+        TriggerOnDemandComponentsIfNeeded(updated);
         EmitStatusSnapshot();
         return new { version = updated.Version, device_name = updated.DeviceName };
+    }
+
+    private void TriggerOnDemandComponentsIfNeeded(DeviceConfigDto cfg)
+    {
+        var appDir = _appDirProvider();
+
+        if (cfg.Spotify.Enabled && !_fileExistsProvider(GoLibrespotBinaryPath))
+        {
+            ScheduleOnDemandMigration(SpotifyEnsureMigrationScript, onApplied: () =>
+            {
+                StateMachine.ApplyConfigChanges(null);
+                EmitStatusSnapshot();
+            });
+        }
+
+        if (cfg.Announcement.Enabled &&
+            string.Equals(cfg.Announcement.TtsEngine, "piper", StringComparison.OrdinalIgnoreCase) &&
+            (!_fileExistsProvider(PiperBinaryPath) || !HasPiperModel(cfg.Announcement.PiperModel, appDir)))
+        {
+            ScheduleOnDemandMigration(PiperEnsureMigrationScript, onApplied: EmitStatusSnapshot);
+        }
+    }
+
+    private bool HasPiperModel(string? configuredModelPath, string appDir)
+    {
+        if (!string.IsNullOrWhiteSpace(configuredModelPath) && _fileExistsProvider(configuredModelPath))
+            return true;
+
+        var piperDir = Path.Combine(appDir, "assets", "piper");
+        if (!Directory.Exists(piperDir))
+            return false;
+
+        try
+        {
+            return Directory.EnumerateFiles(piperDir, "*.onnx", SearchOption.TopDirectoryOnly)
+                .Any(path => _fileExistsProvider(path) && new FileInfo(path).Length > 0);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private void ScheduleOnDemandMigration(string scriptName, Action? onApplied = null)
+    {
+        if (!_inFlightMigrations.TryAdd(scriptName, 0))
+            return;
+
+        void Execute()
+        {
+            try
+            {
+                var appDir = _appDirProvider();
+                var dataDir = _dataDirProvider();
+                var result = _migrationRunner.RunSingleMigration(
+                    appDir,
+                    dataDir,
+                    scriptName,
+                    PiVersion.Current,
+                    force: true);
+
+                if (result.Status == "applied")
+                    onApplied?.Invoke();
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[OTA-Migrations] On-demand '{scriptName}' error: {ex.Message}");
+            }
+            finally
+            {
+                _inFlightMigrations.TryRemove(scriptName, out _);
+            }
+        }
+
+        if (_runOnDemandSynchronously)
+            Execute();
+        else
+            _ = Task.Run(Execute);
     }
 
     public object ApplyAlarmsPayload(JsonElement payload)

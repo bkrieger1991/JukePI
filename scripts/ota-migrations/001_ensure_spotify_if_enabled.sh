@@ -42,8 +42,8 @@ except Exception:
 }
 
 if ! is_spotify_enabled "$CONFIG_PATH"; then
-  echo "Spotify is not enabled in ${CONFIG_PATH}; skipping go-librespot installation."
-  exit 0
+  echo "Spotify is not enabled in ${CONFIG_PATH}; deferring go-librespot installation."
+  exit 75
 fi
 
 ARCH="$(uname -m)"

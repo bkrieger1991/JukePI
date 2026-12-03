@@ -24,7 +24,7 @@ A freshly flashed 64-bit Raspberry Pi 3B can be provisioned completely with **a 
 ### 1.2 Generate the Install Command in the Cloud WebApp
 1. Open your JukePI Cloud WebApp in a browser and navigate to **Box koppeln** (`/pair`).
 2. Select the **„Neue Box einrichten“** tab.
-3. Enter a device name (e.g., *„Kinderzimmer“*), keep **Piper TTS** and **Automatischer Neustart** enabled if desired, optionally toggle **Spotify-Unterstützung mitinstallieren (`go-librespot`)** (`--with-spotify`, off by default), and click **„Installations-Befehl erstellen“**.
+3. Enter a device name (e.g., *„Kinderzimmer“*), leave **Automatischer Neustart** enabled if desired, and optionally toggle **Sprachausgabe für Durchsagen mitinstallieren** (`--with-piper`, off by default; default announcement mode is `chime_only`) and/or **Spotify-Unterstützung mitinstallieren (`go-librespot`)** (`--with-spotify`, off by default), then click **„Installations-Befehl erstellen“**.
 4. Copy the generated one-liner:
    ```bash
    curl -fsSL https://jukepi.example.com/api/setup/bootstrap.sh | bash -s -- --token jb_prov_XXXX --server https://jukepi.example.com
@@ -37,7 +37,7 @@ A freshly flashed 64-bit Raspberry Pi 3B can be provisioned completely with **a 
    - Preflight check & fail-fast token validation (`POST /api/setup/validate`)
    - Download & SHA-256 verification of the Pi bundle directly from your Cloud server (`GET /api/setup/bundle.tar.gz`)
    - Idempotent system, hardware (SPI/audio), silent boot, Plymouth, kiosk, and `systemd` setup (`jukepi-install.sh`) into `/opt/jukepi` (application & config) and `/var/lib/jukepi` (media & alarms)
-   - Installation of Piper TTS including the German voice `de_DE-thorsten-medium` (with automatic fallback to `espeak-ng`/chime on network failure)
+   - Optional installation of Piper TTS (`--with-piper`, default off; `chime_only` announcement mode active by default and installed automatically on-demand when `tts_engine = "piper"` is enabled in WebApp settings) and/or `go-librespot` (`--with-spotify`, also auto-installed on-demand when enabled later)
    - Automatic pairing (`POST /api/setup/claim`) and storage of `/opt/jukepi/device_credentials.json` (`chmod 0600`)
    - 10-second countdown (cancellable via `Ctrl+C`) and automatic reboot directly into kiosk mode
 3. The WebApp `/pair` page shows live progress (*Gekoppelt* → **● Online**). An already installed or unpaired box can be re-paired anytime via Tab 2 (**„Vorhandene Box koppeln (Code / QR)“**) or QR scan (`/pair?code=...`).
@@ -345,14 +345,15 @@ ss -tlnp | grep -E ':8080|:443|:445' || echo "Clean: no legacy local API/SMB por
 sudo reboot
 ```
 
-### 3.8 Automatic OTA Post-Update Migrations (`scripts/ota-migrations/`)
-OTA update bundles (`jukepi-pi-bundle.tar.gz`) can include idempotent migration scripts under `scripts/ota-migrations/NNN_<name>.sh` (for example, `001_ensure_spotify_if_enabled.sh`) to roll out package installations, system tweaks, or third-party components without bundling third-party binaries inside the OTA archive itself:
-- **Execution & Idempotency:** After swapping `bin/`, `OtaMigrationRunner` executes pending scripts in ordinal filename order (`NNN_<slug>.sh`) and persists applied script SHA-256 hashes in `/opt/jukepi/.applied_ota_migrations.json` (preserved across OTA updates). Unchanged scripts run at most once; failed or timed-out scripts are not marked applied and automatically retry on the next update.
+### 3.8 Automatic OTA Post-Update Migrations (`scripts/ota-migrations/`) & On-Demand Component Provisioning
+OTA update bundles (`jukepi-pi-bundle.tar.gz`) can include idempotent migration scripts under `scripts/ota-migrations/NNN_<name>.sh` (for example, `001_ensure_spotify_if_enabled.sh` and `002_ensure_piper_if_enabled.sh`) to roll out package installations, system tweaks, or third-party components without bundling third-party binaries inside the OTA archive itself:
+- **Execution & Idempotency:** After swapping `bin/`, `OtaMigrationRunner` executes pending scripts in ordinal filename order (`NNN_<slug>.sh`) and persists applied script SHA-256 hashes in `/opt/jukepi/.applied_ota_migrations.json` (preserved across OTA updates). Unchanged scripts run at most once; exit code `75` marks a migration as **deferred** (precondition not yet enabled, retried on future OTAs), and failed or timed-out scripts are not marked applied so they retry automatically on the next update.
+- **On-Demand Activation from WebApp Settings:** When optional features are enabled later in the WebApp (`spotify.enabled = true` or `announcement.tts_engine = "piper"`), `CommandHandler.ApplyConfigPayload` automatically runs the matching migration script in the background via the root helper so `go-librespot` or Piper TTS installs without SSH access.
 - **Directives & Environment:** Add optional header comments within the first 20 lines:
   - `# jukepi-migration: requires-root` — delegates execution to the root-owned helper `/usr/local/sbin/jukepi-run-ota-migration` (configured in `/etc/sudoers.d/jukepi` by `jukepi-install.sh`).
   - `# jukepi-migration: timeout=<seconds>` — custom execution timeout clamped to `10–600` seconds (default `180`).
   - Scripts receive `JUKEPI_APP_DIR`, `JUKEPI_DATA_DIR`, `JUKEPI_CONFIG_PATH`, `JUKEPI_TARGET_VERSION`, and `JUKEPI_IS_PRIVILEGED`.
-- **Upgrading Legacy Boxes:** Pis originally set up before this mechanism existed do not yet have `/usr/local/sbin/jukepi-run-ota-migration` in `/etc/sudoers.d/jukepi`. Unprivileged migrations run immediately via OTA; for root-privileged migrations, run `sudo /opt/jukepi/jukepi-install.sh --kiosk-only` once to install the helper and update `/etc/sudoers.d/jukepi`.
+- **Upgrading Legacy Boxes:** Pis originally set up before this mechanism existed do not yet have `/usr/local/sbin/jukepi-run-ota-migration` in `/etc/sudoers.d/jukepi`. Unprivileged migrations run immediately via OTA; for root-privileged migrations (and automatic on-demand installation), run `sudo /opt/jukepi/jukepi-install.sh --kiosk-only` once to install the helper and update `/etc/sudoers.d/jukepi`.
 
 ---
 
