@@ -141,6 +141,13 @@ public sealed class SleepTrainerTests : IDisposable
         Assert.Equal("#123456", parsed.SleepTrainer.PreWakeColor);
         Assert.Equal(SleepTrainerConfigDto.DefaultWakeColor, parsed.SleepTrainer.WakeColor);
         Assert.Equal(5, parsed.SleepTrainer.NightBrightnessPercent);
+
+        // HTML <input type="time"> formats with seconds or single-digit hour must normalize instead of resetting
+        Assert.Equal("20:30", DeviceConfigDto.NormalizeTimeOrDefault("20:30:00", "20:00"));
+        Assert.Equal("07:15", DeviceConfigDto.NormalizeTimeOrDefault("7:15", "07:00"));
+        Assert.Equal("06:45", DeviceConfigDto.NormalizeTimeOrDefault("06:45:00.000", "07:00"));
+        Assert.Equal("20:00", DeviceConfigDto.NormalizeTimeOrDefault("25:99", "20:00"));
+        Assert.Equal("20:00", DeviceConfigDto.NormalizeTimeOrDefault("bad", "20:00"));
     }
 
     [Fact]

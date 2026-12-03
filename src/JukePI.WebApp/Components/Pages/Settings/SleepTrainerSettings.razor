@@ -55,6 +55,7 @@
                                     <MudTextField @bind-Value="_config.SleepTrainer.NightStart"
                                                   Label="@SleepTrainerUiStrings.WeekdayNightStartLabel"
                                                   InputType="InputType.Time"
+                                                  Immediate="true"
                                                   Disabled="@(!_config.SleepTrainer.Enabled)"
                                                   Variant="Variant.Outlined" />
                                 </MudItem>
@@ -62,6 +63,7 @@
                                     <MudTextField @bind-Value="_config.SleepTrainer.WakeTime"
                                                   Label="@SleepTrainerUiStrings.WeekdayWakeTimeLabel"
                                                   InputType="InputType.Time"
+                                                  Immediate="true"
                                                   Disabled="@(!_config.SleepTrainer.Enabled)"
                                                   Variant="Variant.Outlined" />
                                 </MudItem>
@@ -69,6 +71,7 @@
                                     <MudTextField @bind-Value="_config.SleepTrainer.WeekendNightStart"
                                                   Label="@SleepTrainerUiStrings.WeekendNightStartLabel"
                                                   InputType="InputType.Time"
+                                                  Immediate="true"
                                                   Disabled="@(!_config.SleepTrainer.Enabled)"
                                                   Variant="Variant.Outlined" />
                                 </MudItem>
@@ -76,6 +79,7 @@
                                     <MudTextField @bind-Value="_config.SleepTrainer.WeekendWakeTime"
                                                   Label="@SleepTrainerUiStrings.WeekendWakeTimeLabel"
                                                   InputType="InputType.Time"
+                                                  Immediate="true"
                                                   Disabled="@(!_config.SleepTrainer.Enabled)"
                                                   Variant="Variant.Outlined" />
                                 </MudItem>

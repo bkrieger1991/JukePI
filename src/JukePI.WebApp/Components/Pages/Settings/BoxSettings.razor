@@ -109,6 +109,7 @@
                                     <MudTextField @bind-Value="_config.UsageLimits.MorningStart"
                                                   Label="Mo–Fr ab"
                                                   InputType="InputType.Time"
+                                                  Immediate="true"
                                                   Disabled="@(!_config.UsageLimits.Enabled)"
                                                   Variant="Variant.Outlined" />
                                 </MudItem>
@@ -116,6 +117,7 @@
                                     <MudTextField @bind-Value="_config.UsageLimits.EveningEnd"
                                                   Label="Mo–Fr bis"
                                                   InputType="InputType.Time"
+                                                  Immediate="true"
                                                   Disabled="@(!_config.UsageLimits.Enabled)"
                                                   Variant="Variant.Outlined" />
                                 </MudItem>
@@ -123,6 +125,7 @@
                                     <MudTextField @bind-Value="_config.UsageLimits.WeekendMorningStart"
                                                   Label="Sa–So ab"
                                                   InputType="InputType.Time"
+                                                  Immediate="true"
                                                   Disabled="@(!_config.UsageLimits.Enabled)"
                                                   Variant="Variant.Outlined" />
                                 </MudItem>
@@ -130,6 +133,7 @@
                                     <MudTextField @bind-Value="_config.UsageLimits.WeekendEveningEnd"
                                                   Label="Sa–So bis"
                                                   InputType="InputType.Time"
+                                                  Immediate="true"
                                                   Disabled="@(!_config.UsageLimits.Enabled)"
                                                   Variant="Variant.Outlined" />
                                 </MudItem>
@@ -171,12 +175,14 @@
                                     <MudTextField @bind-Value="_config.Display.DayMascotStart"
                                                   Label="Tag-Hintergrund ab"
                                                   InputType="InputType.Time"
+                                                  Immediate="true"
                                                   Variant="Variant.Outlined" />
                                 </MudItem>
                                 <MudItem xs="6">
                                     <MudTextField @bind-Value="_config.Display.DayMascotEnd"
                                                   Label="Tag-Hintergrund bis"
                                                   InputType="InputType.Time"
+                                                  Immediate="true"
                                                   Variant="Variant.Outlined" />
                                 </MudItem>
                             </MudGrid>

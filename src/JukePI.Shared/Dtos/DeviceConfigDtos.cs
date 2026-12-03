@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using JukePI.Shared.Json;
@@ -158,14 +159,24 @@ public sealed class DeviceConfigDto
 
     public string ToJson() => JsonSerializer.Serialize(this, DeviceJsonOptions.SnakeCase);
 
+    private static readonly string[] AcceptedTimeFormats =
+    [
+        "HH:mm",
+        "H:mm",
+        "HH:mm:ss",
+        "H:mm:ss",
+        "HH:mm:ss.fff",
+        "H:mm:ss.fff"
+    ];
+
     public static string NormalizeTimeOrDefault(string? value, string fallback)
     {
         if (!string.IsNullOrWhiteSpace(value))
         {
             var trimmed = value.Trim();
-            if (TimeOnly.TryParseExact(trimmed, "HH:mm", out var parsed))
+            if (TimeOnly.TryParseExact(trimmed, AcceptedTimeFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
             {
-                return parsed.ToString("HH:mm");
+                return parsed.ToString("HH:mm", CultureInfo.InvariantCulture);
             }
         }
         return fallback;
