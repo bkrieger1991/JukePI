@@ -61,7 +61,7 @@ All shared DTOs, JSON serializer conventions, WebSocket protocol constants (`Dev
 JoniBox/                                   # Solution: JukePI.slnx (product name: JukePI)
 ├── src/
 │   ├── JukePI.Pi/                         # Raspberry Pi .NET 10 + Avalonia 11.2.5 Kiosk App
-│   │   ├── JukePI.Pi.csproj               # <Version>3.5.0</Version> (single source of truth)
+│   │   ├── JukePI.Pi.csproj               # <Version>3.6.0</Version> (single source of truth)
 │   │   ├── Program.cs                     # Entry point (--windowed, --sim/--mock-rfid, --no-sim)
 │   │   ├── App.axaml(.cs)                 # Composition root: services, hardware/sim RFID, UI lifetime
 │   │   ├── Core/
@@ -73,7 +73,11 @@ JoniBox/                                   # Solution: JukePI.slnx (product name
 │   │   │   ├── MpvPlaybackBackend.cs      # mpv Unix IPC backend (ReplayGain, radio leveling, StateChanged)
 │   │   │   ├── WindowsPlaybackBackend.cs  # NAudio (MediaFoundation + WASAPI) backend for local Windows development
 │   │   │   ├── VolumeScaler.cs            # Shared VirtualToRealVolume / RealToVirtualVolume hardware cap math
-│   │   │   ├── RfidService.cs             # IRfidReader, IRfidService, Mfrc522HardwareReader (Iot.Device.Bindings)
+│   │   │   ├── RfidService.cs             # IRfidReader (SupportsRemovalDetection), IRfidService, Mfrc522HardwareReader
+│   │   │   ├── RfidTagParser.cs           # RfidTagParser (auto/hex/reverse_hex/decimal), EvdevKeyDecoder, SerialTagStreamParser
+│   │   │   ├── UsbHidRfidReader.cs        # Exclusive EVIOCGRAB Linux evdev USB HID reader + sysfs discovery
+│   │   │   ├── UsbSerialRfidReader.cs     # System.IO.Ports USB serial/CDC reader + /dev/serial/by-id discovery
+│   │   │   ├── RfidReaderFactory.cs       # Selects UsbHid -> UsbSerial -> RC522 -> Simulated via rfid.reader config
 │   │   │   ├── SimulatedRfidReader.cs     # Software RFID simulator for desktop/dev testing
 │   │   │   ├── LibraryScanner.cs          # Dual-index (tag_id + folder + album_id) scanner, .staging/ ignore
 │   │   │   ├── LibraryModels.cs           # Album, TrackEntry, RadioStationEntry local models
@@ -143,9 +147,9 @@ JoniBox/                                   # Solution: JukePI.slnx (product name
 │       ├── Converters/ValueConverters.cs
 │       ├── Helpers/WindowDarkModeHelper.cs
 │       └── Themes/DarkTheme.xaml
-├── test/                                  # xUnit Test Suites (189 tests total)
-│   ├── JukePI.Pi.Test/                    # 49 tests (FSM, IPlaybackBackend/VolumeScaler/WASAPI, SleepTimer, LibraryBrowser, config, RFID, OTA, sync, announcements, alarms)
-│   ├── JukePI.WebApp.Test/                # 122 tests (SqliteDbFixture, multi-provider & concurrency, LocalAuth/OIDC, SleepTimer, TileToggle, Postgres CI suite)
+├── test/                                  # xUnit Test Suites (200 tests total)
+│   ├── JukePI.Pi.Test/                    # 59 tests (FSM, IPlaybackBackend/VolumeScaler/WASAPI, SleepTimer, LibraryBrowser, config, USB/SPI RFID, OTA, sync, announcements, alarms)
+│   ├── JukePI.WebApp.Test/                # 123 tests (SqliteDbFixture, multi-provider & concurrency, LocalAuth/OIDC, SleepTimer, TileToggle/Settings/RFID, Postgres CI suite)
 │   └── JukePI.DesktopImporter.Test/       # 18 tests (discovery providers, packaging, DPAPI/transport)
 ├── scripts/
 │   ├── bootstrap-pi.sh                    # 1-command Raspberry Pi installer fetched from Cloud /api/setup/bootstrap.sh
@@ -179,7 +183,7 @@ JoniBox/                                   # Solution: JukePI.slnx (product name
 | **SBC** | Raspberry Pi 3 Model B (64-bit ARM64, self-contained `linux-arm64` .NET 10 binary) |
 | **OS** | Raspberry Pi OS Bookworm (Debian 12, **64-bit**) with desktop/autologin kiosk session |
 | **Display** | 5-inch IPS LCD (`800×480` native), HDMI video + USB capacitive touch |
-| **RFID Reader** | MFRC522 (`RC522`) 13.56 MHz SPI module (`NTAG213` / `NTAG215` / MIFARE NFC tiles) |
+| **RFID Reader** | MFRC522 (`RC522`) 13.56 MHz SPI module **or** USB HID (`EVIOCGRAB` `/dev/input/event*`) / USB Serial (`/dev/ttyUSB*`, `/dev/ttyACM*`) readers (`NTAG213` / `NTAG215` / MIFARE NFC tiles) |
 | **Audio Path** | 3.5 mm jack → `PipeWire` / `ALSA` → PAM8403 stereo amplifier → 2× 3 W speakers (`mpv` audio output) |
 | **Storage** | 32 GB+ MicroSD card (OS + synced local album cache + Piper ONNX voice model) |
 
@@ -334,7 +338,7 @@ For web radio tiles (`"media_type": "radio"`), `tracks` is omitted and `"station
 * **Tile Mode vs. On-Device Browsing (`ui.tiles_enabled`):**
   * Default `tiles_enabled: true`: standard NFC-tile driven operation (`Idle` / `UnknownTag` / `TagRemovedGrace`).
   * When `ui.tiles_enabled: false`: `Idle` becomes `LibraryBrowser` (`LibraryBrowserView` + `LibraryBrowserViewModel`), showing all locally synced albums, audiobooks, and web radio tiles — including unassigned items (`tag_id: ""`) — with category filters and touch drag-scrolling. Tapping an item calls `StateMachine.StartItem(album)`, applying the same audiobook rewind/checkpointing, volume cap, statistics, sleep-timer, bedtime, alarm, and announcement rules without RFID grace/pause (`StopAndReturnToBrowser` returns to the grid via the `← Mediathek` button on `PlayerView`). RFID scans are ignored while `tiles_enabled` is `false`.
-* **RFID Reader Abstraction (`IRfidReader` / `IRfidService`):** `Mfrc522HardwareReader` uses `Iot.Device.Bindings` (`MfRc522`) over SPI0 CE0 (`PinReset = 25`), converting 4-byte/7-byte UIDs into the canonical `SimpleMFRC522` decimal string via `ConvertUidBytesToSimpleMfrc522Decimal`. `SimulatedRfidReader` provides software tag simulation when `--sim` / `--mock-rfid` is enabled or on Windows.
+* **RFID Reader Abstraction (`IRfidReader` / `IRfidService` / `RfidReaderFactory`):** Selected via `rfid.reader` (`auto` default: `usb-hid` → `usb-serial` → `rc522`; or explicit `rc522` | `usb-hid` | `usb-serial` | `simulated`). `Mfrc522HardwareReader` uses `Iot.Device.Bindings` (`MfRc522`) over SPI0 CE0 (`PinReset = 25`). `UsbHidRfidReader` grabs `/dev/input/event*` exclusively with `EVIOCGRAB` (`0x40044590`) and decodes 32/64-bit kernel `input_event` structs via `EvdevKeyDecoder`; `UsbSerialRfidReader` reads 8N1 serial streams via `SerialTagStreamParser` (newline ASCII + 14-byte XOR-verified RDM6300 frames). `RfidTagParser` normalizes `auto`/`hex`/`reverse_hex`/`decimal` UIDs to the canonical `SimpleMFRC522` decimal format. Readers without continuous presence sensing (`SupportsRemovalDetection = false`) use `RfidService`'s configurable `rfid.removal_timeout_seconds` heuristic (`0` = keep tile active until another tile or UI stop). `SimulatedRfidReader` provides software tag simulation when `--sim` / `--mock-rfid` is enabled.
 * **RFID Debounce & Grace Period:**
   * Known tag placed → loads tracks (resuming `saved_track_index` / `saved_time_pos` with a `10 s` rewind (`AudiobookResumeRewindSeconds`) if `audiobook: true`) or starts radio station → `Playing`.
   * Tag removed while `Playing` → pauses playback and enters `TagRemovedGrace` for `grace_period_seconds` (default `10 s`). Placing the **same** tag back within grace resumes immediately without restart; timeout saves audiobook progress and returns to `Idle`.
@@ -548,12 +552,12 @@ Lightweight `.NET 10` WPF companion dedicated solely to online media discovery, 
 ### Local Verification Commands
 
 ```powershell
-# 1. Run entire solution test suite (189 tests total)
+# 1. Run entire solution test suite (200 tests total)
 dotnet test JukePI.slnx
 
 # Or run individual xUnit test suites:
-dotnet test test/JukePI.Pi.Test                  # 49 tests
-dotnet test test/JukePI.WebApp.Test              # 122 tests (SQLite/unit/integration; Postgres test skips unless JUKEPI_TEST_POSTGRES_CONNECTION is set)
+dotnet test test/JukePI.Pi.Test                  # 59 tests
+dotnet test test/JukePI.WebApp.Test              # 123 tests (SQLite/unit/integration; Postgres test skips unless JUKEPI_TEST_POSTGRES_CONNECTION is set)
 dotnet test test/JukePI.DesktopImporter.Test     # 18 tests
 
 # 2. Build Windows Desktop Media-Importer WPF app

@@ -136,4 +136,71 @@ public sealed class TileToggleSettingsTests : IClassFixture<WebAppIntegrationTes
         Assert.Contains(DeviceSettingsUiStrings.NavBackup, html);
         Assert.Contains(expectedSectionMarker, html);
     }
+
+    [Fact]
+    public async Task BoxSettingsPage_RendersRfidCard_AndPersistsRfidConfig()
+    {
+        var sub = $"kc|rfid-ui-{Guid.NewGuid():N}";
+        Guid householdId;
+        Guid deviceId;
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var user = new User { AuthSubject = sub, Email = $"rfid-{Guid.NewGuid():N}@test.de", DisplayName = "Mama" };
+            var hh = new Household { Name = "RFID UI Haushalt" };
+            var device = new Device
+            {
+                Household = hh,
+                Name = "Bastelbox",
+                HardwareId = $"rpi-rfid-ui-{Guid.NewGuid():N}",
+                TokenHash = TokenCrypto.Sha256Hex($"jb_dev_rfid_ui_{Guid.NewGuid():N}")
+            };
+            db.Users.Add(user);
+            db.Households.Add(hh);
+            db.HouseholdMembers.Add(new HouseholdMember { Household = hh, User = user, Role = HouseholdRole.Owner });
+            db.Devices.Add(device);
+            await db.SaveChangesAsync();
+            householdId = hh.Id;
+            deviceId = device.Id;
+        }
+
+        using var client = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        client.DefaultRequestHeaders.Add("X-Test-User-Sub", sub);
+        client.DefaultRequestHeaders.Add("X-Test-User-Name", "Mama");
+
+        var resp = await client.GetAsync("/settings");
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        var html = WebUtility.HtmlDecode(await resp.Content.ReadAsStringAsync());
+        Assert.Contains(DeviceSettingsUiStrings.RfidCardTitle, html);
+        Assert.Contains(DeviceSettingsUiStrings.RfidReaderLabel, html);
+
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var cmdSvc = scope.ServiceProvider.GetRequiredService<IDeviceCommandService>();
+            var dto = new DeviceConfigDto
+            {
+                Rfid = new RfidConfigDto
+                {
+                    Reader = "usb-serial",
+                    DevicePath = "/dev/ttyUSB0",
+                    VendorId = "0x1a86",
+                    ProductId = "7523",
+                    BaudRate = 115200,
+                    UidFormat = "reverse_hex",
+                    RemovalTimeoutSeconds = 15
+                }
+            };
+            await cmdSvc.UpdateConfigAsync(householdId, deviceId, dto);
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var saved = await db.Devices.AsNoTracking().SingleAsync(d => d.Id == deviceId);
+            var parsed = DeviceConfigDto.ParseOrDefault(saved.DesiredConfigJson, saved.Name);
+            Assert.Equal("usb-serial", parsed.Rfid.Reader);
+            Assert.Equal("/dev/ttyUSB0", parsed.Rfid.DevicePath);
+            Assert.Equal("1a86", parsed.Rfid.VendorId);
+            Assert.Equal("7523", parsed.Rfid.ProductId);
+            Assert.Equal(115200, parsed.Rfid.BaudRate);
+            Assert.Equal("reverse_hex", parsed.Rfid.UidFormat);
+            Assert.Equal(15.0, parsed.Rfid.RemovalTimeoutSeconds);
+        }
+    }
 }

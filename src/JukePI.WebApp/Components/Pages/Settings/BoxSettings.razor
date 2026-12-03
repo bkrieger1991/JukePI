@@ -403,6 +403,87 @@
                     </MudCardContent>
                 </MudCard>
             </MudItem>
+
+            @* RFID-Leser *@
+            <MudItem xs="12">
+                <MudCard Outlined="true" Class="jb-card-flat">
+                    <MudCardHeader>
+                        <CardHeaderContent>
+                            <MudText Typo="Typo.h6">@DeviceSettingsUiStrings.RfidCardTitle</MudText>
+                        </CardHeaderContent>
+                    </MudCardHeader>
+                    <MudCardContent>
+                        <MudGrid Spacing="2">
+                            <MudItem xs="12" sm="6" md="4">
+                                <MudSelect T="string"
+                                           @bind-Value="_config.Rfid.Reader"
+                                           Label="@DeviceSettingsUiStrings.RfidReaderLabel"
+                                           Variant="Variant.Outlined">
+                                    <MudSelectItem T="string" Value="@("auto")">@DeviceSettingsUiStrings.RfidReaderAuto</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@("rc522")">@DeviceSettingsUiStrings.RfidReaderRc522</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@("usb-hid")">@DeviceSettingsUiStrings.RfidReaderUsbHid</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@("usb-serial")">@DeviceSettingsUiStrings.RfidReaderUsbSerial</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@("simulated")">@DeviceSettingsUiStrings.RfidReaderSimulated</MudSelectItem>
+                                </MudSelect>
+                            </MudItem>
+                            <MudItem xs="12" sm="6" md="4">
+                                <MudSelect T="string"
+                                           @bind-Value="_config.Rfid.UidFormat"
+                                           Label="@DeviceSettingsUiStrings.RfidUidFormatLabel"
+                                           Variant="Variant.Outlined">
+                                    <MudSelectItem T="string" Value="@("auto")">@DeviceSettingsUiStrings.RfidUidFormatAuto</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@("hex")">@DeviceSettingsUiStrings.RfidUidFormatHex</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@("reverse_hex")">@DeviceSettingsUiStrings.RfidUidFormatReverseHex</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@("decimal")">@DeviceSettingsUiStrings.RfidUidFormatDecimal</MudSelectItem>
+                                </MudSelect>
+                            </MudItem>
+                            <MudItem xs="12" sm="6" md="4">
+                                <MudNumericField T="double"
+                                                 @bind-Value="_config.Rfid.RemovalTimeoutSeconds"
+                                                 Label="@DeviceSettingsUiStrings.RfidRemovalTimeoutLabel"
+                                                 HelperText="@DeviceSettingsUiStrings.RfidRemovalTimeoutHelper"
+                                                 Min="0"
+                                                 Max="3600"
+                                                 Step="1"
+                                                 Variant="Variant.Outlined" />
+                            </MudItem>
+                            <MudItem xs="12" md="6">
+                                <MudTextField T="string"
+                                              @bind-Value="_config.Rfid.DevicePath"
+                                              Label="@DeviceSettingsUiStrings.RfidDevicePathLabel"
+                                              HelperText="@DeviceSettingsUiStrings.RfidDevicePathHelper"
+                                              Clearable="true"
+                                              Variant="Variant.Outlined" />
+                            </MudItem>
+                            <MudItem xs="6" md="2">
+                                <MudTextField T="string"
+                                              @bind-Value="_config.Rfid.VendorId"
+                                              Label="@DeviceSettingsUiStrings.RfidVendorIdLabel"
+                                              Placeholder="08ff"
+                                              Clearable="true"
+                                              Variant="Variant.Outlined" />
+                            </MudItem>
+                            <MudItem xs="6" md="2">
+                                <MudTextField T="string"
+                                              @bind-Value="_config.Rfid.ProductId"
+                                              Label="@DeviceSettingsUiStrings.RfidProductIdLabel"
+                                              Placeholder="0009"
+                                              Clearable="true"
+                                              Variant="Variant.Outlined" />
+                            </MudItem>
+                            <MudItem xs="12" md="2">
+                                <MudNumericField T="int"
+                                                 @bind-Value="_config.Rfid.BaudRate"
+                                                 Label="@DeviceSettingsUiStrings.RfidBaudRateLabel"
+                                                 Min="1200"
+                                                 Max="921600"
+                                                 Disabled="@(_config.Rfid.Reader is not ("auto" or "usb-serial"))"
+                                                 Variant="Variant.Outlined" />
+                            </MudItem>
+                        </MudGrid>
+                    </MudCardContent>
+                </MudCard>
+            </MudItem>
         </MudGrid>
 
         <div class="d-flex justify-end mt-4">

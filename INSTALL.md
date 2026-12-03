@@ -189,7 +189,7 @@ The Raspberry Pi runs **no local web server, no SMB share, and no local TLS cert
 - **Board:** Raspberry Pi 3B
 - **Operating System:** Raspberry Pi OS (with desktop) — Debian 12 Bookworm (**64-bit**, `linux-arm64`)
 - **Display:** 5-inch IPS Capacitive Touchscreen (`800×480` via HDMI + USB Touch)
-- **NFC Reader:** RC522 (13.56 MHz SPI) with NTAG213 / NTAG215 tiles
+- **NFC / RFID Reader:** RC522 (13.56 MHz SPI) **or** Plug-and-Play USB RFID reader (USB HID keyboard-emulation via exclusive `evdev` grab or USB Serial / CDC / RDM6300) with NTAG213 / NTAG215 tiles
 - **Audio Output:** Onboard 3.5mm jack → Ground Loop Isolator → PAM8403 Amp → Speakers
 
 ### 3.2 RC522 Hardware Wiring (GPIO Pins 17–24)
@@ -208,6 +208,20 @@ The Raspberry Pi runs **no local web server, no SMB share, and no local TLS cert
 | Pin 24 | GPIO 8 (SPI0 CE0) | SDA / NSS |
 
 *The `IRQ` pin on the RC522 remains unconnected.*
+
+### 3.2b USB RFID Readers (Plug & Play, Zero Soldering)
+
+Instead of wiring an SPI RC522 module, you can connect a USB 13.56 MHz / 125 kHz RFID reader directly to any Raspberry Pi USB port:
+
+| Reader Class | Protocol / Kernel Device | Configuration (`rfid.reader`) | Notes |
+|---|---|---|---|
+| **USB HID (Keyboard Emulation)** | `/dev/input/event*` (`EVIOCGRAB`) | `auto` (default) or `usb-hid` | Reader keystrokes are grabbed exclusively so UIDs never leak into desktop/UI fields. |
+| **USB Serial / CDC (UART, CH340, CP210x, FTDI, RDM6300)** | `/dev/serial/by-id/*`, `/dev/ttyUSB*`, `/dev/ttyACM*` | `auto` (default) or `usb-serial` | Supports newline-delimited ASCII and 14-byte XOR-verified RDM6300 frames (`baud_rate` default `9600`). |
+| **RC522 (SPI GPIO)** | `/dev/spidev0.0` | `auto` or `rc522` | Used as fallback in `auto` mode when no USB reader is detected. |
+
+- **UID Normalization (`rfid.uid_format`):** Supports `auto`, `hex`, `reverse_hex`, and `decimal`. Hex and byte-reversed UIDs are converted to the exact same canonical `SimpleMFRC522` decimal string as the RC522 reader so tiles stay interchangeable.
+- **Removal Behavior (`rfid.removal_timeout_seconds`):** Because most USB RFID readers only emit a UID once per scan and do not report tag removal, `0` (default) keeps the tile active until another tile is scanned or playback is stopped in UI/sleep timer. Set `removal_timeout_seconds > 0` to auto-clear playback if a reader repeatedly scans while a tile sits on top.
+- **Permissions (`udev` & Groups):** `jukepi-install.sh` automatically adds `jukepi` to the `input` and `dialout` groups and installs `/etc/udev/rules.d/99-jukepi-rfid.rules` (`MODE="0660"`) so non-root access works immediately. Configure all options remotely in WebApp **`/settings`** (**RFID-Leser**).
 
 ### 3.3 Alternative: Manual Developer Provisioning via SSH (`deploy.ps1` / `jukepi-install.sh`)
 
@@ -251,7 +265,7 @@ The Raspberry Pi runs **no local web server, no SMB share, and no local TLS cert
 `jukepi-install.sh` idempotently installs only the minimal native runtime packages (no Python or pip):
 - **Required (`apt`):** `mpv`, `ffmpeg`, `jq`, `fonts-noto-color-emoji`, `fonts-dejavu-core`, `libfontconfig1`, `libice6`, `libsm6`, `libx11-6`, `pipewire`, `pipewire-pulse`, `wireplumber`, `wlopm`, `wlr-randr`, `x11-xserver-utils`, `wireless-tools`, `plymouth`, `plymouth-themes`.
 - **Optional (`apt`):** `plymouth-label`, `unclutter`, `espeak-ng`, `libttspico-utils`.
-- **Hardware & Groups:** Enables SPI/audio (`dtparam=spi=on`, `dtparam=audio=on`), adds `jukepi` to `spi,gpio,audio,input,video,render,netdev,tty`, and configures passwordless maintenance in `/etc/sudoers.d/jukepi` (`systemctl reboot`, `systemctl poweroff`, `systemctl restart jukepi.service`).
+- **Hardware & Groups:** Enables SPI/audio (`dtparam=spi=on`, `dtparam=audio=on`), adds `jukepi` to `spi,gpio,audio,input,video,render,netdev,tty,dialout`, writes `/etc/udev/rules.d/99-jukepi-rfid.rules` (`input` / `dialout` `0660`), and configures passwordless maintenance in `/etc/sudoers.d/jukepi` (`systemctl reboot`, `systemctl poweroff`, `systemctl restart jukepi.service`).
 
 ### 3.5 Audio Subsystem, ReplayGain 2.0 & Local Alarms
 - **Headless `mpv` IPC:** Audio is played exclusively by `mpv` over `/tmp/mpvsocket` (`MpvPlaybackBackend` implementing `IPlaybackBackend`) via the onboard 3.5mm jack.

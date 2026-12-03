@@ -441,7 +441,7 @@ if [[ -n "$BOOT_CONFIG" ]]; then
   ensure_boot_dtparam "$BOOT_CONFIG" "audio" "on"
 fi
 
-TARGET_GROUPS=(spi gpio audio input video render netdev tty)
+TARGET_GROUPS=(spi gpio audio input video render netdev tty dialout)
 CURRENT_GROUPS=" $(id -nG "$JUKEPI_USER") "
 MISSING_GROUPS=()
 for grp in "${TARGET_GROUPS[@]}"; do
@@ -459,6 +459,19 @@ if ((${#MISSING_GROUPS[@]} > 0)); then
   NEEDS_REBOOT=1
 else
   echo "    User '$JUKEPI_USER' already belongs to all required groups."
+fi
+
+echo "    Configuring USB RFID udev rules (/etc/udev/rules.d/99-jukepi-rfid.rules)..."
+write_file_if_changed /etc/udev/rules.d/99-jukepi-rfid.rules "0644" "root:root" <<'EOF'
+# JukePI USB RFID reader permissions (HID input events & USB-Serial adapters)
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{bInterfaceClass}=="03", GROUP="input", MODE="0660"
+SUBSYSTEM=="tty", KERNEL=="ttyUSB*", GROUP="dialout", MODE="0660"
+SUBSYSTEM=="tty", KERNEL=="ttyACM*", GROUP="dialout", MODE="0660"
+EOF
+
+if command -v udevadm >/dev/null 2>&1; then
+  run_root udevadm control --reload-rules || true
+  run_root udevadm trigger --subsystem-match=input --subsystem-match=tty || true
 fi
 
 # ---------------------------------------------------------------------------
