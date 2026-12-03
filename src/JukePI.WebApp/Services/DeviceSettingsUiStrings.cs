@@ -9,6 +9,7 @@ public static class DeviceSettingsUiStrings
     public const string NavAriaLabel = "Einstellungen-Navigation";
     public const string NavBoxSettings = "Box-Einstellungen";
     public const string NavSleepTrainer = "Schlaftrainer & Nachtlicht";
+    public const string NavSpotify = "Spotify";
     public const string NavBackgrounds = "Hintergrundbilder";
     public const string NavDevice = "Gerät & Updates";
     public const string NavHousehold = "Haushalt & Speicher";

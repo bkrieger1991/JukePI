@@ -1,0 +1,283 @@
+@using JukePI.Shared.Utils
+@using JukePI.WebApp.Data.Entities
+@using JukePI.WebApp.Media
+@using JukePI.WebApp.Services
+@inject ISpotifyMetadataService SpotifyMetadata
+@inject IMediaPackagerService MediaPackager
+@inject NavigationManager Navigation
+@inject ISnackbar Snackbar
+
+<MudStack Spacing="4">
+    <MudCard Elevation="1" Style="border: 1px solid #2E374A;">
+        <MudCardHeader>
+            <CardHeaderAvatar>
+                <MudIcon Icon="@Icons.Material.Rounded.MusicNote" Color="Color.Success" />
+            </CardHeaderAvatar>
+            <CardHeaderContent>
+                <MudText Typo="Typo.h6">@SpotifyUiStrings.BuilderCardTitle</MudText>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">@SpotifyUiStrings.BuilderCardSubtitle</MudText>
+            </CardHeaderContent>
+        </MudCardHeader>
+        <MudCardContent>
+            <MudStack Spacing="3">
+                <div class="d-flex flex-wrap gap-2 align-center">
+                    <MudTextField T="string"
+                                  @bind-Value="_spotifyInput"
+                                  Label="@SpotifyUiStrings.LinkFieldLabel"
+                                  Placeholder="@SpotifyUiStrings.LinkFieldPlaceholder"
+                                  Variant="Variant.Outlined"
+                                  Margin="Margin.Dense"
+                                  Class="flex-grow-1" />
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Success"
+                               StartIcon="@Icons.Material.Rounded.Search"
+                               Disabled="@(_loadingPreview || string.IsNullOrWhiteSpace(_spotifyInput))"
+                               OnClick="LoadPreviewAsync">
+                        @(_loadingPreview ? SpotifyUiStrings.LoadingPreviewButton : SpotifyUiStrings.LoadPreviewButton)
+                    </MudButton>
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(_previewError))
+                {
+                    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true">@_previewError</MudAlert>
+                }
+
+                <MudGrid Spacing="3">
+                    <MudItem xs="12" md="4">
+                        <MudPaper Class="pa-4" Elevation="0" Style="border: 1px solid #2E374A; background: #1B202B;">
+                            <MudStack Spacing="2" AlignItems="AlignItems.Center">
+                                <div style="width: 170px; height: 170px; border-radius: 12px; overflow: hidden; border: 1px solid #2E374A; background: #12151C; display: flex; align-items: center; justify-content: center;">
+                                    @if (!string.IsNullOrWhiteSpace(_coverUrl) && _customCoverBytes is null)
+                                    {
+                                        <img src="@_coverUrl" alt="Spotify Cover" style="width: 100%; height: 100%; object-fit: cover;" />
+                                    }
+                                    else
+                                    {
+                                        <MudStack AlignItems="AlignItems.Center" Spacing="1">
+                                            <MudIcon Icon="@Icons.Material.Rounded.MusicNote" Size="Size.Large" Color="Color.Success" />
+                                            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                                @(_customCoverBytes is not null ? "Eigenes Cover gewählt ✓" : "Standard-Cover")
+                                            </MudText>
+                                        </MudStack>
+                                    }
+                                </div>
+
+                                <InputFile id="@_coverInputId"
+                                           accept="image/jpeg,image/png,image/webp"
+                                           OnChange="OnCoverSelectedAsync"
+                                           style="display: none;" />
+                                <MudButton HtmlTag="label"
+                                           for="@_coverInputId"
+                                           Size="Size.Small"
+                                           Variant="Variant.Outlined"
+                                           Color="Color.Primary"
+                                           StartIcon="@Icons.Material.Rounded.Image">
+                                    Eigenes Cover wählen
+                                </MudButton>
+                            </MudStack>
+                        </MudPaper>
+                    </MudItem>
+
+                    <MudItem xs="12" md="8">
+                        <MudStack Spacing="2">
+                            <MudTextField T="string"
+                                          @bind-Value="_title"
+                                          Label="@SpotifyUiStrings.TitleLabel"
+                                          Variant="Variant.Outlined"
+                                          Required="true"
+                                          MaxLength="300" />
+
+                            <MudTextField T="string"
+                                          @bind-Value="_artist"
+                                          Label="@SpotifyUiStrings.ArtistLabel"
+                                          Variant="Variant.Outlined"
+                                          MaxLength="300" />
+
+                            @if (!string.IsNullOrWhiteSpace(_normalizedUri))
+                            {
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                    Spotify-URI: <code>@_normalizedUri</code>
+                                </MudText>
+                            }
+
+                            @if (Devices.Count > 0)
+                            {
+                                <MudDivider Class="my-2" />
+                                <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">Auf Box übertragen &amp; Kachel zuweisen</MudText>
+                                @foreach (var dev in Devices)
+                                {
+                                    var isSelected = _selectedDeviceIds.Contains(dev.Id);
+                                    <div class="d-flex flex-wrap align-center gap-3">
+                                        <MudCheckBox T="bool"
+                                                     Value="@isSelected"
+                                                     ValueChanged="@(val => ToggleDeviceSelection(dev.Id, val))"
+                                                     Color="Color.Primary"
+                                                     Label="@($"Auf „{dev.Name}“ übertragen")" />
+                                        @if (isSelected)
+                                        {
+                                            <MudTextField T="string"
+                                                          Value="@GetTagForDevice(dev.Id)"
+                                                          ValueChanged="@(val => SetTagForDevice(dev.Id, val))"
+                                                          Label="Kachel-ID (optional)"
+                                                          Placeholder="z. B. 584193293077"
+                                                          Variant="Variant.Outlined"
+                                                          Margin="Margin.Dense"
+                                                          Style="max-width: 240px;" />
+                                        }
+                                    </div>
+                                }
+                            }
+                        </MudStack>
+                    </MudItem>
+                </MudGrid>
+
+                <div class="d-flex justify-end">
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Success"
+                               Size="Size.Large"
+                               StartIcon="@Icons.Material.Rounded.Save"
+                               Disabled="@(_saving || string.IsNullOrWhiteSpace(_title) || string.IsNullOrWhiteSpace(_spotifyInput))"
+                               OnClick="SaveSpotifyAlbumAsync">
+                        @(_saving ? SpotifyUiStrings.SavingTileButton : SpotifyUiStrings.SaveTileButton)
+                    </MudButton>
+                </div>
+            </MudStack>
+        </MudCardContent>
+    </MudCard>
+</MudStack>
+
+@code {
+    [Parameter] public Guid HouseholdId { get; set; }
+    [Parameter] public IReadOnlyList<Device> Devices { get; set; } = Array.Empty<Device>();
+    [Parameter] public Guid? SelectedDeviceId { get; set; }
+
+    private readonly string _coverInputId = $"jb-spotify-cover-{Guid.NewGuid():N}";
+    private string _spotifyInput = string.Empty;
+    private string _normalizedUri = string.Empty;
+    private string _title = string.Empty;
+    private string _artist = string.Empty;
+    private string? _coverUrl;
+    private byte[]? _customCoverBytes;
+    private string? _previewError;
+    private bool _loadingPreview;
+    private bool _saving;
+
+    private readonly HashSet<Guid> _selectedDeviceIds = new();
+    private readonly Dictionary<Guid, string> _deviceTagInputs = new();
+    private bool _preselectedOnce;
+
+    protected override void OnParametersSet()
+    {
+        if (!_preselectedOnce && Devices.Count == 1)
+        {
+            _selectedDeviceIds.Add(Devices[0].Id);
+            _preselectedOnce = true;
+        }
+        else if (!_preselectedOnce && SelectedDeviceId.HasValue && Devices.Any(d => d.Id == SelectedDeviceId.Value))
+        {
+            _selectedDeviceIds.Add(SelectedDeviceId.Value);
+            _preselectedOnce = true;
+        }
+    }
+
+    private async Task LoadPreviewAsync()
+    {
+        _loadingPreview = true;
+        _previewError = null;
+        try
+        {
+            var preview = await SpotifyMetadata.ResolveAsync(_spotifyInput);
+            if (!preview.Succeeded)
+            {
+                _previewError = preview.Message;
+                return;
+            }
+
+            _normalizedUri = preview.SpotifyUri;
+            if (string.IsNullOrWhiteSpace(_title) || _title is "Spotify Album" or "Spotify Playlist")
+            {
+                _title = preview.Title;
+            }
+            if (string.IsNullOrWhiteSpace(_artist) || _artist is "Spotify Album" or "Spotify Playlist")
+            {
+                _artist = preview.Artist;
+            }
+            _coverUrl = preview.CoverUrl;
+            Snackbar.Add(preview.Message, Severity.Info);
+        }
+        finally
+        {
+            _loadingPreview = false;
+        }
+    }
+
+    private async Task OnCoverSelectedAsync(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file is null) return;
+
+        try
+        {
+            await using var stream = file.OpenReadStream(CoverImageProcessor.MaxInputBytes);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+            _customCoverBytes = ms.ToArray();
+            Snackbar.Add("Eigenes Cover übernommen.", Severity.Success);
+        }
+        catch (IOException)
+        {
+            Snackbar.Add("Die Cover-Datei ist zu groß (maximal 10 MB).", Severity.Error);
+        }
+    }
+
+    private void ToggleDeviceSelection(Guid deviceId, bool selected)
+    {
+        if (selected) _selectedDeviceIds.Add(deviceId);
+        else _selectedDeviceIds.Remove(deviceId);
+    }
+
+    private string GetTagForDevice(Guid deviceId) =>
+        _deviceTagInputs.TryGetValue(deviceId, out var val) ? val : string.Empty;
+
+    private void SetTagForDevice(Guid deviceId, string value) =>
+        _deviceTagInputs[deviceId] = value ?? string.Empty;
+
+    private async Task SaveSpotifyAlbumAsync()
+    {
+        if (HouseholdId == Guid.Empty) return;
+
+        _saving = true;
+        try
+        {
+            var uriSource = SpotifyUtils.TryNormalizeUri(_spotifyInput, out var parsed)
+                ? parsed
+                : _normalizedUri;
+
+            var targets = _selectedDeviceIds
+                .Select(id => new TargetDeviceAssignmentInput(
+                    DeviceId: id,
+                    TagId: string.IsNullOrWhiteSpace(GetTagForDevice(id)) ? null : GetTagForDevice(id),
+                    ForceReassignTag: false))
+                .ToList();
+
+            var req = new CreateSpotifyAlbumRequest(
+                Title: _title,
+                Artist: _artist,
+                SpotifyUriOrUrl: uriSource,
+                CoverImageUrl: _customCoverBytes is null ? _coverUrl : null,
+                CustomCoverBytes: _customCoverBytes,
+                TargetDevices: targets);
+
+            var res = await MediaPackager.CreateSpotifyAlbumAsync(HouseholdId, req);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Success : Severity.Error);
+            if (res.Succeeded)
+            {
+                Navigation.NavigateTo("/library");
+            }
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

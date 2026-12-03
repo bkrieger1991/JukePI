@@ -1,0 +1,440 @@
+@page "/settings/spotify"
+@attribute [Authorize]
+@implements IDisposable
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject IHouseholdContext HouseholdContext
+@inject IDeviceCommandService CommandService
+@inject IDeviceEventBus EventBus
+@inject ISnackbar Snackbar
+
+<SettingsShell SectionTitle="@DeviceSettingsUiStrings.NavSpotify" ActiveDeviceName="@_device?.Name">
+    @if (_device is null)
+    {
+        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+            Noch keine JukePI gekoppelt. Kopple zuerst eine Box unter
+            <MudLink Href="/pair">Box koppeln</MudLink>, um Spotify einzurichten.
+        </MudAlert>
+    }
+    else
+    {
+        @if (!_device.IsOnline)
+        {
+            <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mb-4">
+                „@_device.Name“ ist aktuell offline. Gespeicherte Änderungen werden automatisch synchronisiert, sobald die Box wieder online ist.
+            </MudAlert>
+        }
+
+        <MudGrid Spacing="3">
+            @* Enablement & Privacy/Network Notice *@
+            <MudItem xs="12" md="6">
+                <MudCard Elevation="0" Style="border: 1px solid #2E374A; height: 100%;">
+                    <MudCardHeader>
+                        <CardHeaderAvatar>
+                            <MudIcon Icon="@Icons.Material.Rounded.MusicNote" Color="Color.Success" />
+                        </CardHeaderAvatar>
+                        <CardHeaderContent>
+                            <MudText Typo="Typo.h6">@SpotifyUiStrings.SettingsCardTitle</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@SpotifyUiStrings.SettingsCardSubtitle</MudText>
+                        </CardHeaderContent>
+                    </MudCardHeader>
+                    <MudCardContent>
+                        <MudStack Spacing="3">
+                            <div>
+                                <MudSwitch @bind-Value="_config.Spotify.Enabled"
+                                           Color="Color.Success"
+                                           Label="@SpotifyUiStrings.EnabledSwitchLabel" />
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                    @SpotifyUiStrings.EnabledHelperText
+                                </MudText>
+                            </div>
+
+                            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                                <MudText Typo="Typo.subtitle2" Style="font-weight: 700;">@SpotifyUiStrings.RequirementsNoticeTitle</MudText>
+                                <MudText Typo="Typo.caption">
+                                    @string.Format(SpotifyUiStrings.RequirementsNoticeBody, _config.Spotify.ZeroconfPort)
+                                </MudText>
+                            </MudAlert>
+
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                @SpotifyUiStrings.LegalDisclaimer
+                            </MudText>
+                        </MudStack>
+                    </MudCardContent>
+                </MudCard>
+            </MudItem>
+
+            @* Link Status & Actions *@
+            <MudItem xs="12" md="6">
+                <MudCard Elevation="0" Style="border: 1px solid #2E374A; height: 100%;">
+                    <MudCardHeader>
+                        <CardHeaderAvatar>
+                            <MudIcon Icon="@Icons.Material.Rounded.Link" Color="Color.Primary" />
+                        </CardHeaderAvatar>
+                        <CardHeaderContent>
+                            <MudText Typo="Typo.h6">@SpotifyUiStrings.LinkStatusCardTitle</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@SpotifyUiStrings.LinkStatusCardSubtitle</MudText>
+                        </CardHeaderContent>
+                    </MudCardHeader>
+                    <MudCardContent>
+                        @if (!_config.Spotify.Enabled)
+                        {
+                            <MudAlert Severity="Severity.Normal" Variant="Variant.Outlined" Dense="true">
+                                Aktiviere Spotify zuerst links und speichere die Einstellungen, um die Box mit einem Spotify-Konto zu verknüpfen.
+                            </MudAlert>
+                        }
+                        else
+                        {
+                            var spotifyStatus = _status.Spotify;
+                            var linkState = spotifyStatus?.LinkState ?? "unlinked";
+                            var binaryInstalled = spotifyStatus?.BinaryInstalled ?? false;
+
+                            <MudStack Spacing="2">
+                                @if (!binaryInstalled && _device.IsOnline)
+                                {
+                                    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true">
+                                        @SpotifyUiStrings.BinaryMissingWarning
+                                    </MudAlert>
+                                }
+
+                                <div class="d-flex flex-wrap align-center gap-2">
+                                    <MudChip T="string"
+                                             Color="@GetLinkColor(linkState)"
+                                             Variant="Variant.Filled">
+                                        @GetLinkLabel(linkState)
+                                    </MudChip>
+
+                                    @if (!string.IsNullOrWhiteSpace(spotifyStatus?.AccountDisplayName))
+                                    {
+                                        <MudText Typo="Typo.body2">
+                                            Konto: <strong>@spotifyStatus.AccountDisplayName</strong>
+                                        </MudText>
+                                    }
+                                </div>
+
+                                @if (linkState == "linking")
+                                {
+                                    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                                        @SpotifyUiStrings.LinkingInstructions
+                                        @if ((spotifyStatus?.LinkingRemainingSeconds ?? 0) > 0)
+                                        {
+                                            <span> (noch @FormatSeconds(spotifyStatus!.LinkingRemainingSeconds))</span>
+                                        }
+                                    </MudAlert>
+                                }
+
+                                @if (!string.IsNullOrWhiteSpace(spotifyStatus?.ErrorMessage))
+                                {
+                                    <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true">
+                                        @spotifyStatus.ErrorMessage
+                                    </MudAlert>
+                                }
+
+                                <div class="d-flex flex-wrap gap-2 mt-2">
+                                    @if (linkState == "linking")
+                                    {
+                                        <MudButton Variant="Variant.Outlined"
+                                                   Color="Color.Warning"
+                                                   StartIcon="@Icons.Material.Rounded.Close"
+                                                   Disabled="@(_commandBusy || !_device.IsOnline)"
+                                                   OnClick="CancelLinkingAsync">
+                                            @SpotifyUiStrings.CancelLinkingButton
+                                        </MudButton>
+                                    }
+                                    else
+                                    {
+                                        <MudButton Variant="Variant.Filled"
+                                                   Color="Color.Success"
+                                                   StartIcon="@Icons.Material.Rounded.QrCode2"
+                                                   Disabled="@(_commandBusy || !_device.IsOnline || !binaryInstalled)"
+                                                   OnClick="StartLinkingAsync">
+                                            @SpotifyUiStrings.StartLinkingButton
+                                        </MudButton>
+                                    }
+
+                                    @if (linkState is "linked" or "linking")
+                                    {
+                                        <MudButton Variant="Variant.Outlined"
+                                                   Color="Color.Error"
+                                                   StartIcon="@Icons.Material.Rounded.LinkOff"
+                                                   Disabled="@(_commandBusy || !_device.IsOnline)"
+                                                   OnClick="DisconnectSpotifyAsync">
+                                            @SpotifyUiStrings.DisconnectButton
+                                        </MudButton>
+                                    }
+                                </div>
+                            </MudStack>
+                        }
+                    </MudCardContent>
+                </MudCard>
+            </MudItem>
+
+            @* Advanced Options *@
+            <MudItem xs="12">
+                <MudCard Elevation="0" Style="border: 1px solid #2E374A;">
+                    <MudCardHeader>
+                        <CardHeaderAvatar>
+                            <MudIcon Icon="@Icons.Material.Rounded.Tune" Color="Color.Info" />
+                        </CardHeaderAvatar>
+                        <CardHeaderContent>
+                            <MudText Typo="Typo.h6">@SpotifyUiStrings.AdvancedTitle</MudText>
+                        </CardHeaderContent>
+                    </MudCardHeader>
+                    <MudCardContent>
+                        <MudGrid Spacing="2">
+                            <MudItem xs="12" md="6">
+                                <MudTextField T="string"
+                                              @bind-Value="_config.Spotify.DeviceName"
+                                              Label="@SpotifyUiStrings.DeviceNameLabel"
+                                              HelperText="@SpotifyUiStrings.DeviceNameHelper"
+                                              Disabled="@(!_config.Spotify.Enabled)"
+                                              Variant="Variant.Outlined" />
+                            </MudItem>
+                            <MudItem xs="12" md="6">
+                                <MudSelect T="int"
+                                           @bind-Value="_config.Spotify.Bitrate"
+                                           Label="@SpotifyUiStrings.BitrateLabel"
+                                           Disabled="@(!_config.Spotify.Enabled)"
+                                           Variant="Variant.Outlined">
+                                    <MudSelectItem Value="96">96 kbps (Datensparend)</MudSelectItem>
+                                    <MudSelectItem Value="160">160 kbps (Standard)</MudSelectItem>
+                                    <MudSelectItem Value="320">320 kbps (Hoch)</MudSelectItem>
+                                </MudSelect>
+                            </MudItem>
+                            <MudItem xs="12" sm="4">
+                                <MudNumericField T="int"
+                                                 @bind-Value="_config.Spotify.ZeroconfPort"
+                                                 Label="@SpotifyUiStrings.ZeroconfPortLabel"
+                                                 Min="1024"
+                                                 Max="65535"
+                                                 Disabled="@(!_config.Spotify.Enabled)"
+                                                 Variant="Variant.Outlined" />
+                            </MudItem>
+                            <MudItem xs="12" sm="4">
+                                <MudNumericField T="int"
+                                                 @bind-Value="_config.Spotify.ApiPort"
+                                                 Label="@SpotifyUiStrings.ApiPortLabel"
+                                                 Min="1024"
+                                                 Max="65535"
+                                                 Disabled="@(!_config.Spotify.Enabled)"
+                                                 Variant="Variant.Outlined" />
+                            </MudItem>
+                            <MudItem xs="12" sm="4">
+                                <MudNumericField T="int"
+                                                 @bind-Value="_config.Spotify.LinkingTimeoutSeconds"
+                                                 Label="@SpotifyUiStrings.LinkingTimeoutLabel"
+                                                 Min="60"
+                                                 Max="600"
+                                                 Disabled="@(!_config.Spotify.Enabled)"
+                                                 Variant="Variant.Outlined" />
+                            </MudItem>
+                            <MudItem xs="12">
+                                <MudSwitch @bind-Value="_config.Spotify.NormalisationEnabled"
+                                           Color="Color.Primary"
+                                           Disabled="@(!_config.Spotify.Enabled)"
+                                           Label="@SpotifyUiStrings.NormalisationLabel" />
+                            </MudItem>
+                        </MudGrid>
+                    </MudCardContent>
+                </MudCard>
+            </MudItem>
+        </MudGrid>
+
+        <div class="d-flex justify-end mt-4">
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       Size="Size.Large"
+                       StartIcon="@Icons.Material.Rounded.Save"
+                       Disabled="_savingConfig"
+                       OnClick="SaveConfigAsync">
+                @(_savingConfig ? SpotifyUiStrings.SavingButtonLabel : SpotifyUiStrings.SaveButtonLabel)
+            </MudButton>
+        </div>
+    }
+</SettingsShell>
+
+@code {
+    private Device? _device;
+    private DeviceConfigDto _config = new();
+    private DeviceStatusDto _status = new();
+    private bool _savingConfig;
+    private bool _commandBusy;
+    private Guid? _loadedDeviceId;
+    private IDisposable? _eventSubscription;
+    private Guid? _subscribedHouseholdId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        HouseholdContext.StateChanged += OnContextChanged;
+        await LoadDataAsync(reloadConfigForm: true);
+    }
+
+    private async Task LoadDataAsync(bool reloadConfigForm)
+    {
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null)
+        {
+            ResetEventSubscription(null);
+            return;
+        }
+
+        ResetEventSubscription(scope.HouseholdId);
+        _device = await SettingsShell.ResolveActiveDeviceAsync(DbFactory, HouseholdContext, scope.HouseholdId);
+        if (_device is null)
+        {
+            _loadedDeviceId = null;
+            return;
+        }
+
+        _status = DeviceStatusDto.ParseOrDefault(_device.ReportedStatusJson);
+        if (reloadConfigForm || _loadedDeviceId != _device.Id)
+        {
+            _config = DeviceConfigDto.ParseOrDefault(_device.DesiredConfigJson, _device.Name);
+            _loadedDeviceId = _device.Id;
+        }
+    }
+
+    private async Task SaveConfigAsync()
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        _savingConfig = true;
+        try
+        {
+            _config.DeviceName = _device.Name;
+            var res = await CommandService.UpdateConfigAsync(scope.HouseholdId, _device.Id, _config);
+            Snackbar.Add(res.Message, res.Succeeded ? (res.DeliveredLive ? Severity.Success : Severity.Info) : Severity.Error);
+            await LoadDataAsync(reloadConfigForm: true);
+        }
+        finally
+        {
+            _savingConfig = false;
+        }
+    }
+
+    private async Task StartLinkingAsync()
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        _commandBusy = true;
+        try
+        {
+            var res = await CommandService.StartSpotifyLinkingAsync(scope.HouseholdId, _device.Id, _config.Spotify.LinkingTimeoutSeconds);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Success : Severity.Error);
+            await LoadDataAsync(reloadConfigForm: false);
+        }
+        finally
+        {
+            _commandBusy = false;
+        }
+    }
+
+    private async Task CancelLinkingAsync()
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        _commandBusy = true;
+        try
+        {
+            var res = await CommandService.CancelSpotifyLinkingAsync(scope.HouseholdId, _device.Id);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Info : Severity.Error);
+            await LoadDataAsync(reloadConfigForm: false);
+        }
+        finally
+        {
+            _commandBusy = false;
+        }
+    }
+
+    private async Task DisconnectSpotifyAsync()
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        _commandBusy = true;
+        try
+        {
+            var res = await CommandService.DisconnectSpotifyAsync(scope.HouseholdId, _device.Id);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Warning : Severity.Error);
+            await LoadDataAsync(reloadConfigForm: false);
+        }
+        finally
+        {
+            _commandBusy = false;
+        }
+    }
+
+    private static Color GetLinkColor(string linkState) => linkState switch
+    {
+        "linked" => Color.Success,
+        "linking" => Color.Warning,
+        _ => Color.Default
+    };
+
+    private static string GetLinkLabel(string linkState) => linkState switch
+    {
+        "linked" => SpotifyUiStrings.LinkStateLinked,
+        "linking" => SpotifyUiStrings.LinkStateLinking,
+        _ => SpotifyUiStrings.LinkStateUnlinked
+    };
+
+    private static string FormatSeconds(int totalSeconds)
+    {
+        var s = Math.Max(0, totalSeconds);
+        return $"{s / 60:D2}:{s % 60:D2}";
+    }
+
+    private void ResetEventSubscription(Guid? householdId)
+    {
+        if (_subscribedHouseholdId == householdId) return;
+        _eventSubscription?.Dispose();
+        _eventSubscription = null;
+        _subscribedHouseholdId = householdId;
+
+        if (householdId.HasValue)
+        {
+            _eventSubscription = EventBus.Subscribe(householdId.Value, OnDeviceEvent);
+        }
+    }
+
+    private void OnDeviceEvent(DeviceRealtimeEvent realtimeEvent)
+    {
+        if (realtimeEvent is DeviceStatusUpdatedEvent statusEv && _device is not null && statusEv.DeviceId == _device.Id)
+        {
+            _status = DeviceStatusDto.ParseOrDefault(statusEv.StatusJson);
+            _ = InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        if (realtimeEvent is DevicePresenceChangedEvent or DevicePairedEvent or DeviceUnpairedEvent or DeviceRenamedEvent or DeviceConfigUpdatedEvent)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                await LoadDataAsync(reloadConfigForm: realtimeEvent is DevicePairedEvent or DeviceUnpairedEvent or DeviceRenamedEvent or DeviceConfigUpdatedEvent);
+                StateHasChanged();
+            });
+        }
+    }
+
+    private async void OnContextChanged()
+    {
+        await InvokeAsync(async () =>
+        {
+            await LoadDataAsync(reloadConfigForm: true);
+            StateHasChanged();
+        });
+    }
+
+    public void Dispose()
+    {
+        HouseholdContext.StateChanged -= OnContextChanged;
+        _eventSubscription?.Dispose();
+    }
+}

@@ -276,7 +276,7 @@ else
                                                 @Math.Max(1, album.Stations.Count) Sender
                                             </MudChip>
                                         }
-                                        else if (album.Tracks.Count > 0)
+                                        else if (album.MediaType == AlbumMediaType.Album && album.Tracks.Count > 0)
                                         {
                                             <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Outlined">
                                                 @album.Tracks.Count Titel
@@ -467,7 +467,8 @@ else
         ("no_tag", "Ohne Kachel"),
         ("albums", "Alben"),
         ("audiobooks", "Hörbücher"),
-        ("radio", "Radio")
+        ("radio", "Radio"),
+        ("spotify", SpotifyUiStrings.LibraryBadgeLabel)
     ];
 
     private bool _loading = true;
@@ -632,6 +633,7 @@ else
             "albums" => query.Where(a => a.MediaType == AlbumMediaType.Album && !a.Audiobook),
             "audiobooks" => query.Where(a => a.MediaType == AlbumMediaType.Album && a.Audiobook),
             "radio" => query.Where(a => a.MediaType == AlbumMediaType.Radio),
+            "spotify" => query.Where(a => a.MediaType == AlbumMediaType.Spotify),
             _ => query
         };
 
@@ -875,20 +877,26 @@ else
         Snackbar.Add(res.Message, res.Succeeded ? Severity.Success : Severity.Error);
     }
 
-    private static string GetAlbumIcon(LibraryAlbumItemDto album) =>
-        album.MediaType == AlbumMediaType.Radio
-            ? Icons.Material.Rounded.Radio
-            : (album.Audiobook ? Icons.Material.Rounded.MenuBook : Icons.Material.Rounded.Album);
+    private static string GetAlbumIcon(LibraryAlbumItemDto album) => album.MediaType switch
+    {
+        AlbumMediaType.Radio => Icons.Material.Rounded.Radio,
+        AlbumMediaType.Spotify => Icons.Material.Rounded.MusicNote,
+        _ => album.Audiobook ? Icons.Material.Rounded.MenuBook : Icons.Material.Rounded.Album
+    };
 
-    private static string GetTypeLabel(LibraryAlbumItemDto album) =>
-        album.MediaType == AlbumMediaType.Radio
-            ? "Webradio"
-            : (album.Audiobook ? "Hörbuch" : "Album");
+    private static string GetTypeLabel(LibraryAlbumItemDto album) => album.MediaType switch
+    {
+        AlbumMediaType.Radio => "Webradio",
+        AlbumMediaType.Spotify => SpotifyUiStrings.LibraryBadgeLabel,
+        _ => album.Audiobook ? "Hörbuch" : "Album"
+    };
 
-    private static Color GetTypeColor(LibraryAlbumItemDto album) =>
-        album.MediaType == AlbumMediaType.Radio
-            ? Color.Info
-            : (album.Audiobook ? Color.Secondary : Color.Primary);
+    private static Color GetTypeColor(LibraryAlbumItemDto album) => album.MediaType switch
+    {
+        AlbumMediaType.Radio => Color.Info,
+        AlbumMediaType.Spotify => Color.Success,
+        _ => album.Audiobook ? Color.Secondary : Color.Primary
+    };
 
     private static Color GetSyncColor(DeviceAlbumSyncStatus status) => status switch
     {

@@ -318,6 +318,18 @@
                           SelectedDeviceId="_selectedDeviceId" />
         </div>
     </MudTabPanel>
+
+    @if (_spotifyEnabled)
+    {
+        @* Tab 3: Spotify Builder (gated on spotify.enabled) *@
+        <MudTabPanel Text="@SpotifyUiStrings.UploadTabLabel" Icon="@Icons.Material.Rounded.MusicNote">
+            <div class="pa-4">
+                <SpotifyBuilder HouseholdId="@(_householdId ?? Guid.Empty)"
+                                Devices="_devices"
+                                SelectedDeviceId="_selectedDeviceId" />
+            </div>
+        </MudTabPanel>
+    }
 </MudTabs>
 
 @code {
@@ -329,6 +341,7 @@
     private Guid? _householdId;
     private Guid? _selectedDeviceId;
     private List<Device> _devices = new();
+    private bool _spotifyEnabled;
 
     private bool _uploading;
     private UploadProgressDto? _uploadProgress;
@@ -369,6 +382,7 @@
             .ToListAsync();
         _devices = rawDevices.OrderBy(d => d.CreatedAt).ToList();
         _selectedDeviceId = HouseholdContext.SelectedDeviceId ?? _devices.FirstOrDefault()?.Id;
+        _spotifyEnabled = _devices.Any(d => DeviceConfigDto.ParseOrDefault(d.DesiredConfigJson, d.Name).Spotify.Enabled);
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)

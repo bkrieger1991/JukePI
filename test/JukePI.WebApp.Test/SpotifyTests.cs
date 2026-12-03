@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Net;
 using System.Text;
+using JukePI.Shared.Dtos;
 using JukePI.WebApp.Auth;
 using JukePI.WebApp.Data;
 using JukePI.WebApp.Data.Entities;
@@ -8,6 +9,7 @@ using JukePI.WebApp.Media;
 using JukePI.WebApp.Options;
 using JukePI.WebApp.Realtime;
 using JukePI.WebApp.Services;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -190,5 +192,56 @@ public sealed class SpotifyTests : IClassFixture<WebAppIntegrationTests.TestWebA
         var offlineStart = await cmdSvc.StartSpotifyLinkingAsync(hhA.Id, deviceA.Id, 180);
         Assert.False(offlineStart.Succeeded);
         Assert.Contains("offline", offlineStart.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task UploadAndSettingsPages_GateSpotifyBuilderAndRenderSpotifySettings()
+    {
+        var sub = $"kc|sp-ui-{Guid.NewGuid():N}";
+        Guid devId;
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var user = new User { AuthSubject = sub, Email = $"sp-{Guid.NewGuid():N}@test.de", DisplayName = "Mama" };
+            var hh = new Household { Name = "Spotify UI Haushalt" };
+            var dev = new Device
+            {
+                Household = hh,
+                Name = "Spotify Box",
+                HardwareId = $"rpi-sp-ui-{Guid.NewGuid():N}",
+                TokenHash = TokenCrypto.Sha256Hex($"jb_dev_sp_ui_{Guid.NewGuid():N}"),
+                DesiredConfigJson = new DeviceConfigDto { Spotify = new SpotifyConfigDto { Enabled = false } }.ToJson()
+            };
+            db.AddRange(user, hh, dev);
+            db.HouseholdMembers.Add(new HouseholdMember { Household = hh, User = user, Role = HouseholdRole.Owner });
+            await db.SaveChangesAsync();
+            devId = dev.Id;
+        }
+
+        using var client = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        client.DefaultRequestHeaders.Add("X-Test-User-Sub", sub);
+        client.DefaultRequestHeaders.Add("X-Test-User-Name", "Mama");
+
+        // When spotify.enabled is false, /upload must NOT render the Spotify tab
+        var uploadDisabledHtml = await (await client.GetAsync("/upload")).Content.ReadAsStringAsync();
+        Assert.DoesNotContain(SpotifyUiStrings.UploadTabLabel, uploadDisabledHtml);
+
+        // Settings page renders with disabled notice and Zeroconf warning
+        var settingsHtml = await (await client.GetAsync("/settings/spotify")).Content.ReadAsStringAsync();
+        Assert.Contains(SpotifyUiStrings.EnabledSwitchLabel, settingsHtml);
+        Assert.Contains("UDP 5353", settingsHtml);
+
+        // Enable spotify on device -> /upload now renders the Spotify tab
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var dev = await db.Devices.FirstAsync(d => d.Id == devId);
+            dev.DesiredConfigJson = new DeviceConfigDto { Spotify = new SpotifyConfigDto { Enabled = true } }.ToJson();
+            await db.SaveChangesAsync();
+        }
+
+        var uploadEnabledHtml = await (await client.GetAsync("/upload")).Content.ReadAsStringAsync();
+        Assert.Contains(SpotifyUiStrings.UploadTabLabel, uploadEnabledHtml);
     }
 }

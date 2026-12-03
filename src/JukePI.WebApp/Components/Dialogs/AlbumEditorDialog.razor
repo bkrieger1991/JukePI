@@ -7,7 +7,8 @@
 <MudDialog>
     <TitleContent>
         <div class="d-flex align-center gap-2">
-            <MudIcon Icon="@(Album.MediaType == AlbumMediaType.Radio ? Icons.Material.Rounded.Radio : Icons.Material.Rounded.Album)" Color="Color.Primary" />
+            <MudIcon Icon="@(Album.MediaType == AlbumMediaType.Radio ? Icons.Material.Rounded.Radio : (Album.MediaType == AlbumMediaType.Spotify ? Icons.Material.Rounded.MusicNote : Icons.Material.Rounded.Album))"
+                     Color="@(Album.MediaType == AlbumMediaType.Spotify ? Color.Success : Color.Primary)" />
             <MudText Typo="Typo.h6">Album bearbeiten</MudText>
         </div>
     </TitleContent>
@@ -69,11 +70,19 @@
 
             <MudTextField T="string"
                           @bind-Value="_artist"
-                          Label="@(Album.MediaType == AlbumMediaType.Radio ? "Untertitel / Senderinfo" : "Interpret / Autor")"
+                          Label="@(Album.MediaType == AlbumMediaType.Radio ? "Untertitel / Senderinfo" : (Album.MediaType == AlbumMediaType.Spotify ? "Interpret / Ersteller" : "Interpret / Autor"))"
                           Variant="Variant.Outlined"
                           MaxLength="300" />
 
-            @if (Album.MediaType == AlbumMediaType.Radio)
+            @if (Album.MediaType == AlbumMediaType.Spotify)
+            {
+                <MudTextField T="string"
+                              @bind-Value="_spotifyUri"
+                              Label="@SpotifyUiStrings.LinkFieldLabel"
+                              Variant="Variant.Outlined"
+                              MaxLength="256" />
+            }
+            else if (Album.MediaType == AlbumMediaType.Radio)
             {
                 <MudDivider />
                 <div class="d-flex align-center justify-space-between">
@@ -149,6 +158,7 @@
     private readonly string _coverInputId = $"jb-cover-upload-{Guid.NewGuid():N}";
     private string _title = string.Empty;
     private string _artist = string.Empty;
+    private string _spotifyUri = string.Empty;
     private bool _audiobook;
     private bool _hasCover;
     private int _coverVersion = 1;
@@ -162,6 +172,7 @@
     {
         _title = Album.Title;
         _artist = Album.Artist;
+        _spotifyUri = Album.SpotifyUri ?? string.Empty;
         _audiobook = Album.Audiobook;
         _hasCover = Album.HasCover;
         _coverVersion = Album.MetaVersion;
@@ -227,7 +238,8 @@
                 Artist: _artist,
                 Audiobook: _audiobook,
                 Tracks: Album.MediaType == AlbumMediaType.Album ? _tracks : null,
-                Stations: Album.MediaType == AlbumMediaType.Radio ? _stations : null);
+                Stations: Album.MediaType == AlbumMediaType.Radio ? _stations : null,
+                SpotifyUri: Album.MediaType == AlbumMediaType.Spotify ? _spotifyUri : null);
 
             var res = await LibraryService.UpdateAlbumMetadataAsync(HouseholdId, Album.AlbumId, input);
             if (!res.Succeeded)
