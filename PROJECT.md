@@ -96,6 +96,7 @@ JukePI/                                    # Solution: JukePI.slnx (product name
 │   │   │   ├── CommandHandler.cs          # Dispatches Cloud COMMAND envelopes to Pi subsystems
 │   │   │   ├── SyncManager.cs             # Job queue runner: Range downloads, delta sync, mascots, Box->Cloud upload, OTA
 │   │   │   ├── OtaUpdater.cs              # Atomic SHA-256 bundle verification, SafeExtractTarGz, swap & rollback
+│   │   │   ├── OtaMigrationRunner.cs      # Idempotent versioned OTA & on-demand migration runner (.applied_ota_migrations.json)
 │   │   │   └── WifiInfoProvider.cs        # WiFi SSID/signal/IP telemetry helper
 │   │   └── UI/                            # Avalonia 800×480 Fullscreen Touch UI
 │   │       ├── AmbientTheme.cs            # HSV cover color extraction, luminance clamping, palette cache & blending
@@ -286,7 +287,7 @@ JukePI/                                    # Solution: JukePI.slnx (product name
     "min_volume": 60,
     "chime_enabled": true,
     "display_hold_seconds": 6,
-    "tts_engine": "auto",
+    "tts_engine": "chime_only",
     "piper_model": "/opt/jukepi/assets/piper/de_DE-thorsten-medium.onnx",
     "piper_length_scale": 1.0
   },
@@ -387,7 +388,7 @@ For web radio tiles (`"media_type": "radio"`), `tracks` is omitted and `"station
 * **Alarms (`AlarmManager`, `/opt/jukepi/alarms.json`):** Arbitrary number of alarms (`id`, `label`, `enabled`, `time` `HH:MM`, `weekdays` `0=Mon..6=Sun` or `[]` one-shot, `sound` basename from `/var/lib/jukepi/alarms/*.mp3`, `target_volume`, `fade_in_seconds`, `snooze_minutes`, `max_snooze_count`, `auto_stop_minutes`, `bypass_bedtime`). Polled with `(alarm_id, YYYY-MM-DD HH:MM)` deduplication. Loops the local `.mp3` with linear volume fade-in (`5%` → `target_volume`, capped at `max_hardware_limit`), falls back to synthesized chime if `.mp3` missing, and renders fullscreen `AlarmOverlayView` (`☀️ Aufstehen / Aus`, `💤 Noch X Min`).
 * **Sleep Timer (`SleepTimerService`):** In-memory wall-clock countdown (keeps ticking even when playback is paused; reset on reboot) configured with presets (`playback.sleep_timer_presets_minutes`, default `[15, 30, 45, 60]`) and fade duration (`playback.sleep_timer_fade_out_seconds`, default `30 s`). Ramps virtual volume linearly to zero (always passed through `VolumeScaler`), pauses playback, persists audiobook checkpoints, restores the user's virtual volume, and suppresses "same tag present" auto-resume until the tile is lifted and re-placed or Play is tapped. Alarms and parent announcements take precedence over the sleep timer; remaining seconds are exposed via `STATUS_SNAPSHOT.sleep_timer_remaining_seconds`.
 * **Announcements (`AnnouncementManager`):**
-  * **TTS Fallback Chain (`tts_engine: "auto"`):** Piper neural German TTS (`de_DE-thorsten-medium.onnx` and configured fallbacks in `/opt/jukepi/assets/piper/`, configurable `piper_length_scale`) → `pico2wave -l de-DE` → `espeak-ng -v de` → synthesized two-tone WAV chime (`C5 → G5`). Pre-caches preset WAVs in `<Temp>/jukepi_announce/cache/` for instant playback.
+  * **TTS Modes & Fallback Chain (`chime_only` default):** Defaults to `chime_only` (gong only, zero TTS downloads required). Selecting `tts_engine: "piper"` triggers automatic on-demand installation of Piper neural German TTS; `tts_engine: "auto"` walks Piper (`de_DE-thorsten-medium.onnx` and configured fallbacks in `/opt/jukepi/assets/piper/`, configurable `piper_length_scale`) → `pico2wave -l de-DE` → `espeak-ng -v de` → synthesized two-tone WAV chime (`C5 → G5`). Pre-caches preset WAVs in `<Temp>/jukepi_announce/cache/` for instant playback.
   * **Voice Clips:** Downloads ephemeral audio blob from Cloud to `<Temp>/jukepi_announce/` and cleans up after playback.
   * **Interrupt & Resume Lifecycle:** Snapshots active playback `(tag_id, track_index, time_pos / radio_station_index)` and volume → wakes display → boosts volume to `max(current, announcement.min_volume)` (capped by `max_hardware_limit`) → plays optional chime + audio → holds fullscreen `AnnouncementOverlayView` for `display_hold_seconds` (or until **`✓ Verstanden`** tap / remote dismiss) → restores volume and resumes interrupted playback.
 
@@ -592,11 +593,11 @@ Lightweight `.NET 10` WPF companion dedicated solely to online media discovery, 
 ### Local Verification Commands
 
 ```powershell
-# 1. Run entire solution test suite (240 tests total)
+# 1. Run entire solution test suite (247 tests total)
 dotnet test JukePI.slnx
 
 # Or run individual xUnit test suites:
-dotnet test test/JukePI.Pi.Test                  # 91 tests
+dotnet test test/JukePI.Pi.Test                  # 98 tests
 dotnet test test/JukePI.WebApp.Test              # 131 tests (SQLite/unit/integration; Postgres test skips unless JUKEPI_TEST_POSTGRES_CONNECTION is set)
 dotnet test test/JukePI.DesktopImporter.Test     # 18 tests
 
@@ -635,12 +636,12 @@ docker build -t jukepi-cloud:local .
    * Persist local Pi JSON files (`config.json`, `alarms.json`, `album.json`, `statistics.json`, `device_credentials.json`) atomically via `PiPaths.WriteTextAtomic` (temp file + `Flush(flushToDisk: true)` + atomic `File.Move`).
    * Keep `.sh` scripts strictly LF (`\n`, no `\r\n`).
 3. **Cloud & Security Invariants:**
-   * Never store plaintext tokens (`jb_dev_...`, `jb_prov_...`, `jb_imp_...`) in PostgreSQL; store SHA-256 hashes only (`TokenCrypto`) and display raw tokens once at creation. Never store Spotify account credentials in the Cloud DB, logs, or backup ZIPs.
+   * Never store plaintext tokens (`jb_dev_...`, `jb_prov_...`, `jb_imp_...`) in the database (SQLite/PostgreSQL); store SHA-256 hashes only (`TokenCrypto`) and display raw tokens once at creation. Never store Spotify account credentials in the Cloud DB, logs, or backup ZIPs.
    * Enforce `HouseholdId` scoping on every Cloud service query, file download, WebSocket event, and backup operation.
    * Keep the root `Dockerfile` runtime image free of `yt-dlp`, `deno`, and `python3`.
    * Never commit credentials, `.env`, `appsettings.Development.json`, or real user media.
 4. **OTA & Provisioning Preservation Invariants:**
-   * OTA updates (`OtaUpdater.cs`) must validate SHA-256, block tar path traversal/symlinks/hardlinks/device nodes via `SafeExtractTarGz`, verify the bundle structure (`bin/`), and **never** overwrite `config.json`, `device_credentials.json`, `alarms.json`, `.installed_bundle_sha256`, `uninstall.sh`, `spotify/`, `assets/` (including `assets/piper/`), `scripts/`, `music/`, or existing files in `alarms/`.
+   * OTA updates (`OtaUpdater.cs`) must validate SHA-256, block tar path traversal/symlinks/hardlinks/device nodes via `SafeExtractTarGz`, verify the bundle structure (`bin/`), and **never** overwrite `config.json`, `device_credentials.json`, `alarms.json`, `.installed_bundle_sha256`, `.applied_ota_migrations.json`, `uninstall.sh`, `spotify/`, `assets/` (including `assets/piper/`), `scripts/`, `music/`, or existing files in `alarms/`.
    * Whenever changing the Pi version, edit only `<Version>` in [`src/JukePI.Pi/JukePI.Pi.csproj`](src/JukePI.Pi/JukePI.Pi.csproj) — never hardcode version strings elsewhere.
 5. **Documentation & Verification Discipline:**
    * Any change to setup scripts, Docker/VPS deployment, Auth/OIDC config, or hardware setup must also update [INSTALL.md](INSTALL.md).
