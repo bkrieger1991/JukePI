@@ -67,5 +67,4 @@ Open your browser at `https://jukepi.example.com` — the first-run wizard creat
 - [CONTRIBUTING.md](CONTRIBUTING.md) — Local build & test workflow, coding conventions, and PR checklist
 - [SECURITY.md](SECURITY.md) — Vulnerability reporting policy and security model
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — Open-source component licenses and redistribution notes
-- [CHANGELOG.md](CHANGELOG.md) — Release & feature history
 - [LICENSE](LICENSE) — MIT License

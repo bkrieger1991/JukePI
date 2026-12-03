@@ -59,27 +59,6 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
-  # Optional built-in Caddy reverse proxy with automatic Let's Encrypt HTTPS (--profile caddy).
-  # Skip this profile if the VPS already runs an external reverse proxy (Nginx / Traefik / Caddy).
-  caddy:
-    image: caddy:2-alpine
-    profiles: ["caddy"]
-    restart: unless-stopped
-    depends_on:
-      web:
-        condition: service_healthy
-    environment:
-      JUKEPI_DOMAIN: ${JUKEPI_DOMAIN:-jukepi.example.com}
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
-
 volumes:
   pg_data:
   jukepi_data:
-  caddy_data:
-  caddy_config:
