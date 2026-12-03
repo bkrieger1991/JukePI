@@ -346,4 +346,30 @@ public sealed class SpotifyIntegrationTests : IDisposable
         Assert.True(item.IsSpotify);
         Assert.Equal(PiUiStrings.BrowserBadgeSpotify, item.TypeBadge);
     }
+
+    [Fact]
+    public void ErrorView_DismissErrorCommand_VisibleOnlyWhenTilesDisabled_AndReturnsToBrowser()
+    {
+        var (fsm, cfgMgr, lib, _, _) = CreateHarness(spotifyEnabled: true, spotifyLinked: false);
+        cfgMgr.UpdateFromJson("{\"ui\":{\"tiles_enabled\":false}}");
+        using var vm = new MainViewModel(fsm, startTimer: false);
+
+        var spotifyAlbum = lib.GetLibraryEntries().Single(a => a.IsSpotify);
+        Assert.False(fsm.StartItem(spotifyAlbum, now: 1000));
+        vm.RefreshFromState(false, nowUnixSeconds: 1000);
+
+        Assert.True(vm.IsErrorVisible);
+        Assert.True(vm.CanDismissError);
+        Assert.Equal(PiUiStrings.SpotifyNotLinkedError, vm.ErrorDetailText);
+
+        vm.DismissErrorCommand.Execute(null);
+        Assert.False(vm.IsErrorVisible);
+        Assert.True(vm.IsLibraryBrowserVisible);
+        Assert.Equal(ScreenMode.LibraryBrowser, fsm.GetScreenMode(1001));
+
+        // When RFID tiles mode is re-enabled, CanDismissError must be false
+        cfgMgr.UpdateFromJson("{\"ui\":{\"tiles_enabled\":true}}");
+        vm.RefreshFromState(false, nowUnixSeconds: 1002);
+        Assert.False(vm.CanDismissError);
+    }
 }

@@ -60,6 +60,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _canReturnToBrowser;
     [ObservableProperty] private bool _isUnknownTagVisible;
     [ObservableProperty] private bool _isErrorVisible;
+    [ObservableProperty] private bool _canDismissError;
     [ObservableProperty] private bool _isTrackListVisible;
     [ObservableProperty] private bool _isSleepTimerVisible;
     [ObservableProperty] private bool _isSpotifyLinkingVisible;
@@ -230,6 +231,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         CanReturnToBrowser = !_stateMachine.IsTilesEnabled && _stateMachine.IsBrowsePlayback;
         IsUnknownTagVisible = mode == ScreenMode.UnknownTag;
         IsErrorVisible = mode == ScreenMode.Error;
+        CanDismissError = !_stateMachine.IsTilesEnabled;
 
         if (mode == ScreenMode.Pairing)
             RefreshPairing();
@@ -956,6 +958,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         NotifyUserActivity();
         _stateMachine.StopAndReturnToBrowser();
+        RefreshFromState(IsScrubbing);
+    }
+
+    [RelayCommand]
+    private void DismissError()
+    {
+        NotifyUserActivity();
+        _stateMachine.DismissError();
         RefreshFromState(IsScrubbing);
     }
 

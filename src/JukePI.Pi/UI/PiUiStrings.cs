@@ -52,4 +52,5 @@ public static class PiUiStrings
     public const string SleepTrainerPreviewBadge = "Vorschau";
     public const string SleepTrainerDismissPreviewButton = "Vorschau beenden";
     public const string SleepTrainerOpenBrowserButton = "Mediathek öffnen";
+    public const string ErrorCloseButton = "Schließen";
 }

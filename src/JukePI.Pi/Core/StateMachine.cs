@@ -955,6 +955,19 @@ public sealed partial class StateMachine
         }
     }
 
+    public void DismissError(double? now = null)
+    {
+        var currentTime = now ?? NowUnixSeconds();
+        lock (_lock)
+        {
+            DisplayManager.NotifyActivity(currentTime);
+            ErrorMessage = null;
+            if (!IsPlaying && !TagPresent)
+                StopCurrentAlbumAndResetLocked(currentTime);
+            MaybeEmitStatusSnapshot(currentTime, force: true);
+        }
+    }
+
     public void OnTagRemoved(string tagId = "", double? now = null)
     {
         _ = tagId;
