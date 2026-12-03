@@ -92,6 +92,15 @@
                                         Die Box startet nach der Einrichtung automatisch neu
                                     </MudText>
                                 </div>
+                                <MudDivider />
+                                <div>
+                                    <MudSwitch @bind-Value="_installSpotify"
+                                               Color="Color.Primary"
+                                               Label="Spotify-Unterstützung mitinstallieren (go-librespot)" />
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="ml-12 d-block" Style="margin-top: -6px;">
+                                        Optional: Installiert den go-librespot-Daemon für Spotify-Streaming-Kacheln (Spotify Premium erforderlich).
+                                    </MudText>
+                                </div>
                             </MudStack>
                         </MudPaper>
 
@@ -334,6 +343,7 @@
     private string _setupDeviceName = "JukePI";
     private bool _installPiper = true;
     private bool _autoReboot = true;
+    private bool _installSpotify;
     private bool _generatingSetup;
     private string? _setupErrorMessage;
     private string? _generatedCommand;
@@ -451,7 +461,7 @@
             {
                 var serverUrl = ResolvePublicServerUrl();
                 _generatedToken = result.Token;
-                _generatedCommand = BuildInstallCommand(serverUrl, result.RawToken, _installPiper, _autoReboot);
+                _generatedCommand = BuildInstallCommand(serverUrl, result.RawToken, _installPiper, _autoReboot, _installSpotify);
                 _setupPhase = SetupProgressPhase.Waiting;
                 _setupPairedDeviceId = null;
                 _setupPairedDeviceName = string.Empty;
@@ -519,6 +529,7 @@
         _setupDeviceName = "JukePI";
         _installPiper = true;
         _autoReboot = true;
+        _installSpotify = false;
     }
 
     private string ResolvePublicServerUrl()
@@ -534,7 +545,12 @@
         return Navigation.BaseUri.TrimEnd('/');
     }
 
-    public static string BuildInstallCommand(string serverUrl, string rawToken, bool installPiper, bool autoReboot)
+    public static string BuildInstallCommand(
+        string serverUrl,
+        string rawToken,
+        bool installPiper,
+        bool autoReboot,
+        bool installSpotify = false)
     {
         var cleanUrl = serverUrl.Trim().TrimEnd('/');
         var parts = new List<string>
@@ -552,6 +568,11 @@
         if (!autoReboot)
         {
             parts.Add("--no-reboot");
+        }
+
+        if (installSpotify)
+        {
+            parts.Add("--with-spotify");
         }
 
         return string.Join(" ", parts);

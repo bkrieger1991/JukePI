@@ -8,6 +8,7 @@ SERVER_URL=""
 SKIP_PIPER=0
 PIPER_VOICE="thorsten"
 NO_REBOOT=0
+WITH_SPOTIFY=0
 CLI_USER=""
 CLI_APP_DIR=""
 CLI_DATA_DIR=""
@@ -63,6 +64,7 @@ Options:
   --skip-piper           Skip offline Piper TTS installation (espeak-ng fallback remains)
   --piper-voice <name>   Piper voice to install: thorsten (default), kerstin, or both
   --no-reboot            Do not automatically reboot at the end even if reboot is needed
+  --with-spotify         Install optional go-librespot daemon for Spotify streaming tiles
   --user <name>          Target Linux username running the service (auto-detected)
   --app-dir, --dir <p>   Target application directory (default: /opt/jukepi)
   --data-dir <path>      Target persistent data directory (default: /var/lib/jukepi)
@@ -76,6 +78,7 @@ parse_args() {
   SKIP_PIPER=0
   PIPER_VOICE="thorsten"
   NO_REBOOT=0
+  WITH_SPOTIFY=0
   CLI_USER=""
   CLI_APP_DIR=""
   CLI_DATA_DIR=""
@@ -102,6 +105,9 @@ parse_args() {
         ;;
       --no-reboot)
         NO_REBOOT=1
+        ;;
+      --with-spotify)
+        WITH_SPOTIFY=1
         ;;
       --user)
         (($# < 2)) && { log_error "Missing value for --user."; return 1; }
@@ -414,6 +420,11 @@ run_system_install() {
   fi
 
   rm -f "$reboot_marker"
+  local install_args=(--no-restart)
+  if [[ "$WITH_SPOTIFY" -eq 1 ]]; then
+    install_args+=(--with-spotify)
+  fi
+
   run_root env \
     JUKEPI_USER="$TARGET_USER" \
     JUKEPI_APP_DIR="$APP_DIR" \
@@ -421,7 +432,7 @@ run_system_install() {
     JUKEPI_CLOUD_URL="$SERVER_URL" \
     JUKEPI_DEVICE_NAME="$VALIDATED_DEVICE_NAME" \
     JUKEPI_REBOOT_MARKER="$reboot_marker" \
-    bash "$stage_dir/jukepi-install.sh" --no-restart
+    bash "$stage_dir/jukepi-install.sh" "${install_args[@]}"
 
   if [[ -f "$reboot_marker" ]]; then
     NEEDS_REBOOT=1

@@ -44,6 +44,16 @@ public sealed class PhaseS4PairPageTests
         Assert.Equal(
             "curl -fsSL https://jukepi.home.tld/api/setup/bootstrap.sh | bash -s -- --token jb_prov_secret123 --server https://jukepi.home.tld --skip-piper --no-reboot",
             customCmd);
+
+        var spotifyCmd = Pair.BuildInstallCommand(
+            "https://jukepi.home.tld",
+            "jb_prov_secret123",
+            installPiper: true,
+            autoReboot: true,
+            installSpotify: true);
+        Assert.Equal(
+            "curl -fsSL https://jukepi.home.tld/api/setup/bootstrap.sh | bash -s -- --token jb_prov_secret123 --server https://jukepi.home.tld --with-spotify",
+            spotifyCmd);
     }
 
     [Fact]
@@ -80,6 +90,7 @@ public sealed class PhaseS4PairPageTests
         Assert.Contains("Installations-Befehl erstellen", html);
         Assert.Contains("Sprachausgabe für Durchsagen mitinstallieren", html);
         Assert.Contains("Nach Einrichtung automatisch neu starten", html);
+        Assert.Contains("Spotify-Unterstützung mitinstallieren (go-librespot)", html);
         Assert.Contains("Offene Installations-Befehle (1)", html);
         Assert.Contains("Kinderzimmer S4", html);
         Assert.DoesNotContain("ist auf diesem Server aktuell nicht verfügbar", html);
