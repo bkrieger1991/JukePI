@@ -80,7 +80,7 @@
                                                Color="Color.Primary"
                                                Label="Sprachausgabe für Durchsagen mitinstallieren" />
                                     <MudText Typo="Typo.caption" Color="Color.Secondary" Class="ml-12 d-block" Style="margin-top: -6px;">
-                                        Deutsche Stimme zum Vorlesen von Durchsagen (ca. 65 MB)
+                                        Optional: Deutsche Stimme zum Vorlesen von Durchsagen (ca. 65 MB; sonst standardmäßig „Nur Gong“, später jederzeit automatisch nachladbar).
                                     </MudText>
                                 </div>
                                 <MudDivider />
@@ -341,7 +341,7 @@
     // Tab 0 (1-command setup) state
     private bool _bundleAvailable;
     private string _setupDeviceName = "JukePI";
-    private bool _installPiper = true;
+    private bool _installPiper;
     private bool _autoReboot = true;
     private bool _installSpotify;
     private bool _generatingSetup;
@@ -527,7 +527,7 @@
         _setupPairedDeviceName = string.Empty;
         _setupErrorMessage = null;
         _setupDeviceName = "JukePI";
-        _installPiper = true;
+        _installPiper = false;
         _autoReboot = true;
         _installSpotify = false;
     }
@@ -560,9 +560,9 @@
             $"--server {cleanUrl}"
         };
 
-        if (!installPiper)
+        if (installPiper)
         {
-            parts.Add("--skip-piper");
+            parts.Add("--with-piper");
         }
 
         if (!autoReboot)

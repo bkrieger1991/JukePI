@@ -5,7 +5,7 @@ set -euo pipefail
 
 TOKEN=""
 SERVER_URL=""
-SKIP_PIPER=0
+INSTALL_PIPER=0
 PIPER_VOICE="thorsten"
 NO_REBOOT=0
 WITH_SPOTIFY=0
@@ -61,7 +61,8 @@ Required:
   --server <url>         Base URL of your JukePI Cloud instance (http:// or https://)
 
 Options:
-  --skip-piper           Skip offline Piper TTS installation (espeak-ng fallback remains)
+  --with-piper           Install offline Piper TTS voice (~65 MB; chime_only is default)
+  --skip-piper           Skip Piper TTS installation (already the default)
   --piper-voice <name>   Piper voice to install: thorsten (default), kerstin, or both
   --no-reboot            Do not automatically reboot at the end even if reboot is needed
   --with-spotify         Install optional go-librespot daemon for Spotify streaming tiles
@@ -75,7 +76,7 @@ USAGE
 parse_args() {
   TOKEN=""
   SERVER_URL=""
-  SKIP_PIPER=0
+  INSTALL_PIPER=0
   PIPER_VOICE="thorsten"
   NO_REBOOT=0
   WITH_SPOTIFY=0
@@ -95,8 +96,11 @@ parse_args() {
         SERVER_URL="${2%/}"
         shift
         ;;
+      --with-piper)
+        INSTALL_PIPER=1
+        ;;
       --skip-piper)
-        SKIP_PIPER=1
+        INSTALL_PIPER=0
         ;;
       --piper-voice)
         (($# < 2)) && { log_error "Missing value for --piper-voice."; return 1; }
@@ -452,8 +456,8 @@ run_system_install() {
 }
 
 install_piper_tts() {
-  if [[ "$SKIP_PIPER" -eq 1 ]]; then
-    log_step "[5/7] Skipping Piper TTS installation (--skip-piper; espeak-ng fallback active)."
+  if [[ "$INSTALL_PIPER" -eq 0 ]]; then
+    log_step "[5/7] Skipping Piper TTS installation (not requested; chime_only default active)."
     return 0
   fi
 

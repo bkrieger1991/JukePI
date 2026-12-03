@@ -141,7 +141,7 @@ public sealed class DeviceConfigDto
         Announcement.TtsEngine = Announcement.TtsEngine?.Trim().ToLowerInvariant() switch
         {
             "auto" or "piper" or "pico2wave" or "espeak-ng" or "chime_only" => Announcement.TtsEngine.Trim().ToLowerInvariant(),
-            _ => "auto"
+            _ => "chime_only"
         };
         if (string.IsNullOrWhiteSpace(Announcement.PiperModel))
         {
@@ -297,7 +297,7 @@ public sealed class AnnouncementConfigDto
     public int DisplayHoldSeconds { get; set; } = 6;
 
     [JsonPropertyName("tts_engine")]
-    public string TtsEngine { get; set; } = "auto";
+    public string TtsEngine { get; set; } = "chime_only";
 
     [JsonPropertyName("piper_model")]
     public string PiperModel { get; set; } = "/home/jukepi/assets/piper/de_DE-thorsten-medium.onnx";

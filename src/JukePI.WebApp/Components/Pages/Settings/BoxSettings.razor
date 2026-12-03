@@ -281,11 +281,11 @@
                                        @bind-Value="_config.Announcement.TtsEngine"
                                        Label="Sprachausgabe"
                                        Variant="Variant.Outlined">
-                                <MudSelectItem T="string" Value="@("auto")">Automatisch (empfohlen)</MudSelectItem>
-                                <MudSelectItem T="string" Value="@("piper")">Natürliche Stimme (Piper)</MudSelectItem>
+                                <MudSelectItem T="string" Value="@("chime_only")">Nur Gong (Standard, ohne Vorlesen)</MudSelectItem>
+                                <MudSelectItem T="string" Value="@("piper")">Natürliche Stimme (Piper – wird bei Bedarf automatisch installiert)</MudSelectItem>
+                                <MudSelectItem T="string" Value="@("auto")">Automatisch (verfügbare Stimme)</MudSelectItem>
                                 <MudSelectItem T="string" Value="@("pico2wave")">Standardstimme (Pico2Wave)</MudSelectItem>
                                 <MudSelectItem T="string" Value="@("espeak-ng")">Einfache Stimme (eSpeak)</MudSelectItem>
-                                <MudSelectItem T="string" Value="@("chime_only")">Nur Gong (ohne Vorlesen)</MudSelectItem>
                             </MudSelect>
                             <MudTextField @bind-Value="_config.Announcement.PiperModel"
                                           Label="Stimmdatei (optional)"

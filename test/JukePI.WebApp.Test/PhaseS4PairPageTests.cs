@@ -30,7 +30,7 @@ public sealed class PhaseS4PairPageTests
         var defaultCmd = Pair.BuildInstallCommand(
             "https://jukepi.home.tld/",
             "jb_prov_secret123",
-            installPiper: true,
+            installPiper: false,
             autoReboot: true);
         Assert.Equal(
             "curl -fsSL https://jukepi.home.tld/api/setup/bootstrap.sh | bash -s -- --token jb_prov_secret123 --server https://jukepi.home.tld",
@@ -39,16 +39,16 @@ public sealed class PhaseS4PairPageTests
         var customCmd = Pair.BuildInstallCommand(
             "https://jukepi.home.tld",
             "jb_prov_secret123",
-            installPiper: false,
+            installPiper: true,
             autoReboot: false);
         Assert.Equal(
-            "curl -fsSL https://jukepi.home.tld/api/setup/bootstrap.sh | bash -s -- --token jb_prov_secret123 --server https://jukepi.home.tld --skip-piper --no-reboot",
+            "curl -fsSL https://jukepi.home.tld/api/setup/bootstrap.sh | bash -s -- --token jb_prov_secret123 --server https://jukepi.home.tld --with-piper --no-reboot",
             customCmd);
 
         var spotifyCmd = Pair.BuildInstallCommand(
             "https://jukepi.home.tld",
             "jb_prov_secret123",
-            installPiper: true,
+            installPiper: false,
             autoReboot: true,
             installSpotify: true);
         Assert.Equal(

@@ -598,7 +598,7 @@ if [[ ! -f "$APP_CONFIG_FILE" ]]; then
     "min_volume": 60,
     "chime_enabled": true,
     "display_hold_seconds": 6,
-    "tts_engine": "auto",
+    "tts_engine": "chime_only",
     "piper_model": "${APP_DIR}/assets/piper/de_DE-thorsten-medium.onnx",
     "piper_length_scale": 1.0
   },
