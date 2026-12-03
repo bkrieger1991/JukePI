@@ -272,6 +272,30 @@ Instead of wiring an SPI RC522 module, you can connect a USB 13.56 MHz / 125 kHz
 - **ReplayGain 2.0:** Uses `mpv`'s built-in ReplayGain engine (`-18.0 LUFS` target, `audio_normalization` in `/opt/jukepi/config.json`) and `dynaudnorm` leveling for web radio streams — zero extra dependencies on the Pi.
 - **Local Alarm Ringtones (`alarms/`):** Place `.mp3` ringtone files into `alarms/` in the repository root. `.\deploy.ps1` syncs them to `/var/lib/jukepi/alarms/`; the Pi reports available ringtones to the Cloud in `DEVICE_HELLO` so parents can select them in **Wecker**. Alarms are persisted locally in `/opt/jukepi/alarms.json` and trigger reliably even offline.
 
+### 3.5b Optional Spotify Streaming Tiles (`--with-spotify`, off by default)
+Spotify album/playlist tiles are completely optional and **disabled by default** (`spotify.enabled = false`).
+
+1. **Install `go-librespot` on the Raspberry Pi** (runs as a separate GPL-3.0 daemon process, never linked into JukePI):
+   ```bash
+   sudo /opt/jukepi/jukepi-install.sh --with-spotify
+   # Optional SHA-256 verification for a pinned release:
+   sudo GO_LIBRESPOT_VERSION=v0.6.2 GO_LIBRESPOT_SHA256=<sha256> /opt/jukepi/jukepi-install.sh --with-spotify
+   ```
+   This installs `/usr/local/bin/go-librespot` (`0755`) and creates `/opt/jukepi/spotify` (`0700`, `jukepi:jukepi`).
+2. **Enable & link in the Cloud WebApp:** Open **Einstellungen → Spotify**, switch on **Spotify auf dieser Box aktivieren**, save, and click **Mit Spotify verbinden** (requires a **Spotify Premium** account and your phone on the same LAN/VLAN).
+3. **Firewall / Port Table (Pi):**
+
+| Mode | Listening Ports on Pi | Reachability | Purpose |
+|---|---|---|---|
+| **Spotify disabled** (`spotify.enabled = false`, default) | None | — | `go-librespot` is never started; zero open ports. |
+| **Spotify normal operation** (stored credentials) | `127.0.0.1:3678` (TCP) | Loopback only | Local `go-librespot` HTTP/WS control API (`server.address: 127.0.0.1`). |
+| **Spotify linking mode** (opt-in, auto-timeout 5 min) | `UDP 5353` (mDNS `224.0.0.251`) + `TCP 5354` (`zeroconf_port`) | LAN only | Temporary Spotify Connect discovery; closed automatically once credentials are saved or on timeout. |
+
+4. **Security & Legal Notes:**
+   - Spotify credentials (`state.json` / `credentials.json`) reside solely in `/opt/jukepi/spotify/` (`0700`/`0600`), are preserved across OTA updates, and are **never** uploaded to the Cloud DB, logs, or backup ZIPs. Use **Spotify trennen** to delete them immediately.
+   - Cloud metadata resolution uses Spotify's public oEmbed endpoint without API keys; hosters may optionally set `Spotify__ClientId` and `Spotify__ClientSecret` in `.env` for artist/owner enrichment.
+   - **Legal / ToS:** For private personal use only with an active Spotify Premium subscription. No audio files are downloaded or redistributed. JukePI is an independent open-source project and is not affiliated with Spotify AB.
+
 ### 3.6 Natural Offline Voice Announcements with Piper TTS
 Parent TTS announcements synthesize offline on the Pi using **Piper TTS** with automatic fallback (`piper` → `pico2wave` → `espeak-ng` → chime-only visual banner) and WAV preset caching in `/tmp/jukepi_announce/cache/`:
 
@@ -378,14 +402,14 @@ dotnet publish src/JukePI.DesktopImporter/JukePI.DesktopImporter.csproj -c Relea
 
 ### 4.4 Running All Automated Test Suites
 ```powershell
-# Run all three .NET 10 xUnit suites via solution (161 tests total)
+# Run all three .NET 10 xUnit suites via solution (240 tests total)
 dotnet test JukePI.slnx
 
 # Or run each suite individually:
-# 1. Raspberry Pi Appliance & Cloud Agent (31 tests)
+# 1. Raspberry Pi Appliance & Cloud Agent (91 tests)
 dotnet test test/JukePI.Pi.Test
 
-# 2. Cloud Server & Blazor WebApp (112 tests; Postgres integration test runs when JUKEPI_TEST_POSTGRES_CONNECTION is set)
+# 2. Cloud Server & Blazor WebApp (131 tests; Postgres integration test runs when JUKEPI_TEST_POSTGRES_CONNECTION is set)
 dotnet test test/JukePI.WebApp.Test
 
 # 3. Windows Desktop Media-Importer (18 tests)

@@ -306,6 +306,7 @@ fi
 KIOSK_ONLY=0
 FORCE_PACKAGES=0
 NO_RESTART=0
+WITH_SPOTIFY=0
 
 while (($# > 0)); do
   case "$1" in
@@ -318,6 +319,9 @@ while (($# > 0)); do
     --no-restart)
       NO_RESTART=1
       ;;
+    --with-spotify)
+      WITH_SPOTIFY=1
+      ;;
     -h|--help)
       cat <<'USAGE'
 Usage: ./jukepi-install.sh [OPTIONS]
@@ -328,6 +332,7 @@ Options:
   --kiosk-only, --skip-packages  Skip apt package checks/installs
   --force-packages               Force apt-get update/install
   --no-restart                   Do not restart jukepi.service at the end
+  --with-spotify                 Install optional go-librespot daemon for Spotify tiles (off by default)
   -h, --help                     Show this help message and exit
 USAGE
       exit 0
@@ -488,6 +493,7 @@ if [[ "$SCRIPT_DIR" != "$APP_DIR" ]]; then
       [[ -f "$APP_DIR/$cfg_name" ]] && run_root cp -a "$APP_DIR/$cfg_name" "$PRESERVE_TMP/$cfg_name"
     done
     [[ -d "$APP_DIR/assets" ]] && run_root cp -a "$APP_DIR/assets" "$PRESERVE_TMP/assets"
+    [[ -d "$APP_DIR/spotify" ]] && run_root cp -a "$APP_DIR/spotify" "$PRESERVE_TMP/spotify"
 
     run_root rm -rf "$APP_DIR"
     run_root cp -a "$SCRIPT_DIR/bin" "$APP_DIR"
@@ -497,6 +503,10 @@ if [[ "$SCRIPT_DIR" != "$APP_DIR" ]]; then
       for existing_asset in "$PRESERVE_TMP"/assets/*; do
         [[ -e "$existing_asset" ]] && run_root cp -a "$existing_asset" "$APP_DIR/assets/"
       done
+    fi
+    if [[ -d "$PRESERVE_TMP/spotify" ]]; then
+      run_root cp -a "$PRESERVE_TMP/spotify" "$APP_DIR/spotify"
+      run_root chmod 0700 "$APP_DIR/spotify"
     fi
     for cfg_name in config.json alarms.json device_credentials.json .installed_bundle_sha256; do
       [[ -f "$PRESERVE_TMP/$cfg_name" ]] && run_root cp -a "$PRESERVE_TMP/$cfg_name" "$APP_DIR/$cfg_name"
@@ -646,6 +656,55 @@ else
   echo "    /etc/sudoers.d/jukepi is already up to date."
 fi
 rm -f "$SUDOERS_TMP"
+
+if [[ "$WITH_SPOTIFY" -eq 1 ]]; then
+  echo "==> [3b] Installing optional go-librespot daemon (--with-spotify)..."
+  GO_LIBRESPOT_VERSION="${GO_LIBRESPOT_VERSION:-v0.6.2}"
+  GO_LIBRESPOT_SHA256="${GO_LIBRESPOT_SHA256:-}"
+  ARCH="$(uname -m)"
+  case "$ARCH" in
+    aarch64|arm64)
+      GO_LIBRESPOT_ASSET="go-librespot_linux_arm64.tar.gz"
+      ;;
+    armv7l|armv6l)
+      GO_LIBRESPOT_ASSET="go-librespot_linux_armv6_rpi.tar.gz"
+      ;;
+    x86_64|amd64)
+      GO_LIBRESPOT_ASSET="go-librespot_linux_x86_64.tar.gz"
+      ;;
+    *)
+      echo "ERROR: Unsupported architecture '$ARCH' for go-librespot." >&2
+      exit 1
+      ;;
+  esac
+
+  SPOTIFY_DIR="${APP_DIR}/spotify"
+  run_root mkdir -p "$SPOTIFY_DIR"
+  run_root chmod 0700 "$SPOTIFY_DIR"
+  run_root chown "${JUKEPI_USER}:${JUKEPI_GROUP}" "$SPOTIFY_DIR"
+
+  if [[ ! -x /usr/local/bin/go-librespot ]] || [[ "${FORCE_PACKAGES}" -eq 1 ]]; then
+    GL_TMP="$(mktemp -d)"
+    GL_URL="https://github.com/devgianlu/go-librespot/releases/download/${GO_LIBRESPOT_VERSION}/${GO_LIBRESPOT_ASSET}"
+    echo "    Downloading ${GL_URL}..."
+    curl -fsSL "$GL_URL" -o "$GL_TMP/${GO_LIBRESPOT_ASSET}"
+    if [[ -n "$GO_LIBRESPOT_SHA256" ]]; then
+      echo "${GO_LIBRESPOT_SHA256}  ${GL_TMP}/${GO_LIBRESPOT_ASSET}" | sha256sum -c -
+    fi
+    tar -xzf "$GL_TMP/${GO_LIBRESPOT_ASSET}" -C "$GL_TMP"
+    GL_BIN="$(find "$GL_TMP" -maxdepth 2 -type f -name 'go-librespot' | head -n 1)"
+    if [[ -z "$GL_BIN" ]]; then
+      rm -rf "$GL_TMP"
+      echo "ERROR: go-librespot binary not found inside archive." >&2
+      exit 1
+    fi
+    run_root install -m 0755 "$GL_BIN" /usr/local/bin/go-librespot
+    rm -rf "$GL_TMP"
+    echo "    Installed /usr/local/bin/go-librespot (${GO_LIBRESPOT_VERSION})."
+  else
+    echo "    /usr/local/bin/go-librespot is already installed."
+  fi
+fi
 
 # ---------------------------------------------------------------------------
 # [4/7] Silent Boot Configuration (config.txt & cmdline.txt)

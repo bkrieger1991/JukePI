@@ -304,7 +304,7 @@ Needed for a clean public release (small tasks, Phase 6):
 | 5 | Tile toggle + on-device library browser (F2) — `49 + 116 + 18 = 183` tests | 3 | ☑ |
 | 6 | USB RFID reader support (F4) — `59 + 123 + 18 = 200` tests | 0 | ☑ |
 | 7 | Sleep trainer / OK-to-Wake + night light (F5) — `66 + 126 + 18 = 210` tests | 0 | ☑ |
-| 8 | Spotify via go-librespot (F1) | 3, 5 | ☐ |
+| 8 | Spotify via go-librespot (F1) — `91 + 131 + 18 = 240` tests | 3, 5 | ☑ |
 | 9 | Open-source release prep (section 4.8) | all | ☐ |
 
 Phases 1–2, 3–5, 6, and 7 are largely independent and can be worked on by separate agents in parallel (separate branches) as long as they do not edit the same files; coordinate via `PROJECT.md`/this table and rebase frequently. Shared hot spots to coordinate: `Program.cs`, `DeviceProtocol.cs`, `DeviceConfigDtos.cs`, `StateMachine.cs`, `AppDbContext.cs`.
@@ -347,12 +347,12 @@ Config + sync, Library Browser view/ViewModel, state machine start-from-browse p
 ### Phase 7 — Sleep Trainer (F5)
 Config + color validation, `SleepTrainerScheduler`, view + display integration, WebApp settings with color pickers and preview command, defaults **off**, tests, docs.
 
-### Phase 8 — Spotify (F1)
-1. Spike: go-librespot on a Pi 3B (resource usage, latency, API/event shape); record findings here.
-2. `media_type: spotify` through Shared/WebApp/Pi (entities, DTOs, `album.json`, migrations).
-3. `SpotifyPlaybackBackend`, process supervision, audio arbitration with mpv/alarms/announcements, volume cap.
-4. `spotify.enabled` (default `false`) gating everything; Zeroconf linking mode with timeout + `stored` credentials in `<JUKEPI_HOME>/spotify/`; “Disconnect Spotify”; installer step (`--with-spotify`); OTA preserve-list + regression test; firewall/port table in `INSTALL.md`; invariant amendment in `PROJECT.md`.
-5. WebApp “Add Spotify tile” dialog, metadata/cover resolution, tests, docs incl. legal notes.
+### Phase 8 — Spotify (F1) ☑
+1. `go-librespot` contract & configuration verified: loopback REST API on `127.0.0.1:<api_port>` (`/status`, `/player/play`, `/player/pause`, `/player/resume`, `/player/next`, `/player/prev`, `/player/seek`, `/player/volume`) + WebSocket `/events`; `config.yml` pins `zeroconf_port: 5354`, `server.address: "127.0.0.1"`, `credentials.type: zeroconf|stored`, and persists credentials under `<APP_DIR>/spotify/` (`0700`/`0600`).
+2. `media_type: spotify` implemented across `JukePI.Shared` (`SpotifyUtils`, `SpotifyConfigDto`, `SpotifyRuntimeStatusDto`, `DeviceActions.Spotify*`), `JukePI.WebApp` (`AlbumMediaType.Spotify`, `Albums.SpotifyUri` + Postgres & SQLite migrations, `SpotifyMetadataService` via oEmbed + optional Web API), and `JukePI.Pi` (`LibraryScanner`).
+3. `SpotifyPlaybackBackend`, `SpotifyProcessManager`, `GoLibrespotClient`, audio device arbitration with `mpv`/alarms/announcements, and strict `VolumeScaler` hardware cap enforcement implemented and tested.
+4. `spotify.enabled` (default `false`) gates all Pi UI/playback, daemon lifecycle, and WebApp builder tab; Zeroconf linking with auto-timeout + `stored` transition + `Disconnect`; `--with-spotify` opt-in installer step in `jukepi-install.sh`; `spotify/` added to `OtaUpdater` preserve list with swap/rollback regression tests; firewall/port table & invariant amendments documented in `INSTALL.md` and `PROJECT.md`.
+5. WebApp `/settings/spotify` (`SpotifySettings.razor`) and gated `SpotifyBuilder.razor` implemented; all 240 tests (`91 + 131 + 18`) green.
 
 ### Phase 9 — Open-Source Release Prep
 Work through section 4.8; final security review (secrets scan incl. git history), CI for forks, README with quick start, tag first release.

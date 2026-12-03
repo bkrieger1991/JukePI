@@ -46,7 +46,7 @@ All shared DTOs, JSON serializer conventions, WebSocket protocol constants (`Dev
 | Decision | Implementation & Rationale |
 |---|---|
 | **Offline-First Playback** | All synced albums, audiobooks, covers, `config.json`, `alarms.json`, custom mascots, and Piper ONNX voice models live on the Pi SD card (`/opt/jukepi` + `/var/lib/jukepi`). Playback, alarms, bedtime locks, and touch controls work 100% offline. |
-| **Zero Open Ports on Pi** | The Raspberry Pi runs **no local HTTP server, no SMB share, and no reverse proxy**. All Cloud communication uses outbound HTTPS and a single persistent outbound `WSS /ws/device` connection. |
+| **Zero Open Ports on Pi** | In default operation the Raspberry Pi runs **no listening server reachable from the network**. Cloud communication uses outbound HTTPS and persistent outbound `WSS /ws/device`. **Documented exceptions for optional Spotify (`F1`, `spotify.enabled = false` by default):** (1) loopback-only (`127.0.0.1:3678`) `go-librespot` HTTP/WS control API (never reachable from LAN), and (2) temporary LAN-only Zeroconf (`UDP 5353` mDNS + pinned `TCP 5354`) **only** while `spotify.enabled = true` and explicit linking mode is active (auto-timeout after `300 s`, closed immediately once credentials are stored). |
 | **No Media Scraping on VPS** | The root `Dockerfile` runtime image contains only `.NET 10`, `ffmpeg`/`ffprobe`, and fonts (`SkiaSharp`). Online media discovery/downloads (`yt-dlp`, `deno`, `ffmpeg`) run exclusively on the parent's Windows PC (`src/JukePI.DesktopImporter`) to avoid datacenter IP blocks and legal/CPU overhead on the VPS. |
 | **Strict Multi-Tenant Isolation** | Every user belongs to a `Household` (created via `/setup` first-run wizard, `AllowRegistration`, OIDC JIT-provisioning, or 24h single-use invite). Every database query, file access, WebSocket event, and backup export is strictly scoped by `HouseholdId`. |
 | **5 GiB Household Storage Quota** | Default `5_368_709_120` bytes per household, enforced atomically across `Albums.TotalBytes` plus active `UploadSessions.TotalExpectedBytes`. Radio tiles consume `0` audio bytes. |
@@ -61,7 +61,7 @@ All shared DTOs, JSON serializer conventions, WebSocket protocol constants (`Dev
 JoniBox/                                   # Solution: JukePI.slnx (product name: JukePI)
 ├── src/
 │   ├── JukePI.Pi/                         # Raspberry Pi .NET 10 + Avalonia 11.2.5 Kiosk App
-│   │   ├── JukePI.Pi.csproj               # <Version>3.7.0</Version> (single source of truth)
+│   │   ├── JukePI.Pi.csproj               # <Version>3.8.0</Version> (single source of truth)
 │   │   ├── Program.cs                     # Entry point (--windowed, --sim/--mock-rfid, --no-sim)
 │   │   ├── App.axaml(.cs)                 # Composition root: services, hardware/sim RFID, UI lifetime
 │   │   ├── Core/
@@ -72,6 +72,9 @@ JoniBox/                                   # Solution: JukePI.slnx (product name
 │   │   │   ├── SleepTimerService.cs       # ISleepTimerService: in-memory wall-clock countdown + linear fade-out
 │   │   │   ├── IPlaybackBackend.cs        # Backend-agnostic playback contract + PlaybackStatus record
 │   │   │   ├── MpvPlaybackBackend.cs      # mpv Unix IPC backend (ReplayGain, radio leveling, StateChanged)
+│   │   │   ├── SpotifyPlaybackBackend.cs  # ISpotifyPlaybackBackend: go-librespot loopback control, VolumeScaler cap, Zeroconf linking & stored creds
+│   │   │   ├── SpotifyProcessManager.cs   # ISpotifyProcessManager: 0700/0600 spotify/ dir, config.yml generator, daemon supervision
+│   │   │   ├── GoLibrespotClient.cs       # ISpotifyDaemonClient: loopback-only (127.0.0.1) REST client for go-librespot
 │   │   │   ├── WindowsPlaybackBackend.cs  # NAudio (MediaFoundation + WASAPI) backend for local Windows development
 │   │   │   ├── VolumeScaler.cs            # Shared VirtualToRealVolume / RealToVirtualVolume hardware cap math
 │   │   │   ├── RfidService.cs             # IRfidReader (SupportsRemovalDetection), IRfidService, Mfrc522HardwareReader
@@ -101,15 +104,16 @@ JoniBox/                                   # Solution: JukePI.slnx (product name
 │   │       ├── ViewModels/                # MainViewModel, LibraryBrowserViewModel, RfidSimulatorViewModel
 │   │       └── Views/                     # MainWindow, PairingView, IdleView, LibraryBrowserView, PlayerView,
 │   │                                      # SleepTrainerView, UnknownTagView, ErrorView, AlarmOverlayView,
-│   │                                      # AnnouncementOverlayView, TrackListOverlayView, SleepTimerOverlayView, RfidSimulatorWindow
+│   │                                      # AnnouncementOverlayView, TrackListOverlayView, SleepTimerOverlayView,
+│   │                                      # SpotifyLinkingOverlayView, RfidSimulatorWindow
 │   ├── JukePI.Shared/                     # Shared .NET 10 Contracts & Utilities
 │   │   ├── Dtos/                          # DeviceConfigDtos, ImporterDtos, LibraryDtos
 │   │   ├── Json/JukePIJsonOptions.cs      # Shared snake_case JSON serializer options
 │   │   ├── Protocol/DeviceProtocol.cs     # Envelope v1 (DeviceEnvelope), DeviceActions, DeviceMessageTypes, close codes
-│   │   └── Utils/                         # NfcUtils (canonical UID normalization), ByteSizeFormatter
+│   │   └── Utils/                         # NfcUtils (canonical UID normalization), SpotifyUtils, ByteSizeFormatter
 │   ├── JukePI.WebApp/                     # .NET 10 Cloud Server & Blazor WebApp
 │   │   ├── Program.cs                     # DI, auth schemes, rate limiters, forwarded headers, endpoints
-│   │   ├── Options/CloudOptions.cs        # Cloud, Database, Auth (Local/Oidc), Storage, Media, Setup options
+│   │   ├── Options/CloudOptions.cs        # Cloud, Database, Auth (Local/Oidc), Storage, Media, Setup, Spotify options
 │   │   ├── Auth/                          # AuthConstants, AuthUiStrings, AuthProviders (IAuthProvider),
 │   │   │                                  # AuthServiceCollectionExtensions, LocalAuthService (PBKDF2),
 │   │   │                                  # HouseholdContext, UserProvisioningService, DeviceTokenAuthHandler,
@@ -117,23 +121,23 @@ JoniBox/                                   # Solution: JukePI.slnx (product name
 │   │   ├── Data/                          # AppDbContext, SqliteAppDbContext, AppDbContextFactory,
 │   │   │                                  # SqliteAppDbContextFactory, SqlitePragmaConnectionInterceptor,
 │   │   │                                  # DatabaseServiceCollectionExtensions, DatabaseTransactionHelper,
-│   │   │                                  # Entities/ (14 tables), Migrations/ (Postgres), Migrations/Sqlite/
+│   │   │                                  # Entities/ (15 tables), Migrations/ (Postgres), Migrations/Sqlite/
 │   │   ├── Realtime/                      # DeviceConnectionManager, DeviceWebSocketHandler, DeviceEventBus
 │   │   ├── Endpoints/                     # Auth, Setup, DevicePairing, DeviceSync, DeviceImport, DeviceBackground,
 │   │   │                                  # Announcement, Media, Upload, Importer, Backup
 │   │   ├── Services/                      # Pairing, Provisioning, Quota, SyncQueue, DeviceCommand, Alarm,
 │   │   │                                  # Announcement, Library, DeviceMediaImport, DeviceOta, DeviceBackground,
 │   │   │                                  # PiBundleProvider, CompanionToken, HouseholdInvite, Backup,
-│   │   │                                  # SleepTimerUiStrings, DeviceSettingsUiStrings, SleepTrainerUiStrings
-│   │   ├── Media/                         # RadioBrowserProvider, UploadInspectService, MediaPackagerService,
+│   │   │                                  # SleepTimerUiStrings, DeviceSettingsUiStrings, SleepTrainerUiStrings, SpotifyUiStrings
+│   │   ├── Media/                         # RadioBrowserProvider, SpotifyMetadataService, UploadInspectService, MediaPackagerService,
 │   │   │                                  # CoverImageProcessor, CoverLookupService, ReplayGainService
 │   │   ├── Workers/StorageCleanupWorker.cs# Periodic cleanup (5 min) of expired blobs/sessions/tokens
 │   │   ├── Components/
 │   │   │   ├── Layout/                    # MainLayout, DeviceSelector, LoginPrompt, QuotaBar, JukePITheme (Theme/)
 │   │   │   ├── Pages/                     # Dashboard, Library, UploadAndRadio, Announce, Alarms, Pair,
 │   │   │   │                              # Invite, Setup, Login, Register, Error,
-│   │   │   │                              # Settings/{SettingsShell,BoxSettings,SleepTrainerSettings,BackgroundsSettings,DeviceSettings,HouseholdSettings,ImporterSettings,BackupSettings}
-│   │   │   ├── Dialogs/                   # AlbumEditorDialog, TrackListEditor, RadioBuilder, NfcTagDialog,
+│   │   │   │                              # Settings/{SettingsShell,BoxSettings,SleepTrainerSettings,SpotifySettings,BackgroundsSettings,DeviceSettings,HouseholdSettings,ImporterSettings,BackupSettings}
+│   │   │   ├── Dialogs/                   # AlbumEditorDialog, TrackListEditor, RadioBuilder, SpotifyBuilder, NfcTagDialog,
 │   │   │   │                              # AlarmEditorDialog, BoxMediaImportDialog
 │   │   │   └── Shared/ImporterApiDocs.razor
 │   │   └── wwwroot/                       # manifest.webmanifest, sw.js, offline.html, icons/,
@@ -149,9 +153,9 @@ JoniBox/                                   # Solution: JukePI.slnx (product name
 │       ├── Converters/ValueConverters.cs
 │       ├── Helpers/WindowDarkModeHelper.cs
 │       └── Themes/DarkTheme.xaml
-├── test/                                  # xUnit Test Suites (210 tests total)
-│   ├── JukePI.Pi.Test/                    # 66 tests (FSM, IPlaybackBackend/VolumeScaler/WASAPI, SleepTimer, SleepTrainer, LibraryBrowser, config, USB/SPI RFID, OTA, sync, announcements, alarms)
-│   ├── JukePI.WebApp.Test/                # 126 tests (SqliteDbFixture, multi-provider & concurrency, LocalAuth/OIDC, SleepTimer, SleepTrainer, TileToggle/Settings/RFID, Postgres CI suite)
+├── test/                                  # xUnit Test Suites (240 tests total)
+│   ├── JukePI.Pi.Test/                    # 91 tests (FSM, IPlaybackBackend/SpotifyPlaybackBackend/VolumeScaler/WASAPI, SleepTimer, SleepTrainer, LibraryBrowser, config, USB/SPI RFID, OTA, sync, announcements, alarms)
+│   ├── JukePI.WebApp.Test/                # 131 tests (SqliteDbFixture, multi-provider & concurrency, LocalAuth/OIDC, SleepTimer, SleepTrainer, Spotify, TileToggle/Settings/RFID, Postgres CI suite)
 │   └── JukePI.DesktopImporter.Test/       # 18 tests (discovery providers, packaging, DPAPI/transport)
 ├── scripts/
 │   ├── bootstrap-pi.sh                    # 1-command Raspberry Pi installer fetched from Cloud /api/setup/bootstrap.sh
@@ -309,13 +313,22 @@ JoniBox/                                   # Solution: JukePI.slnx (product name
     "night_brightness_percent": 25,
     "show_clock": true,
     "show_mascot": true
+  },
+  "spotify": {
+    "enabled": false,
+    "api_port": 3678,
+    "zeroconf_port": 5354,
+    "linking_timeout_seconds": 300,
+    "bitrate": 160,
+    "normalisation_enabled": true
   }
 }
 ```
 
-### 4.2 Playback Backends & Normalization (`Core/IPlaybackBackend.cs`, `Core/MpvPlaybackBackend.cs`, `Core/WindowsPlaybackBackend.cs`, `Core/VolumeScaler.cs`)
+### 4.2 Playback Backends & Normalization (`Core/IPlaybackBackend.cs`, `Core/MpvPlaybackBackend.cs`, `Core/SpotifyPlaybackBackend.cs`, `Core/WindowsPlaybackBackend.cs`, `Core/VolumeScaler.cs`)
 
-* `StateMachine` and UI components depend solely on `IPlaybackBackend`. On Linux/Raspberry Pi, `MpvPlaybackBackend` (`BackendName = "mpv"`) manages a persistent headless `mpv` child process (`--idle=yes --no-video --input-ipc-server=/tmp/mpvsocket`). On Windows (unless `JUKEPI_PLAYBACK_BACKEND=mpv`), `WindowsPlaybackBackend` (`BackendName = "windows-wasapi"`) plays local audio and HTTP/HTTPS streams natively via `NAudio.Wasapi` (`MediaFoundationReader` + `WasapiOut`) without external binaries.
+* `StateMachine` and UI components depend solely on `IPlaybackBackend` (and optional `ISpotifyPlaybackBackend`). On Linux/Raspberry Pi, `MpvPlaybackBackend` (`BackendName = "mpv"`) manages a persistent headless `mpv` child process (`--idle=yes --no-video --input-ipc-server=/tmp/mpvsocket`). On Windows (unless `JUKEPI_PLAYBACK_BACKEND=mpv`), `WindowsPlaybackBackend` (`BackendName = "windows-wasapi"`) plays local audio and HTTP/HTTPS streams natively via `NAudio.Wasapi` (`MediaFoundationReader` + `WasapiOut`) without external binaries.
+* **Optional Spotify Streaming (`SpotifyPlaybackBackend`, `SpotifyProcessManager`, `GoLibrespotClient`):** Disabled by default (`spotify.enabled = false`). When enabled and linked, supervises an isolated `go-librespot` process (`-config_dir /opt/jukepi/spotify`), binds its control API strictly to `127.0.0.1:<api_port>`, enforces audio device arbitration with `mpv` (pausing/stopping the inactive backend before starting the other), and passes every volume command through `VolumeScaler.VirtualToRealVolume`. Uses Spotify's own normalization (`normalisation_enabled`) instead of ReplayGain. Initial Zeroconf linking opens `UDP 5353` + `TCP <zeroconf_port>` (default `5354`) with an automatic timeout (`linking_timeout_seconds`, default `300 s`), then switches to `credentials.type: stored` in `/opt/jukepi/spotify/` (`0700`/`0600`).
 * **Volume Safety Formula (`VolumeScaler.VirtualToRealVolume`):** `Math.Round(Math.Clamp(virtualVolume, 0.0, 100.0) * (Math.Clamp(maxHardwareLimit, 1, 100) / 100.0), 2)`.
 * **Local Media Normalization (ReplayGain 2.0):** Configured dynamically via `mpv` IPC (`replaygain` = `"album"` / `"track"` / `"no"`, `replaygain-preamp`, `replaygain-fallback` default `-3.0 dB`, `replaygain-clip="no"`). Zero dynamic range compression on audiobooks/albums; ~0% extra CPU.
 * **Web Radio Leveling:** Only when playing a live radio stream, applies a mild `mpv` `af` chain (`lavfi=[volume=...dB,dynaudnorm=f=500:g=31:p=0.9:m=6.0:s=12.0]`, default `radio_gain_db = -4.0`) and clears `af` immediately when switching back to local files.
@@ -345,7 +358,7 @@ Each item under `<DATA_DIR>/music/<folder_slug>/` (e.g. `/var/lib/jukepi/music/<
 }
 ```
 
-For web radio tiles (`"media_type": "radio"`), `tracks` is omitted and `"stations"` holds one or more validated `http://`/`https://` entries (`[{"name": "Radio Teddy", "stream_url": "https://...", "subtitle": "Kinderlieder"}]`), with optional legacy single-station `"stream_url"` fallback.
+For web radio tiles (`"media_type": "radio"`), `tracks` is omitted and `"stations"` holds one or more validated `http://`/`https://` entries (`[{"name": "Radio Teddy", "stream_url": "https://...", "subtitle": "Kinderlieder"}]`), with optional legacy single-station `"stream_url"` fallback. For Spotify tiles (`"media_type": "spotify"`), `"spotify_uri"` holds a normalized `spotify:album:<id>` or `spotify:playlist:<id>` URI (`0` audio bytes).
 
 ### 4.4 Deterministic State Machine & RFID (`Core/StateMachine.cs`, `Core/RfidService.cs`, `Core/SimulatedRfidReader.cs`)
 
@@ -394,7 +407,7 @@ For web radio tiles (`"media_type": "radio"`), `tracks` is omitted and `"station
   * Connects outbound to `wss://<cloud>/ws/device` with `Authorization: Bearer jb_dev_...`.
   * Protocol v1 JSON envelope (`snake_case`, `DeviceEnvelope`): `{ "v": 1, "id": "<uuid>", "type": "COMMAND|EVENT|ACK", "action": "...", "ts": "<iso-utc>", "reply_to": null, "ok": true, "error": null, "payload": {} }`.
   * **Events (Pi → Cloud):** `DEVICE_HELLO` (includes `software_version`, `installed_bundle_sha256`, `alarm_sounds`, disk/WiFi stats, and `installed_albums` inventory), `STATUS_SNAPSHOT`, `HEARTBEAT`, `UNKNOWN_TAG_SCANNED`, `SYNC_PROGRESS`, `SYNC_JOB_RESULT`, `PROGRESS_UPDATED`, `STATISTICS_DELTA`, `ANNOUNCEMENT_REPLY`, `LOCAL_LIBRARY_INVENTORY`.
-  * **Commands (Cloud → Pi):** `SYNC_WAKEUP`, `SET_VOLUME`, `SET_SLEEP_TIMER`, `CANCEL_SLEEP_TIMER`, `SLEEP_TRAINER_PREVIEW`, `APPLY_CONFIG`, `APPLY_ALARMS`, `ALARM_TEST`, `ALARM_SNOZE`, `ALARM_DISMISS`, `ANNOUNCE_TTS`, `ANNOUNCE_AUDIO`, `ANNOUNCE_DISMISS`, `RESET_ALBUM_PROGRESS`, `RESET_ALBUM_STATS`, `RESCAN_LIBRARY`, `SYSTEM_REBOOT`, `SYSTEM_RESTART_PLAYER`, `SYSTEM_SHUTDOWN`.
+  * **Commands (Cloud → Pi):** `SYNC_WAKEUP`, `SET_VOLUME`, `SET_SLEEP_TIMER`, `CANCEL_SLEEP_TIMER`, `SLEEP_TRAINER_PREVIEW`, `SPOTIFY_START_LINKING`, `SPOTIFY_CANCEL_LINKING`, `SPOTIFY_DISCONNECT`, `APPLY_CONFIG`, `APPLY_ALARMS`, `ALARM_TEST`, `ALARM_SNOZE`, `ALARM_DISMISS`, `ANNOUNCE_TTS`, `ANNOUNCE_AUDIO`, `ANNOUNCE_DISMISS`, `RESET_ALBUM_PROGRESS`, `RESET_ALBUM_STATS`, `RESCAN_LIBRARY`, `SYSTEM_REBOOT`, `SYSTEM_RESTART_PLAYER`, `SYSTEM_SHUTDOWN`.
   * Reconnects with exponential backoff (`1 s → 60 s`) and 20 s keepalive ping/pong. Receiving WebSocket close `4001` or HTTP `401` deletes `device_credentials.json` and transitions immediately to `PairingView`.
 * **Sync Manager (`SyncManager.cs`):**
   * Triggered on `DEVICE_HELLO` and `SYNC_WAKEUP`; polls `GET /api/device/sync/jobs` and processes jobs sequentially in server priority order.
@@ -403,7 +416,7 @@ For web radio tiles (`"media_type": "radio"`), `tracks` is omitted and `"station
   * **Mascot / Background Sync (`sync_mascots`):** Downloads changed `800×480` slots into `<AppDir>/assets/` (`idle_day` → `idle-screen-day.jpg`, `idle_evening` → `idle-screen-evening.jpg`, `bedtime` → `locked-screen.jpg`, `kiosk` → `splash-screen.jpg` + converts to PNG and copies atomically to `/usr/share/plymouth/themes/jukepi/splash.png`), skipping unchanged SHA-256 files, and signals UI reload.
   * **Box-to-Cloud Media Upload (`upload_album`):** Reads local folder matching `folder`/`album_id` → `POST /api/device/import/init` → streams audio tracks + `cover.jpg` in `5 MiB` chunks via `PUT /api/device/import/{sessionId}/files/{fileIndex}/chunks/{chunkIndex}` (with throttled `SYNC_PROGRESS`) → `POST /api/device/import/{sessionId}/commit` → updates local `album.json` with Cloud `album_id`, `meta_version`, `content_version` → rescans library & emits updated `LOCAL_LIBRARY_INVENTORY`.
 * **Atomic OTA Updater (`OtaUpdater.cs`):**
-  * Handles `ota_update` sync jobs (priority `5`): downloads bundle tar.gz from `/api/setup/bundle.tar.gz` using Device Bearer auth (up to 3 attempts) → verifies SHA-256 against expected manifest hash → extracts via `System.Formats.Tar` (`SafeExtractTarGz`) while rejecting path traversal, rooted paths, symlinks, hardlinks, FIFOs, and device nodes → verifies bundle contains `bin/` → backs up replaceable entries into `<DataDir>/.ota_backup/` → atomically swaps binary/runtime entries inside `/opt/jukepi` while **strictly preserving** `config.json`, `alarms.json`, `device_credentials.json`, `.installed_bundle_sha256`, `uninstall.sh`, `assets/` (add-only merge, preserving `assets/piper/` and custom screens), and `scripts/` (non-destructive atomic copy), plus preserving `music/` and add-only `alarms/` under `/var/lib/jukepi` → writes `.installed_bundle_sha256` → rolls back automatically on any error → reports `SYNC_JOB_RESULT` to Cloud before triggering a delayed `sudo systemctl restart jukepi.service`.
+  * Handles `ota_update` sync jobs (priority `5`): downloads bundle tar.gz from `/api/setup/bundle.tar.gz` using Device Bearer auth (up to 3 attempts) → verifies SHA-256 against expected manifest hash → extracts via `System.Formats.Tar` (`SafeExtractTarGz`) while rejecting path traversal, rooted paths, symlinks, hardlinks, FIFOs, and device nodes → verifies bundle contains `bin/` → backs up replaceable entries into `<DataDir>/.ota_backup/` → atomically swaps binary/runtime entries inside `/opt/jukepi` while **strictly preserving** `config.json`, `alarms.json`, `device_credentials.json`, `.installed_bundle_sha256`, `uninstall.sh`, `spotify/` (stored `go-librespot` credentials & config), `assets/` (add-only merge, preserving `assets/piper/` and custom screens), and `scripts/` (non-destructive atomic copy), plus preserving `music/` and add-only `alarms/` under `/var/lib/jukepi` → writes `.installed_bundle_sha256` → rolls back automatically on any error → reports `SYNC_JOB_RESULT` to Cloud before triggering a delayed `sudo systemctl restart jukepi.service`.
 
 ---
 
@@ -423,6 +436,7 @@ For web radio tiles (`"media_type": "radio"`), `tracks` is omitted and `"station
   * `Storage`: `RootPath` (`/data/storage`), `DataProtectionKeysPath` (`/data/dpkeys`), `DefaultQuotaBytes` (`5 GiB`), `MaxSingleFileBytes` (`150 MiB`), `MaxUploadSessionBytes` (`2 GiB`), `UploadChunkMaxBytes` (`16 MiB`), `EphemeralBlobTtlMinutes` (`5`)
   * `Media`: `FfmpegPath`, `FfprobePath`
   * `Setup`: `BundleDirectory` (`/app/pi-bundle`), `TokenTtlMinutes` (`60`), `MaxActiveTokensPerHousehold` (`5`)
+  * `Spotify`: optional `ClientId`, `ClientSecret` (only needed if enriching oEmbed metadata with Web API artist/owner names)
 * **Multi-Stage Root `Dockerfile` (build context = repo root):**
   1. `build` (`mcr.microsoft.com/dotnet/sdk:10.0`): publishes `src/JukePI.WebApp/JukePI.WebApp.csproj` and self-contained `linux-arm64` `src/JukePI.Pi/JukePI.Pi.csproj`.
   2. `pi-bundle` (`debian:bookworm-slim`): runs `scripts/build_pi_bundle.sh ... --prebuilt-bin` to package `jukepi-pi-bundle.tar.gz`, `.sha256`, `bundle-manifest.json`, and `bootstrap-pi.sh` (reading `<Version>` from `src/JukePI.Pi/JukePI.Pi.csproj`).
@@ -460,7 +474,7 @@ dotnet ef migrations add <Name> --context SqliteAppDbContext --output-dir Data/M
 | `PairingSessions` | `Id` (Guid) | `Code`, `HardwareId`, `PollSecretHash`, `Status` (`Pending`\|`Claimed`\|`Consumed`\|`Expired`), `ExpiresAt` (10m), `OneTimeTokenProtected`, `ClaimedByUserId`, `HouseholdId`, `DeviceId` | Partial `UNIQUE(Code) WHERE Status = 'Pending'`, `INDEX(ExpiresAt)` |
 | `DeviceProvisioningTokens` | `Id` (Guid) | `HouseholdId`, `CreatedByUserId`, `DeviceName`, `TokenHash`, `ExpiresAt` (60m), `ConsumedAt`, `RevokedAt`, `DeviceId` | `UNIQUE(TokenHash)`, `INDEX(HouseholdId)`, `INDEX(ExpiresAt)` |
 | `EphemeralBlobs` | `Id` (Guid) | `DeviceId`, `Purpose`, `StorageKey`, `MimeType`, `SizeBytes`, `ExpiresAt` (5m) | `INDEX(ExpiresAt)`, `INDEX(DeviceId)` |
-| `Albums` | `Id` (Guid) | `HouseholdId`, `FolderSlug`, `MediaType` (`Album`\|`Radio`), `Title`, `Artist`, `Audiobook`, `StreamUrl`, `StationsJson` (`jsonb`), `TracksJson` (`jsonb`), `CoverStorageKey`, `ManifestJson` (`jsonb`), `TotalBytes`, `MetaVersion`, `ContentVersion` | `UNIQUE(HouseholdId, FolderSlug)` |
+| `Albums` | `Id` (Guid) | `HouseholdId`, `FolderSlug`, `MediaType` (`Album`\|`Radio`\|`Spotify`), `Title`, `Artist`, `Audiobook`, `StreamUrl`, `SpotifyUri`, `StationsJson` (`jsonb`), `TracksJson` (`jsonb`), `CoverStorageKey`, `ManifestJson` (`jsonb`), `TotalBytes`, `MetaVersion`, `ContentVersion` | `UNIQUE(HouseholdId, FolderSlug)` |
 | `DeviceAlbums` | `(DeviceId, AlbumId)` | `TagId`, `SyncStatus` (`Pending`\|`Syncing`\|`Synced`\|`PendingDelete`\|`Error`), `SyncedMetaVersion`, `SyncedContentVersion`, `SyncProgressPercent`, `LastError`, `SavedTrackIndex`, `SavedTimePos`, `StatsJson` (`jsonb`) | Partial `UNIQUE(DeviceId, TagId) WHERE TagId <> ''` |
 | `SyncJobs` | `Id` (Guid) | `DeviceId`, `AlbumId?`, `JobType`, `Priority`, `Status` (`Pending`\|`InProgress`\|`Completed`\|`Failed`\|`Cancelled`), `ProgressPercent`, `PayloadJson` (`jsonb`), `ErrorMessage`, `Attempts` | `INDEX(DeviceId, Status, Priority, CreatedAt)` |
 | `CompanionTokens` | `Id` (Guid) | `HouseholdId`, `CreatedByUserId`, `Name`, `TokenHash`, `LastUsedAt`, `RevokedAt` | `UNIQUE(TokenHash)`, `INDEX(HouseholdId)` |
@@ -533,12 +547,13 @@ dotnet ef migrations add <Name> --context SqliteAppDbContext --output-dir Data/M
 * **Pages (`Components/Pages/`):**
   * `/` (`Dashboard.razor`): Live player card (including sleep timer presets & active countdown badge), volume slider, next alarm, WiFi/SD telemetry, listening statistics charts, and proactive OTA update banner when a newer Pi bundle is available.
   * `/library` (`Library.razor`): 5 GiB quota bar, search & filters (`Alle`, `Auf dieser Box`, `Ohne Kachel`, `Alben`, `Hörbücher`, `Radio`), live sync progress bars, multi-box assignment, quick actions, and **„Von Box importieren“** banner/button whenever `ReportedLibraryJson` contains local Pi folders not yet linked to the household (`BoxMediaImportDialog.razor`).
-  * `/upload` (`UploadAndRadio.razor`): Tab 1 local folder/multi-file chunked upload (`chunkedUploader.js`) with Stage-2 preview/cover lookup/M4B chapter split; Tab 2 curated German kids radio presets + `radio-browser.info` search + server-side stream test (`RadioBuilder.razor`).
+  * `/upload` (`UploadAndRadio.razor`): Tab 1 local folder/multi-file chunked upload (`chunkedUploader.js`) with Stage-2 preview/cover lookup/M4B chapter split; Tab 2 curated German kids radio presets + `radio-browser.info` search + server-side stream test (`RadioBuilder.razor`); Tab 3 (`SpotifyBuilder.razor`, shown only when at least one household box has `spotify.enabled = true`) creates Spotify album/playlist tiles via oEmbed metadata.
   * `/announce` (`Announce.razor`): 5 German quick presets, custom TTS text, and browser voice recorder (`voiceRecorder.js`) with live announcement status & dismiss.
   * `/alarms` (`Alarms.razor` + `AlarmEditorDialog.razor`): Multi-alarm CRUD, weekday pills, sound selector (populated from `Device.AlarmSoundsJson`), live test/snooze/dismiss.
-  * `/settings` & `/settings/*` (`Settings/SettingsShell.razor` secondary left vertical menu + 7 routed subpages):
+  * `/settings` & `/settings/*` (`Settings/SettingsShell.razor` secondary left vertical menu + 8 routed subpages):
     * `/settings` (`BoxSettings.razor`): Pi device config (`config.json`, including `ui.tiles_enabled` and `rfid` reader config).
     * `/settings/sleep-trainer` (`SleepTrainerSettings.razor`): Sleep trainer / OK-to-Wake & night light settings (enable switch, weekday/weekend times, `MudColorPicker` phase colors, brightness slider, live visual preview, and `SLEEP_TRAINER_PREVIEW` box test).
+    * `/settings/spotify` (`SpotifySettings.razor`): Opt-in Spotify toggle (default `false`), Spotify Premium & Zeroconf port notice, live link status, Zeroconf linking/cancel/disconnect buttons, and `go-librespot` parameters.
     * `/settings/backgrounds` (`BackgroundsSettings.razor`): Custom `800×480` background & kiosk splash editor (`DeviceBackgroundService`).
     * `/settings/device` (`DeviceSettings.razor`): Device rename, library rescan, **OTA Software-Update** card (single box, all outdated boxes, force reinstall, cancel pending job, live progress), power/player controls, and unpair.
     * `/settings/household` (`HouseholdSettings.razor`): Household members, 24h invite links, quota bar, and local auth password change/reset.
@@ -572,12 +587,12 @@ Lightweight `.NET 10` WPF companion dedicated solely to online media discovery, 
 ### Local Verification Commands
 
 ```powershell
-# 1. Run entire solution test suite (210 tests total)
+# 1. Run entire solution test suite (240 tests total)
 dotnet test JukePI.slnx
 
 # Or run individual xUnit test suites:
-dotnet test test/JukePI.Pi.Test                  # 66 tests
-dotnet test test/JukePI.WebApp.Test              # 126 tests (SQLite/unit/integration; Postgres test skips unless JUKEPI_TEST_POSTGRES_CONNECTION is set)
+dotnet test test/JukePI.Pi.Test                  # 91 tests
+dotnet test test/JukePI.WebApp.Test              # 131 tests (SQLite/unit/integration; Postgres test skips unless JUKEPI_TEST_POSTGRES_CONNECTION is set)
 dotnet test test/JukePI.DesktopImporter.Test     # 18 tests
 
 # 2. Build Windows Desktop Media-Importer WPF app
@@ -609,18 +624,18 @@ docker build -t jukepi-cloud:local .
    * **English only:** Source code, identifiers, docstrings, XML docs, comments, logs, test names, commit messages, config keys, and technical documentation (`PROJECT.md`, `INSTALL.md`, `docs/*`).
    * **German only:** Every user-facing string (Pi 800×480 UI, Cloud Blazor WebApp, Desktop Importer WPF UI, TTS announcements, user-visible error messages).
 2. **Pi Hardware & Runtime Invariants:**
-   * Every playback path (music, audiobook, radio, alarm, announcement) **must** pass through `VolumeScaler.VirtualToRealVolume(..., maxHardwareLimit)`.
-   * Never open listening TCP/UDP ports on the Raspberry Pi.
+   * Every playback path (music, audiobook, radio, alarm, announcement, **and Spotify**) **must** pass through `VolumeScaler.VirtualToRealVolume(..., maxHardwareLimit)`.
+   * Never open listening TCP/UDP ports reachable from the network on the Raspberry Pi, except for the documented optional Spotify (`spotify.enabled = true`) exceptions: loopback-only (`127.0.0.1:3678`) `go-librespot` control API and temporary LAN-only Zeroconf (`UDP 5353` + `TCP 5354`) while explicit linking mode is active (auto-timeout).
    * Keep touch targets on the `800×480` screen at `≥ 60×60 px` (`≥ 80 px` for alarm dismissal/snooze).
    * Persist local Pi JSON files (`config.json`, `alarms.json`, `album.json`, `statistics.json`, `device_credentials.json`) atomically via `PiPaths.WriteTextAtomic` (temp file + `Flush(flushToDisk: true)` + atomic `File.Move`).
    * Keep `.sh` scripts strictly LF (`\n`, no `\r\n`).
 3. **Cloud & Security Invariants:**
-   * Never store plaintext tokens (`jb_dev_...`, `jb_prov_...`, `jb_imp_...`) in PostgreSQL; store SHA-256 hashes only (`TokenCrypto`) and display raw tokens once at creation.
+   * Never store plaintext tokens (`jb_dev_...`, `jb_prov_...`, `jb_imp_...`) in PostgreSQL; store SHA-256 hashes only (`TokenCrypto`) and display raw tokens once at creation. Never store Spotify account credentials in the Cloud DB, logs, or backup ZIPs.
    * Enforce `HouseholdId` scoping on every Cloud service query, file download, WebSocket event, and backup operation.
    * Keep the root `Dockerfile` runtime image free of `yt-dlp`, `deno`, and `python3`.
    * Never commit credentials, `.env`, `appsettings.Development.json`, or real user media.
 4. **OTA & Provisioning Preservation Invariants:**
-   * OTA updates (`OtaUpdater.cs`) must validate SHA-256, block tar path traversal/symlinks/hardlinks/device nodes via `SafeExtractTarGz`, verify the bundle structure (`bin/`), and **never** overwrite `config.json`, `device_credentials.json`, `alarms.json`, `.installed_bundle_sha256`, `uninstall.sh`, `assets/` (including `assets/piper/`), `scripts/`, `music/`, or existing files in `alarms/`.
+   * OTA updates (`OtaUpdater.cs`) must validate SHA-256, block tar path traversal/symlinks/hardlinks/device nodes via `SafeExtractTarGz`, verify the bundle structure (`bin/`), and **never** overwrite `config.json`, `device_credentials.json`, `alarms.json`, `.installed_bundle_sha256`, `uninstall.sh`, `spotify/`, `assets/` (including `assets/piper/`), `scripts/`, `music/`, or existing files in `alarms/`.
    * Whenever changing the Pi version, edit only `<Version>` in [`src/JukePI.Pi/JukePI.Pi.csproj`](src/JukePI.Pi/JukePI.Pi.csproj) — never hardcode version strings elsewhere.
 5. **Documentation & Verification Discipline:**
    * Any change to setup scripts, Docker/VPS deployment, Auth/OIDC config, or hardware setup must also update [INSTALL.md](INSTALL.md).
