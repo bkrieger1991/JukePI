@@ -39,6 +39,9 @@ public sealed class DeviceConfigDto
     [JsonPropertyName("ui")]
     public UiConfigDto Ui { get; set; } = new();
 
+    [JsonPropertyName("rfid")]
+    public RfidConfigDto Rfid { get; set; } = new();
+
     public static DeviceConfigDto ParseOrDefault(string? json, string fallbackDeviceName = "JukePI")
     {
         DeviceConfigDto? parsed = null;
@@ -64,6 +67,7 @@ public sealed class DeviceConfigDto
         result.Announcement ??= new AnnouncementConfigDto();
         result.AudioNormalization ??= new AudioNormalizationConfigDto();
         result.Ui ??= new UiConfigDto();
+        result.Rfid ??= new RfidConfigDto();
 
         if (string.IsNullOrWhiteSpace(result.DeviceName) ||
             (parsed is null && !string.IsNullOrWhiteSpace(fallbackDeviceName)))
@@ -143,6 +147,8 @@ public sealed class DeviceConfigDto
         AudioNormalization.PreampDb = Math.Round(Math.Clamp(AudioNormalization.PreampDb, -15.0, 15.0), 1);
         AudioNormalization.UntaggedFallbackDb = Math.Round(Math.Clamp(AudioNormalization.UntaggedFallbackDb, -15.0, 15.0), 1);
         AudioNormalization.RadioGainDb = Math.Round(Math.Clamp(AudioNormalization.RadioGainDb, -15.0, 6.0), 1);
+
+        Rfid.ClampAndNormalize();
     }
 
     public string ToJson() => JsonSerializer.Serialize(this, DeviceJsonOptions.SnakeCase);
@@ -310,6 +316,84 @@ public sealed class UiConfigDto
 {
     [JsonPropertyName("tiles_enabled")]
     public bool TilesEnabled { get; set; } = true;
+}
+
+public sealed class RfidConfigDto
+{
+    private static readonly HashSet<string> ValidReaders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "auto", "rc522", "usb-hid", "usb-serial", "simulated"
+    };
+
+    private static readonly HashSet<string> ValidUidFormats = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "auto", "hex", "decimal", "reverse_hex"
+    };
+
+    [JsonPropertyName("reader")]
+    public string Reader { get; set; } = "auto";
+
+    [JsonPropertyName("device_path")]
+    public string? DevicePath { get; set; }
+
+    [JsonPropertyName("vendor_id")]
+    public string? VendorId { get; set; }
+
+    [JsonPropertyName("product_id")]
+    public string? ProductId { get; set; }
+
+    [JsonPropertyName("baud_rate")]
+    public int BaudRate { get; set; } = 9600;
+
+    [JsonPropertyName("uid_format")]
+    public string UidFormat { get; set; } = "auto";
+
+    [JsonPropertyName("removal_timeout_seconds")]
+    public double RemovalTimeoutSeconds { get; set; }
+
+    public void ClampAndNormalize()
+    {
+        var reader = Reader?.Trim().ToLowerInvariant() ?? string.Empty;
+        Reader = ValidReaders.Contains(reader) ? reader : "auto";
+
+        DevicePath = string.IsNullOrWhiteSpace(DevicePath) ? null : DevicePath.Trim();
+        VendorId = NormalizeUsbHexId(VendorId);
+        ProductId = NormalizeUsbHexId(ProductId);
+
+        if (BaudRate <= 0)
+            BaudRate = 9600;
+        else
+            BaudRate = Math.Clamp(BaudRate, 1200, 921600);
+
+        var uidFormat = UidFormat?.Trim().ToLowerInvariant() ?? string.Empty;
+        UidFormat = ValidUidFormats.Contains(uidFormat) ? uidFormat : "auto";
+
+        if (double.IsNaN(RemovalTimeoutSeconds) || double.IsInfinity(RemovalTimeoutSeconds))
+            RemovalTimeoutSeconds = 0;
+        else
+            RemovalTimeoutSeconds = Math.Round(Math.Clamp(RemovalTimeoutSeconds, 0.0, 3600.0), 1);
+    }
+
+    private static string? NormalizeUsbHexId(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+
+        var trimmed = value.Trim();
+        if (trimmed.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+            trimmed = trimmed[2..];
+
+        if (trimmed.Length == 0 || trimmed.Length > 4)
+            return null;
+
+        foreach (var ch in trimmed)
+        {
+            if (!Uri.IsHexDigit(ch))
+                return null;
+        }
+
+        return trimmed.PadLeft(4, '0').ToLowerInvariant();
+    }
 }
 
 public sealed class DeviceStatusDto

@@ -11,6 +11,8 @@ namespace JukePI.Pi.Core;
 
 public interface IRfidReader : IDisposable
 {
+    string ReaderName => GetType().Name;
+    bool SupportsRemovalDetection => true;
     string? ReadUidNoBlock();
 }
 
@@ -111,6 +113,7 @@ public sealed class RfidService : IRfidService
     private readonly Action<string>? _onTagRemoved;
     private readonly double _pollIntervalSeconds;
     private readonly double _removalDebounceSeconds;
+    private readonly double _nonRemovalTimeoutSeconds;
     private readonly double _errorBackoffSeconds;
     private readonly Func<IRfidReader?> _readerFactory;
 
@@ -121,6 +124,7 @@ public sealed class RfidService : IRfidService
 
     public bool TagPresent { get; private set; }
     public string? CurrentTagId { get; private set; }
+    public string? ActiveReaderName => _reader?.ReaderName;
 
     public RfidService(
         Action<string>? onTagPlaced = null,
@@ -129,12 +133,16 @@ public sealed class RfidService : IRfidService
         double removalDebounceSeconds = 1.2,
         double errorBackoffSeconds = 0.5,
         IRfidReader? reader = null,
-        Func<IRfidReader?>? readerFactory = null)
+        Func<IRfidReader?>? readerFactory = null,
+        double nonRemovalTimeoutSeconds = 0.0)
     {
         _onTagPlaced = onTagPlaced;
         _onTagRemoved = onTagRemoved;
         _pollIntervalSeconds = Math.Max(MinPollIntervalSeconds, pollIntervalSeconds);
         _removalDebounceSeconds = Math.Max(0.0, removalDebounceSeconds);
+        _nonRemovalTimeoutSeconds = double.IsNaN(nonRemovalTimeoutSeconds) || double.IsInfinity(nonRemovalTimeoutSeconds)
+            ? 0.0
+            : Math.Clamp(nonRemovalTimeoutSeconds, 0.0, 3600.0);
         _errorBackoffSeconds = Math.Max(0.1, errorBackoffSeconds);
         _reader = reader;
         _readerFactory = readerFactory ?? DefaultReaderFactory;
@@ -220,12 +228,21 @@ public sealed class RfidService : IRfidService
                 _onTagPlaced?.Invoke(tagId);
             }
         }
-        else if (TagPresent && (nowSeconds - _lastSeenTime >= _removalDebounceSeconds))
+        else if (TagPresent)
         {
-            TagPresent = false;
-            var removedId = CurrentTagId ?? string.Empty;
-            CurrentTagId = null;
-            _onTagRemoved?.Invoke(removedId);
+            var supportsRemoval = _reader?.SupportsRemovalDetection ?? true;
+            var timeoutSeconds = supportsRemoval ? _removalDebounceSeconds : _nonRemovalTimeoutSeconds;
+
+            if (supportsRemoval || timeoutSeconds > 0.0)
+            {
+                if (nowSeconds - _lastSeenTime >= timeoutSeconds)
+                {
+                    TagPresent = false;
+                    var removedId = CurrentTagId ?? string.Empty;
+                    CurrentTagId = null;
+                    _onTagRemoved?.Invoke(removedId);
+                }
+            }
         }
     }
 
