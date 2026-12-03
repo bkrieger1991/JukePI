@@ -20,6 +20,7 @@
             <views:UnknownTagView IsVisible="{Binding IsUnknownTagVisible}" />
             <views:ErrorView IsVisible="{Binding IsErrorVisible}" />
             <views:PairingView IsVisible="{Binding IsPairingVisible}" />
+            <views:SleepTrainerView IsVisible="{Binding IsSleepTrainerVisible}" />
 
             <!-- Modal overlay layers -->
             <views:TrackListOverlayView IsVisible="{Binding IsTrackListVisible}" />

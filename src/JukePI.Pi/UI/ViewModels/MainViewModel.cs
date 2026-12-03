@@ -65,6 +65,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _isAnnouncementVisible;
     [ObservableProperty] private bool _isAlarmVisible;
     [ObservableProperty] private bool _isBedtimeMode;
+    [ObservableProperty] private bool _isSleepTrainerVisible;
+    [ObservableProperty] private bool _isSleepTrainerPreviewVisible;
+    [ObservableProperty] private bool _canDismissSleepTrainerToBrowser;
 
     // -------------------------------------------------------------------------
     // Dynamic ambient brushes (bound cleanly in AXAML)
@@ -151,6 +154,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _alarmCanSnooze;
     [ObservableProperty] private string _alarmSnoozeButtonText = "💤 Noch 5 Min";
 
+    // -------------------------------------------------------------------------
+    // Sleep Trainer / Night Light screen
+    // -------------------------------------------------------------------------
+    [ObservableProperty] private IBrush _sleepTrainerBackgroundBrush = new SolidColorBrush(Color.Parse("#D95B26"));
+    [ObservableProperty] private double _sleepTrainerDimOpacity = 0.75;
+    [ObservableProperty] private bool _sleepTrainerShowClock = true;
+    [ObservableProperty] private bool _sleepTrainerShowMascot = true;
+    [ObservableProperty] private string _sleepTrainerClockText = "07:00";
+    [ObservableProperty] private string _sleepTrainerIcon = "🌙";
+    [ObservableProperty] private string _sleepTrainerTitle = PiUiStrings.SleepTrainerNightTitle;
+    [ObservableProperty] private string _sleepTrainerSubtitle = PiUiStrings.SleepTrainerNightSubtitle;
+
     public bool IsTrackListRadioMode => IsRadioMode;
     public LibraryBrowserViewModel LibraryBrowser { get; }
 
@@ -205,6 +220,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         IsIdleVisible = mode is ScreenMode.Idle or ScreenMode.Bedtime;
         IsLibraryBrowserVisible = mode == ScreenMode.LibraryBrowser;
         IsBedtimeMode = mode == ScreenMode.Bedtime;
+        IsSleepTrainerVisible = mode == ScreenMode.SleepTrainer;
         IsPlayerVisible = mode is ScreenMode.Playing or ScreenMode.TagRemovedGrace;
         CanReturnToBrowser = !_stateMachine.IsTilesEnabled && _stateMachine.IsBrowsePlayback;
         IsUnknownTagVisible = mode == ScreenMode.UnknownTag;
@@ -214,6 +230,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             RefreshPairing();
         else if (mode is ScreenMode.Idle or ScreenMode.Bedtime)
             RefreshIdleAndBedtime(nowUnixSeconds);
+        else if (mode == ScreenMode.SleepTrainer)
+            RefreshSleepTrainer(nowUnixSeconds);
         else if (mode == ScreenMode.LibraryBrowser)
             LibraryBrowser.Refresh(_stateMachine.LibraryScanner.GetLibraryEntries());
         else if (mode == ScreenMode.UnknownTag)
@@ -222,6 +240,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             ErrorDetailText = string.IsNullOrWhiteSpace(_stateMachine.ErrorMessage)
                 ? "Bitte frage Mama oder Papa."
                 : _stateMachine.ErrorMessage!;
+
+        if (mode != ScreenMode.SleepTrainer)
+        {
+            IsSleepTrainerPreviewVisible = false;
+            CanDismissSleepTrainerToBrowser = false;
+        }
 
         if (IsPlayerVisible)
             RefreshPlayer(album, mode, isScrubbing);
@@ -282,6 +306,38 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 isDay ? "day" : "evening",
                 isDay ? PiPaths.ResolveDayMascotPaths() : PiPaths.ResolveEveningMascotPaths());
         }
+    }
+
+    private void RefreshSleepTrainer(double? nowUnixSeconds)
+    {
+        var cfg = _stateMachine.ConfigManager.GetConfig().SleepTrainer;
+        var phase = _stateMachine.GetSleepTrainerPhase(nowUnixSeconds);
+        var isPreview = _stateMachine.IsSleepTrainerPreviewActive(nowUnixSeconds);
+        var localNow = nowUnixSeconds.HasValue
+            ? DateTimeOffset.FromUnixTimeMilliseconds((long)(nowUnixSeconds.Value * 1000.0)).LocalDateTime
+            : DateTime.Now;
+
+        var hex = _stateMachine.SleepTrainerScheduler.ResolvePhaseColorHex(cfg, phase);
+        SleepTrainerBackgroundBrush = Color.TryParse(hex, out var parsedColor)
+            ? new SolidColorBrush(parsedColor)
+            : new SolidColorBrush(Color.Parse("#D95B26"));
+
+        SleepTrainerDimOpacity = _stateMachine.SleepTrainerScheduler.ResolveDimOpacity(cfg, phase);
+        SleepTrainerShowClock = cfg.ShowClock;
+        SleepTrainerShowMascot = cfg.ShowMascot;
+        SleepTrainerClockText = localNow.ToString("HH:mm");
+        IsSleepTrainerPreviewVisible = isPreview;
+        CanDismissSleepTrainerToBrowser = !isPreview &&
+                                          phase == SleepPhase.WakeOk &&
+                                          !_stateMachine.IsBedtime(nowUnixSeconds) &&
+                                          !_stateMachine.IsTilesEnabled;
+
+        (SleepTrainerIcon, SleepTrainerTitle, SleepTrainerSubtitle) = phase switch
+        {
+            SleepPhase.WakeOk => ("☀️", PiUiStrings.SleepTrainerWakeTitle, PiUiStrings.SleepTrainerWakeSubtitle),
+            SleepPhase.PreWake => ("🌅", PiUiStrings.SleepTrainerPreWakeTitle, PiUiStrings.SleepTrainerPreWakeSubtitle),
+            _ => ("🌙", PiUiStrings.SleepTrainerNightTitle, PiUiStrings.SleepTrainerNightSubtitle)
+        };
     }
 
     private void RefreshPlayer(Album? album, ScreenMode mode, bool isScrubbing)
@@ -876,6 +932,22 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         NotifyUserActivity();
         _stateMachine.StopAndReturnToBrowser();
+        RefreshFromState(IsScrubbing);
+    }
+
+    [RelayCommand]
+    private void DismissSleepTrainerPreview()
+    {
+        NotifyUserActivity();
+        _stateMachine.DismissSleepTrainerPreview();
+        RefreshFromState(IsScrubbing);
+    }
+
+    [RelayCommand]
+    private void DismissSleepTrainerToBrowser()
+    {
+        NotifyUserActivity();
+        _stateMachine.DismissSleepTrainerWakeOk();
         RefreshFromState(IsScrubbing);
     }
 

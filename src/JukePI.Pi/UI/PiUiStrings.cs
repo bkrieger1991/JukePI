@@ -28,4 +28,14 @@ public static class PiUiStrings
     public const string BrowserBadgeAlbum = "Album";
     public const string BrowserBadgeAudiobook = "Hörbuch";
     public const string BrowserBadgeRadio = "Radio";
+
+    public const string SleepTrainerNightTitle = "Schlafenszeit";
+    public const string SleepTrainerNightSubtitle = "Schlaf gut! Es ist noch Nacht.";
+    public const string SleepTrainerPreWakeTitle = "Gleich ist es soweit";
+    public const string SleepTrainerPreWakeSubtitle = "Noch kurz liegen bleiben – bald darfst du aufstehen.";
+    public const string SleepTrainerWakeTitle = "Guten Morgen!";
+    public const string SleepTrainerWakeSubtitle = "Du darfst jetzt aufstehen.";
+    public const string SleepTrainerPreviewBadge = "Vorschau";
+    public const string SleepTrainerDismissPreviewButton = "Vorschau beenden";
+    public const string SleepTrainerOpenBrowserButton = "Mediathek öffnen";
 }

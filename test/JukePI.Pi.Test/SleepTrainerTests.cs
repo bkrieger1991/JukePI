@@ -1,6 +1,9 @@
 using System.Text.Json;
+using Avalonia.Media;
 using JukePI.Pi.Cloud;
 using JukePI.Pi.Core;
+using JukePI.Pi.UI;
+using JukePI.Pi.UI.ViewModels;
 using JukePI.Shared.Dtos;
 using JukePI.Shared.Protocol;
 using Xunit;
@@ -308,5 +311,80 @@ public sealed class SleepTrainerTests : IDisposable
         // Invalid phase returns ok=false
         var badAck = handler.HandleCommand(DeviceEnvelope.CreateCommand(DeviceActions.SleepTrainerPreview, new { phase = "bogus" }));
         Assert.False(badAck.Ok);
+    }
+
+    [Fact]
+    public void MainViewModel_ReflectsSleepTrainerState_Colors_AndCommands()
+    {
+        var nightUnix = ToUnixSeconds(new DateTime(2026, 6, 15, 22, 15, 0));
+        var (fsm, _, cfg, _) = BuildHarness(nightUnix);
+        cfg.UpdateFromJson("""
+            {
+              "ui": { "tiles_enabled": false },
+              "sleep_trainer": {
+                "enabled": true,
+                "night_start": "20:00",
+                "wake_time": "07:00",
+                "night_color": "#112233",
+                "wake_color": "#44AA55",
+                "night_brightness_percent": 30,
+                "show_clock": true,
+                "show_mascot": false
+              }
+            }
+            """);
+
+        using var vm = new MainViewModel(fsm, startTimer: false);
+        vm.RefreshFromState(isScrubbing: false, nowUnixSeconds: nightUnix);
+
+        Assert.True(vm.IsSleepTrainerVisible);
+        Assert.False(vm.IsIdleVisible);
+        Assert.False(vm.IsSleepTrainerPreviewVisible);
+        Assert.False(vm.CanDismissSleepTrainerToBrowser);
+        Assert.True(vm.SleepTrainerShowClock);
+        Assert.False(vm.SleepTrainerShowMascot);
+        Assert.Equal("22:15", vm.SleepTrainerClockText);
+        Assert.Equal(PiUiStrings.SleepTrainerNightTitle, vm.SleepTrainerTitle);
+        Assert.Equal(0.70, vm.SleepTrainerDimOpacity, 3);
+        var nightBrush = Assert.IsType<SolidColorBrush>(vm.SleepTrainerBackgroundBrush);
+        Assert.Equal(Color.Parse("#112233"), nightBrush.Color);
+
+        // WakeOk in browser mode allows dismissing to LibraryBrowser via command
+        var nowLocal = DateTime.Now;
+        var activeWakeStart = nowLocal.AddMinutes(-5).ToString("HH:mm");
+        cfg.UpdateFromJson($$"""
+            {
+              "sleep_trainer": {
+                "enabled": true,
+                "night_start": "20:00",
+                "wake_time": "{{activeWakeStart}}",
+                "weekend_wake_time": "{{activeWakeStart}}",
+                "green_duration_minutes": 60,
+                "wake_color": "#44AA55"
+              }
+            }
+            """);
+
+        vm.RefreshFromState(isScrubbing: false);
+        Assert.True(vm.IsSleepTrainerVisible);
+        Assert.True(vm.CanDismissSleepTrainerToBrowser);
+        Assert.Equal(PiUiStrings.SleepTrainerWakeTitle, vm.SleepTrainerTitle);
+        var wakeBrush = Assert.IsType<SolidColorBrush>(vm.SleepTrainerBackgroundBrush);
+        Assert.Equal(Color.Parse("#44AA55"), wakeBrush.Color);
+
+        vm.DismissSleepTrainerToBrowserCommand.Execute(null);
+        Assert.False(vm.IsSleepTrainerVisible);
+        Assert.True(vm.IsLibraryBrowserVisible);
+
+        // Preview command can be dismissed via DismissSleepTrainerPreviewCommand
+        fsm.TriggerSleepTrainerPreview(SleepPhase.PreWake, durationSeconds: 15);
+        vm.RefreshFromState(isScrubbing: false);
+        Assert.True(vm.IsSleepTrainerVisible);
+        Assert.True(vm.IsSleepTrainerPreviewVisible);
+        Assert.Equal(PiUiStrings.SleepTrainerPreWakeTitle, vm.SleepTrainerTitle);
+
+        vm.DismissSleepTrainerPreviewCommand.Execute(null);
+        Assert.False(vm.IsSleepTrainerVisible);
+        Assert.False(vm.IsSleepTrainerPreviewVisible);
     }
 }
