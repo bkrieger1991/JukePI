@@ -103,6 +103,7 @@ public sealed partial class CommandHandler
                 DeviceActions.SystemReboot => ScheduleSystemCommand(["sudo", "-n", "reboot"], "reboot"),
                 DeviceActions.SystemRestartPlayer => ScheduleSystemCommand(["sudo", "-n", "systemctl", "restart", "jukepi.service"], "restart_player"),
                 DeviceActions.SystemShutdown => ScheduleSystemCommand(["sudo", "-n", "shutdown", "-h", "now"], "shutdown"),
+                DeviceActions.SleepTrainerPreview => HandleSleepTrainerPreview(payload),
                 _ => null
             };
 
@@ -113,7 +114,7 @@ public sealed partial class CommandHandler
                 DeviceActions.AnnounceTts or DeviceActions.AnnounceAudio or DeviceActions.AnnounceDismiss or
                 DeviceActions.RescanLibrary or DeviceActions.ResetAlbumProgress or DeviceActions.ResetAlbumStats or
                 DeviceActions.SyncWakeup or DeviceActions.SystemReboot or DeviceActions.SystemRestartPlayer or
-                DeviceActions.SystemShutdown))
+                DeviceActions.SystemShutdown or DeviceActions.SleepTrainerPreview))
             {
                 return DeviceEnvelope.CreateAck(command.Id, action, ok: false, error: $"Unsupported command action: {action}");
             }
@@ -168,6 +169,33 @@ public sealed partial class CommandHandler
         var cancelled = StateMachine.CancelSleepTimer();
         EmitStatusSnapshot();
         return new { cancelled, sleep_timer_remaining_seconds = 0 };
+    }
+
+    private object HandleSleepTrainerPreview(JsonElement payload)
+    {
+        var rawPhase = GetStr(payload, "phase") ?? "night";
+        if (!StateMachine.SleepTrainerScheduler.TryParsePhase(rawPhase, out var phase))
+        {
+            throw new ArgumentException($"Invalid sleep_trainer phase: {rawPhase}");
+        }
+
+        var durationSeconds = 15;
+        if (payload.ValueKind == JsonValueKind.Object &&
+            payload.TryGetProperty("duration_seconds", out var durEl) &&
+            durEl.ValueKind == JsonValueKind.Number &&
+            durEl.TryGetInt32(out var parsedDuration))
+        {
+            durationSeconds = Math.Clamp(parsedDuration, 5, 120);
+        }
+
+        var activePhase = StateMachine.TriggerSleepTrainerPreview(phase, durationSeconds);
+        EmitStatusSnapshot();
+        return new
+        {
+            phase = StateMachine.SleepTrainerScheduler.ToProtocolString(activePhase),
+            preview_active = activePhase != SleepPhase.Off,
+            duration_seconds = activePhase == SleepPhase.Off ? 0 : durationSeconds
+        };
     }
 
     public object ApplyConfigPayload(JsonElement payload)

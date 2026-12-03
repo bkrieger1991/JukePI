@@ -42,6 +42,9 @@ public sealed class DeviceConfigDto
     [JsonPropertyName("rfid")]
     public RfidConfigDto Rfid { get; set; } = new();
 
+    [JsonPropertyName("sleep_trainer")]
+    public SleepTrainerConfigDto SleepTrainer { get; set; } = new();
+
     public static DeviceConfigDto ParseOrDefault(string? json, string fallbackDeviceName = "JukePI")
     {
         DeviceConfigDto? parsed = null;
@@ -68,6 +71,7 @@ public sealed class DeviceConfigDto
         result.AudioNormalization ??= new AudioNormalizationConfigDto();
         result.Ui ??= new UiConfigDto();
         result.Rfid ??= new RfidConfigDto();
+        result.SleepTrainer ??= new SleepTrainerConfigDto();
 
         if (string.IsNullOrWhiteSpace(result.DeviceName) ||
             (parsed is null && !string.IsNullOrWhiteSpace(fallbackDeviceName)))
@@ -149,6 +153,7 @@ public sealed class DeviceConfigDto
         AudioNormalization.RadioGainDb = Math.Round(Math.Clamp(AudioNormalization.RadioGainDb, -15.0, 6.0), 1);
 
         Rfid.ClampAndNormalize();
+        SleepTrainer.ClampAndNormalize();
     }
 
     public string ToJson() => JsonSerializer.Serialize(this, DeviceJsonOptions.SnakeCase);
@@ -396,6 +401,101 @@ public sealed class RfidConfigDto
     }
 }
 
+public sealed class SleepTrainerConfigDto
+{
+    public const string DefaultNightColor = "#D95B26";
+    public const string DefaultPreWakeColor = "#F5B041";
+    public const string DefaultWakeColor = "#43B56C";
+
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; set; }
+
+    [JsonPropertyName("night_start")]
+    public string NightStart { get; set; } = "20:00";
+
+    [JsonPropertyName("wake_time")]
+    public string WakeTime { get; set; } = "07:00";
+
+    [JsonPropertyName("weekend_night_start")]
+    public string WeekendNightStart { get; set; } = "21:00";
+
+    [JsonPropertyName("weekend_wake_time")]
+    public string WeekendWakeTime { get; set; } = "08:00";
+
+    [JsonPropertyName("pre_wake_minutes")]
+    public int PreWakeMinutes { get; set; }
+
+    [JsonPropertyName("green_duration_minutes")]
+    public int GreenDurationMinutes { get; set; } = 60;
+
+    [JsonPropertyName("night_color")]
+    public string NightColor { get; set; } = DefaultNightColor;
+
+    [JsonPropertyName("pre_wake_color")]
+    public string PreWakeColor { get; set; } = DefaultPreWakeColor;
+
+    [JsonPropertyName("wake_color")]
+    public string WakeColor { get; set; } = DefaultWakeColor;
+
+    [JsonPropertyName("night_brightness_percent")]
+    public int NightBrightnessPercent { get; set; } = 25;
+
+    [JsonPropertyName("show_clock")]
+    public bool ShowClock { get; set; } = true;
+
+    [JsonPropertyName("show_mascot")]
+    public bool ShowMascot { get; set; } = true;
+
+    public void ClampAndNormalize()
+    {
+        NightStart = DeviceConfigDto.NormalizeTimeOrDefault(NightStart, "20:00");
+        WakeTime = DeviceConfigDto.NormalizeTimeOrDefault(WakeTime, "07:00");
+        WeekendNightStart = DeviceConfigDto.NormalizeTimeOrDefault(WeekendNightStart, "21:00");
+        WeekendWakeTime = DeviceConfigDto.NormalizeTimeOrDefault(WeekendWakeTime, "08:00");
+        PreWakeMinutes = Math.Clamp(PreWakeMinutes, 0, 120);
+        GreenDurationMinutes = Math.Clamp(GreenDurationMinutes, 5, 240);
+        NightColor = NormalizeHexColorOrDefault(NightColor, DefaultNightColor);
+        PreWakeColor = NormalizeHexColorOrDefault(PreWakeColor, DefaultPreWakeColor);
+        WakeColor = NormalizeHexColorOrDefault(WakeColor, DefaultWakeColor);
+        NightBrightnessPercent = Math.Clamp(NightBrightnessPercent, 5, 100);
+    }
+
+    public static string NormalizeHexColorOrDefault(string? value, string fallback)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return fallback;
+
+        var trimmed = value.Trim();
+        if (!trimmed.StartsWith('#'))
+            return fallback;
+
+        var hex = trimmed[1..];
+        if (hex.Length is not (3 or 6 or 8))
+            return fallback;
+
+        foreach (var ch in hex)
+        {
+            if (!Uri.IsHexDigit(ch))
+                return fallback;
+        }
+
+        if (hex.Length == 3)
+        {
+            Span<char> expanded = stackalloc char[7];
+            expanded[0] = '#';
+            expanded[1] = char.ToUpperInvariant(hex[0]);
+            expanded[2] = char.ToUpperInvariant(hex[0]);
+            expanded[3] = char.ToUpperInvariant(hex[1]);
+            expanded[4] = char.ToUpperInvariant(hex[1]);
+            expanded[5] = char.ToUpperInvariant(hex[2]);
+            expanded[6] = char.ToUpperInvariant(hex[2]);
+            return new string(expanded);
+        }
+
+        return "#" + hex[..6].ToUpperInvariant();
+    }
+}
+
 public sealed class DeviceStatusDto
 {
     [JsonPropertyName("screen_mode")]
@@ -472,6 +572,12 @@ public sealed class DeviceStatusDto
 
     [JsonPropertyName("sleep_timer_remaining_seconds")]
     public int SleepTimerRemainingSeconds { get; set; }
+
+    [JsonPropertyName("sleep_trainer_phase")]
+    public string SleepTrainerPhase { get; set; } = "off";
+
+    [JsonPropertyName("sleep_trainer_preview_active")]
+    public bool SleepTrainerPreviewActive { get; set; }
 
     [JsonPropertyName("uptime_seconds")]
     public long? UptimeSeconds { get; set; }

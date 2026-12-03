@@ -13,6 +13,7 @@ public enum ScreenMode
     TagRemovedGrace,
     UnknownTag,
     Bedtime,
+    SleepTrainer,
     Pairing,
     Error
 }
@@ -101,6 +102,9 @@ public sealed partial class StateMachine
     private long _lastAlarmCheckSecond = -1;
     private string? _sleepTimerPausedTagId;
     private double? _lastSleepFadeVirtualVolume;
+    private SleepPhase _sleepTrainerPreviewPhase = SleepPhase.Off;
+    private double _sleepTrainerPreviewUntil;
+    private DateOnly? _dismissedWakeWindowDate;
 
     private Action<string, object?>? _cloudEventSink;
     private string? _lastStatusFingerprint;
@@ -114,6 +118,7 @@ public sealed partial class StateMachine
     public AlarmManager AlarmManager { get; }
     public AnnouncementManager AnnouncementManager { get; }
     public ISleepTimerService SleepTimerService { get; }
+    public ISleepTrainerScheduler SleepTrainerScheduler { get; }
 
     public string? CurrentTag { get; private set; }
     public Album? CurrentAlbum { get; private set; }
@@ -150,7 +155,8 @@ public sealed partial class StateMachine
         StatisticsManager? statisticsManager = null,
         AlarmManager? alarmManager = null,
         AnnouncementManager? announcementManager = null,
-        ISleepTimerService? sleepTimerService = null)
+        ISleepTimerService? sleepTimerService = null,
+        ISleepTrainerScheduler? sleepTrainerScheduler = null)
     {
         ConfigManager = configManager;
         LibraryScanner = libraryScanner;
@@ -162,6 +168,7 @@ public sealed partial class StateMachine
             PiPaths.ResolveAlarmsDir());
         AnnouncementManager = announcementManager ?? new AnnouncementManager();
         SleepTimerService = sleepTimerService ?? new SleepTimerService();
+        SleepTrainerScheduler = sleepTrainerScheduler ?? new SleepTrainerScheduler();
 
         var cfg = configManager.GetConfig();
         VolumeVal = cfg.Volume.StartupVolume;
@@ -259,6 +266,7 @@ public sealed partial class StateMachine
             snapshot.TrackTitle, snapshot.TrackArtist, snapshot.TrackAlbum, snapshot.TrackIndex,
             snapshot.VirtualVolume, snapshot.MaxHardwareLimit,
             snapshot.SleepTimerRemainingSeconds > 0,
+            snapshot.SleepTrainerPhase, snapshot.SleepTrainerPreviewActive,
             snapshot.Alarm?.State, snapshot.Alarm?.ActiveAlarmId,
             snapshot.Announcement?.Active, snapshot.Announcement?.Phase,
             snapshot.Announcement?.Text, snapshot.Announcement?.Icon);
@@ -351,6 +359,101 @@ public sealed partial class StateMachine
 
     public bool IsAnnouncementActive() { lock (_lock) return _announcement is not null; }
     public bool IsAlarmActive() { lock (_lock) return _activeAlarm is not null; }
+
+    public SleepPhase GetSleepTrainerPhase(double? now = null)
+    {
+        var currentTime = now ?? NowUnixSeconds();
+        lock (_lock)
+        {
+            return GetSleepTrainerPhaseLocked(currentTime);
+        }
+    }
+
+    public bool IsSleepTrainerPreviewActive(double? now = null)
+    {
+        var currentTime = now ?? NowUnixSeconds();
+        lock (_lock)
+        {
+            return _sleepTrainerPreviewPhase != SleepPhase.Off && currentTime < _sleepTrainerPreviewUntil;
+        }
+    }
+
+    public SleepPhase TriggerSleepTrainerPreview(SleepPhase phase, int durationSeconds = 15, double? now = null)
+    {
+        var currentTime = now ?? NowUnixSeconds();
+        lock (_lock)
+        {
+            if (phase == SleepPhase.Off)
+            {
+                _sleepTrainerPreviewPhase = SleepPhase.Off;
+                _sleepTrainerPreviewUntil = 0.0;
+                MaybeEmitStatusSnapshot(currentTime, force: true);
+                return SleepPhase.Off;
+            }
+
+            var clampedDuration = Math.Clamp(durationSeconds, 5, 120);
+            _sleepTrainerPreviewPhase = phase;
+            _sleepTrainerPreviewUntil = currentTime + clampedDuration;
+            DisplayManager.NotifyActivity(currentTime);
+            MaybeEmitStatusSnapshot(currentTime, force: true);
+            return phase;
+        }
+    }
+
+    public bool DismissSleepTrainerPreview(double? now = null)
+    {
+        var currentTime = now ?? NowUnixSeconds();
+        lock (_lock)
+        {
+            if (_sleepTrainerPreviewPhase == SleepPhase.Off)
+                return false;
+
+            _sleepTrainerPreviewPhase = SleepPhase.Off;
+            _sleepTrainerPreviewUntil = 0.0;
+            DisplayManager.NotifyActivity(currentTime);
+            MaybeEmitStatusSnapshot(currentTime, force: true);
+            return true;
+        }
+    }
+
+    public bool DismissSleepTrainerWakeOk(double? now = null)
+    {
+        var currentTime = now ?? NowUnixSeconds();
+        lock (_lock)
+        {
+            if (IsBedtime(currentTime))
+                return false;
+
+            var localNow = FromUnixSeconds(currentTime);
+            var scheduled = SleepTrainerScheduler.EvaluatePhase(ConfigManager.GetConfig().SleepTrainer, localNow);
+            if (scheduled != SleepPhase.WakeOk)
+                return false;
+
+            _dismissedWakeWindowDate = DateOnly.FromDateTime(localNow);
+            DisplayManager.NotifyActivity(currentTime);
+            MaybeEmitStatusSnapshot(currentTime, force: true);
+            return true;
+        }
+    }
+
+    private SleepPhase GetSleepTrainerPhaseLocked(double currentTime)
+    {
+        if (_sleepTrainerPreviewPhase != SleepPhase.Off && currentTime < _sleepTrainerPreviewUntil)
+        {
+            return _sleepTrainerPreviewPhase;
+        }
+
+        var localNow = FromUnixSeconds(currentTime);
+        var scheduled = SleepTrainerScheduler.EvaluatePhase(ConfigManager.GetConfig().SleepTrainer, localNow);
+        if (scheduled == SleepPhase.WakeOk &&
+            !IsBedtime(currentTime) &&
+            _dismissedWakeWindowDate == DateOnly.FromDateTime(localNow))
+        {
+            return SleepPhase.Off;
+        }
+
+        return scheduled;
+    }
 
     public int SetSleepTimer(int minutes, bool extend = false, double? now = null)
     {
@@ -866,10 +969,16 @@ public sealed partial class StateMachine
         {
             if (PairingState is not null) return ScreenMode.Pairing;
             if (!string.IsNullOrEmpty(ErrorMessage)) return ScreenMode.Error;
-            if (IsBedtime(currentTime)) return ScreenMode.Bedtime;
+            if (_sleepTrainerPreviewPhase != SleepPhase.Off && currentTime < _sleepTrainerPreviewUntil)
+                return ScreenMode.SleepTrainer;
+            if (IsBedtime(currentTime))
+                return GetSleepTrainerPhaseLocked(currentTime) != SleepPhase.Off
+                    ? ScreenMode.SleepTrainer
+                    : ScreenMode.Bedtime;
             if (ShouldShowPlayer(currentTime))
                 return (TagPresent || IsBrowsePlayback) ? ScreenMode.Playing : ScreenMode.TagRemovedGrace;
             if (!string.IsNullOrEmpty(UnknownTagDisplay) && IsTilesEnabled) return ScreenMode.UnknownTag;
+            if (GetSleepTrainerPhaseLocked(currentTime) != SleepPhase.Off) return ScreenMode.SleepTrainer;
             return IsTilesEnabled ? ScreenMode.Idle : ScreenMode.LibraryBrowser;
         }
     }
@@ -879,7 +988,14 @@ public sealed partial class StateMachine
         var currentTime = now ?? NowUnixSeconds();
         lock (_lock)
         {
+            if (_sleepTrainerPreviewPhase != SleepPhase.Off && currentTime >= _sleepTrainerPreviewUntil)
+            {
+                _sleepTrainerPreviewPhase = SleepPhase.Off;
+                _sleepTrainerPreviewUntil = 0.0;
+            }
+
             var cfg = ConfigManager.GetConfig();
+            var keepDisplayAwakeForTrainer = GetSleepTrainerPhaseLocked(currentTime) != SleepPhase.Off;
             if (cfg.Volume.MaxHardwareLimit != _appliedHardwareLimit)
             {
                 _appliedHardwareLimit = cfg.Volume.MaxHardwareLimit;
@@ -955,7 +1071,7 @@ public sealed partial class StateMachine
                 UpdateSleepTimer(currentTime, audioOwnedByOverride: true);
                 if (IsPlaying) PauseAndSavePosition(currentTime);
                 StatisticsManager.EndAlbumSession(currentTime, SavedTimePos, Duration);
-                DisplayManager.Update(isActivePlayback: false, currentTime);
+                DisplayManager.Update(isActivePlayback: keepDisplayAwakeForTrainer, currentTime);
                 MaybeEmitStatusSnapshot(currentTime);
                 return;
             }
@@ -971,7 +1087,7 @@ public sealed partial class StateMachine
                 }
             }
 
-            DisplayManager.Update(isActivePlayback: IsPlaying, currentTime);
+            DisplayManager.Update(isActivePlayback: IsPlaying || keepDisplayAwakeForTrainer, currentTime);
 
             var isRadio = CurrentAlbum is { IsRadio: true };
             if (isRadio && !cfg.Radio.Enabled)
@@ -1241,6 +1357,7 @@ public sealed partial class StateMachine
                     ScreenMode.TagRemovedGrace => "tag_removed_grace",
                     ScreenMode.UnknownTag => "unknown_tag",
                     ScreenMode.Bedtime => "bedtime",
+                    ScreenMode.SleepTrainer => "sleep_trainer",
                     ScreenMode.Pairing => "pairing",
                     ScreenMode.Error => "error",
                     _ => "idle"
@@ -1270,6 +1387,8 @@ public sealed partial class StateMachine
                 RealVolume = GetRealVolume(),
                 MaxHardwareLimit = cfg.Volume.MaxHardwareLimit,
                 SleepTimerRemainingSeconds = SleepTimerService.GetRemainingWholeSeconds(currentTime),
+                SleepTrainerPhase = SleepTrainerScheduler.ToProtocolString(GetSleepTrainerPhaseLocked(currentTime)),
+                SleepTrainerPreviewActive = _sleepTrainerPreviewPhase != SleepPhase.Off && currentTime < _sleepTrainerPreviewUntil,
                 Announcement = GetAnnouncementStatus(),
                 Alarm = new AlarmRuntimeStatusDto
                 {
@@ -1296,6 +1415,7 @@ public sealed partial class StateMachine
     {
         lock (_lock)
         {
+            _dismissedWakeWindowDate = null;
             var cfg = ConfigManager.GetConfig();
             if (explicitVirtualVolume.HasValue)
                 VolumeVal = Math.Clamp(explicitVirtualVolume.Value, 0.0, 100.0);
