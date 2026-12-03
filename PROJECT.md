@@ -58,7 +58,7 @@ All shared DTOs, JSON serializer conventions, WebSocket protocol constants (`Dev
 ## 2. Repository Map & Module Index
 
 ```text
-JoniBox/                                   # Solution: JukePI.slnx (product name: JukePI)
+JukePI/                                    # Solution: JukePI.slnx (product name: JukePI)
 ├── src/
 │   ├── JukePI.Pi/                         # Raspberry Pi .NET 10 + Avalonia 11.2.5 Kiosk App
 │   │   ├── JukePI.Pi.csproj               # <Version>3.8.0</Version> (single source of truth)
@@ -153,11 +153,12 @@ JoniBox/                                   # Solution: JukePI.slnx (product name
 │       ├── Converters/ValueConverters.cs
 │       ├── Helpers/WindowDarkModeHelper.cs
 │       └── Themes/DarkTheme.xaml
-├── test/                                  # xUnit Test Suites (240 tests total)
-│   ├── JukePI.Pi.Test/                    # 91 tests (FSM, IPlaybackBackend/SpotifyPlaybackBackend/VolumeScaler/WASAPI, SleepTimer, SleepTrainer, LibraryBrowser, config, USB/SPI RFID, OTA, sync, announcements, alarms)
+├── test/                                  # xUnit Test Suites (247 tests total)
+│   ├── JukePI.Pi.Test/                    # 98 tests (FSM, IPlaybackBackend/SpotifyPlaybackBackend/VolumeScaler/WASAPI, SleepTimer, SleepTrainer, LibraryBrowser, config, USB/SPI RFID, OTA + migrations, sync, announcements, alarms)
 │   ├── JukePI.WebApp.Test/                # 131 tests (SqliteDbFixture, multi-provider & concurrency, LocalAuth/OIDC, SleepTimer, SleepTrainer, Spotify, TileToggle/Settings/RFID, Postgres CI suite)
 │   └── JukePI.DesktopImporter.Test/       # 18 tests (discovery providers, packaging, DPAPI/transport)
 ├── scripts/
+│   ├── ota-migrations/                    # Versioned idempotent OTA post-update / on-demand scripts (001_ensure_spotify_if_enabled.sh, 002_ensure_piper_if_enabled.sh)
 │   ├── bootstrap-pi.sh                    # 1-command Raspberry Pi installer fetched from Cloud /api/setup/bootstrap.sh
 │   ├── build_pi_bundle.sh                 # Builds jukepi-pi-bundle.tar.gz + .sha256 + bundle-manifest.json
 │   ├── setup_piper.sh                     # Offline German Piper TTS binary + ONNX model installer
@@ -170,12 +171,15 @@ JoniBox/                                   # Solution: JukePI.slnx (product name
 ├── config.json                            # Default Pi config.json template bundled into Pi installs
 ├── alarms/                                # Bundled local MP3 alarm ringtones deployed to /var/lib/jukepi/alarms/
 ├── assets/                                # Default splash & screen artwork (idle-screen-day.jpg, idle-screen-evening.jpg,
-│                                          # locked-screen.jpg, splash-screen.jpg) + print Templates/
-├── docs/PLANNED_EXTENSIONS.md             # Open-source roadmap & phased extension plan
-├── .github/workflows/build-and-release.yml# CI/CD: WebApp tests + GHCR + Dokploy, Desktop win-x64 ZIP, GitHub Release
+│                                          # locked-screen.jpg, splash-screen.jpg)
+├── docs/PLANNED_EXTENSIONS.md             # Completed open-source roadmap (Phases 0–9)
+├── .github/                               # ISSUE_TEMPLATE/, PULL_REQUEST_TEMPLATE.md, workflows/build-and-release.yml
+├── LICENSE / THIRD_PARTY_NOTICES.md       # MIT License & third-party redistribution notices
+├── README.md / CHANGELOG.md               # Project overview, quick start, and release history
+├── CONTRIBUTING.md / CODE_OF_CONDUCT.md   # Contributor guidelines & Code of Conduct
+├── SECURITY.md                            # Vulnerability disclosure & security model
 ├── INSTALL.md                             # Operational deployment & setup guide
-├── PROJECT.md                             # This architecture & technical specification
-└── jukepi-prototype.py, requirements.txt  # Deprecated legacy Python prototype files (unused by .NET solution)
+└── PROJECT.md                             # This architecture & technical specification
 ```
 
 ---

@@ -305,7 +305,7 @@ Needed for a clean public release (small tasks, Phase 6):
 | 6 | USB RFID reader support (F4) — `59 + 123 + 18 = 200` tests | 0 | ☑ |
 | 7 | Sleep trainer / OK-to-Wake + night light (F5) — `66 + 126 + 18 = 210` tests | 0 | ☑ |
 | 8 | Spotify via go-librespot (F1) — `91 + 131 + 18 = 240` tests | 3, 5 | ☑ |
-| 9 | Open-source release prep (section 4.8) | all | ☐ |
+| 9 | Open-source release prep (section 4.8) — `98 + 131 + 18 = 247` tests | all | ☑ |
 
 Phases 1–2, 3–5, 6, and 7 are largely independent and can be worked on by separate agents in parallel (separate branches) as long as they do not edit the same files; coordinate via `PROJECT.md`/this table and rebase frequently. Shared hot spots to coordinate: `Program.cs`, `DeviceProtocol.cs`, `DeviceConfigDtos.cs`, `StateMachine.cs`, `AppDbContext.cs`.
 
@@ -354,8 +354,10 @@ Config + color validation, `SleepTrainerScheduler`, view + display integration, 
 4. `spotify.enabled` (default `false`) gates all Pi UI/playback, daemon lifecycle, and WebApp builder tab; Zeroconf linking with auto-timeout + `stored` transition + `Disconnect`; `--with-spotify` opt-in installer step in `jukepi-install.sh`; `spotify/` added to `OtaUpdater` preserve list with swap/rollback regression tests; firewall/port table & invariant amendments documented in `INSTALL.md` and `PROJECT.md`.
 5. WebApp `/settings/spotify` (`SpotifySettings.razor`) and gated `SpotifyBuilder.razor` implemented; all 240 tests (`91 + 131 + 18`) green.
 
-### Phase 9 — Open-Source Release Prep
-Work through section 4.8; final security review (secrets scan incl. git history), CI for forks, README with quick start, tag first release.
+### Phase 9 — Open-Source Release Prep ☑
+- Added MIT `LICENSE`, English `README.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `THIRD_PARTY_NOTICES.md`, and `CHANGELOG.md`.
+- Added `.github/ISSUE_TEMPLATE/` (`bug_report.yml`, `feature_request.yml`) and `.github/PULL_REQUEST_TEMPLATE.md`; updated `.github/workflows/build-and-release.yml` for fork-friendly runs (quiet optional Dokploy webhook, `postgres-tests` release gate, bundled `LICENSE` + `THIRD_PARTY_NOTICES.md` in Desktop ZIP).
+- Removed deprecated legacy files (`jukepi-prototype.py`, `requirements.txt`, `JukePI.slnLaunch.user`), updated `.gitignore`, and verified git/repo cleanliness; all 247 tests (`98 + 131 + 18`) green.
 
 ---
 
