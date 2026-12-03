@@ -34,6 +34,13 @@ public interface IDeviceCommandService
         Guid deviceId,
         CancellationToken cancellationToken = default);
 
+    Task<CommandDispatchResult> PreviewSleepTrainerAsync(
+        Guid householdId,
+        Guid deviceId,
+        string phase,
+        int durationSeconds = 15,
+        CancellationToken cancellationToken = default);
+
     Task<CommandDispatchResult> UpdateConfigAsync(
         Guid householdId,
         Guid deviceId,
@@ -179,6 +186,35 @@ public sealed class DeviceCommandService : IDeviceCommandService
             DeviceActions.CancelSleepTimer,
             payload: null,
             successMessage: SleepTimerUiStrings.CancelledMessage,
+            cancellationToken);
+    }
+
+    public async Task<CommandDispatchResult> PreviewSleepTrainerAsync(
+        Guid householdId,
+        Guid deviceId,
+        string phase,
+        int durationSeconds = 15,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedPhase = (phase ?? string.Empty).Trim().ToLowerInvariant();
+        if (normalizedPhase is not ("night" or "pre_wake" or "wake_ok" or "off"))
+        {
+            return new CommandDispatchResult(false, false, false, SleepTrainerUiStrings.InvalidPhaseMessage);
+        }
+
+        if (!await OwnsDeviceAsync(householdId, deviceId, cancellationToken))
+        {
+            return new CommandDispatchResult(false, false, false, "JukePI nicht gefunden.");
+        }
+
+        var clampedDuration = Math.Clamp(durationSeconds, 5, 120);
+        return await SendLiveCommandAsync(
+            deviceId,
+            DeviceActions.SleepTrainerPreview,
+            new { phase = normalizedPhase, duration_seconds = clampedDuration },
+            successMessage: normalizedPhase == "off"
+                ? SleepTrainerUiStrings.PreviewStoppedMessage
+                : SleepTrainerUiStrings.FormatPreviewStartedMessage(normalizedPhase, clampedDuration),
             cancellationToken);
     }
 

@@ -917,6 +917,13 @@ else
         "library_browser" => DeviceSettingsUiStrings.DashboardBrowserModeLabel,
         "tag_removed_grace" => "Kachel entfernt (Pausiert)",
         "bedtime" => "Schlafenszeit",
+        "sleep_trainer" => _status.SleepTrainerPhase switch
+        {
+            "night" => SleepTrainerUiStrings.DashboardNightLabel,
+            "pre_wake" => SleepTrainerUiStrings.DashboardPreWakeLabel,
+            "wake_ok" => SleepTrainerUiStrings.DashboardWakeOkLabel,
+            _ => SleepTrainerUiStrings.DashboardDefaultLabel
+        },
         "unknown_tag" => "Unbekannte Kachel",
         "error" => "Fehler",
         "pairing" => "Kopplungsmodus",
@@ -928,6 +935,12 @@ else
         "playing" when _status.IsPlaying => Color.Success,
         "playing" => Color.Warning,
         "bedtime" => Color.Secondary,
+        "sleep_trainer" => _status.SleepTrainerPhase switch
+        {
+            "wake_ok" => Color.Success,
+            "pre_wake" => Color.Warning,
+            _ => Color.Secondary
+        },
         "error" => Color.Error,
         "unknown_tag" => Color.Warning,
         _ => Color.Default

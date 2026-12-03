@@ -94,6 +94,7 @@ public sealed class TileToggleSettingsTests : IClassFixture<WebAppIntegrationTes
 
     [Theory]
     [InlineData("/settings", "Lautstärke")]
+    [InlineData("/settings/sleep-trainer", "Schlaftrainer")]
     [InlineData("/settings/backgrounds", "Hintergrundbilder")]
     [InlineData("/settings/device", "Software-Update")]
     [InlineData("/settings/household", "Cloud-Speicher")]

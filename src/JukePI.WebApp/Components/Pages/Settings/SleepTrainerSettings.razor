@@ -1,0 +1,428 @@
+@page "/settings/sleep-trainer"
+@attribute [Authorize]
+@implements IDisposable
+@using System.Globalization
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject IHouseholdContext HouseholdContext
+@inject IDeviceCommandService CommandService
+@inject IDeviceEventBus EventBus
+@inject ISnackbar Snackbar
+
+<SettingsShell SectionTitle="@DeviceSettingsUiStrings.NavSleepTrainer" ActiveDeviceName="@_device?.Name">
+    @if (_device is null)
+    {
+        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+            Noch keine JukePI gekoppelt. Kopple zuerst eine Box unter
+            <MudLink Href="/pair">Box koppeln</MudLink>, um den Schlaftrainer einzurichten.
+        </MudAlert>
+    }
+    else
+    {
+        @if (!_device.IsOnline)
+        {
+            <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mb-4">
+                „@_device.Name“ ist aktuell offline. Gespeicherte Änderungen werden automatisch synchronisiert, sobald die Box wieder online ist.
+            </MudAlert>
+        }
+
+        <MudGrid Spacing="3">
+            @* Aktivierung & Zeiten *@
+            <MudItem xs="12" md="6">
+                <MudCard Elevation="0" Style="border: 1px solid #2E374A; height: 100%;">
+                    <MudCardHeader>
+                        <CardHeaderAvatar>
+                            <MudIcon Icon="@Icons.Material.Rounded.Nightlight" Color="Color.Warning" />
+                        </CardHeaderAvatar>
+                        <CardHeaderContent>
+                            <MudText Typo="Typo.h6">@SleepTrainerUiStrings.ScheduleCardTitle</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@SleepTrainerUiStrings.ScheduleCardSubtitle</MudText>
+                        </CardHeaderContent>
+                    </MudCardHeader>
+                    <MudCardContent>
+                        <MudStack Spacing="2">
+                            <div>
+                                <MudSwitch @bind-Value="_config.SleepTrainer.Enabled"
+                                           Color="Color.Warning"
+                                           Label="@SleepTrainerUiStrings.EnabledSwitchLabel" />
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                    @SleepTrainerUiStrings.EnabledHelperText
+                                </MudText>
+                            </div>
+
+                            <MudGrid Spacing="2">
+                                <MudItem xs="6">
+                                    <MudTextField @bind-Value="_config.SleepTrainer.NightStart"
+                                                  Label="@SleepTrainerUiStrings.WeekdayNightStartLabel"
+                                                  InputType="InputType.Time"
+                                                  Disabled="@(!_config.SleepTrainer.Enabled)"
+                                                  Variant="Variant.Outlined" />
+                                </MudItem>
+                                <MudItem xs="6">
+                                    <MudTextField @bind-Value="_config.SleepTrainer.WakeTime"
+                                                  Label="@SleepTrainerUiStrings.WeekdayWakeTimeLabel"
+                                                  InputType="InputType.Time"
+                                                  Disabled="@(!_config.SleepTrainer.Enabled)"
+                                                  Variant="Variant.Outlined" />
+                                </MudItem>
+                                <MudItem xs="6">
+                                    <MudTextField @bind-Value="_config.SleepTrainer.WeekendNightStart"
+                                                  Label="@SleepTrainerUiStrings.WeekendNightStartLabel"
+                                                  InputType="InputType.Time"
+                                                  Disabled="@(!_config.SleepTrainer.Enabled)"
+                                                  Variant="Variant.Outlined" />
+                                </MudItem>
+                                <MudItem xs="6">
+                                    <MudTextField @bind-Value="_config.SleepTrainer.WeekendWakeTime"
+                                                  Label="@SleepTrainerUiStrings.WeekendWakeTimeLabel"
+                                                  InputType="InputType.Time"
+                                                  Disabled="@(!_config.SleepTrainer.Enabled)"
+                                                  Variant="Variant.Outlined" />
+                                </MudItem>
+                                <MudItem xs="6">
+                                    <MudNumericField T="int"
+                                                     @bind-Value="_config.SleepTrainer.PreWakeMinutes"
+                                                     Label="@SleepTrainerUiStrings.PreWakeMinutesLabel"
+                                                     HelperText="@SleepTrainerUiStrings.PreWakeMinutesHelper"
+                                                     Min="0"
+                                                     Max="120"
+                                                     Disabled="@(!_config.SleepTrainer.Enabled)"
+                                                     Variant="Variant.Outlined" />
+                                </MudItem>
+                                <MudItem xs="6">
+                                    <MudNumericField T="int"
+                                                     @bind-Value="_config.SleepTrainer.GreenDurationMinutes"
+                                                     Label="@SleepTrainerUiStrings.GreenDurationMinutesLabel"
+                                                     Min="5"
+                                                     Max="240"
+                                                     Disabled="@(!_config.SleepTrainer.Enabled)"
+                                                     Variant="Variant.Outlined" />
+                                </MudItem>
+                            </MudGrid>
+                        </MudStack>
+                    </MudCardContent>
+                </MudCard>
+            </MudItem>
+
+            @* Farben & Darstellung *@
+            <MudItem xs="12" md="6">
+                <MudCard Elevation="0" Style="border: 1px solid #2E374A; height: 100%;">
+                    <MudCardHeader>
+                        <CardHeaderAvatar>
+                            <MudIcon Icon="@Icons.Material.Rounded.Palette" Color="Color.Primary" />
+                        </CardHeaderAvatar>
+                        <CardHeaderContent>
+                            <MudText Typo="Typo.h6">@SleepTrainerUiStrings.ColorsCardTitle</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@SleepTrainerUiStrings.ColorsCardSubtitle</MudText>
+                        </CardHeaderContent>
+                    </MudCardHeader>
+                    <MudCardContent>
+                        <MudStack Spacing="2">
+                            <MudColorPicker @bind-Text="_config.SleepTrainer.NightColor"
+                                            Label="@SleepTrainerUiStrings.NightColorLabel"
+                                            ShowAlpha="false"
+                                            Variant="Variant.Outlined"
+                                            Disabled="@(!_config.SleepTrainer.Enabled)" />
+
+                            <MudColorPicker @bind-Text="_config.SleepTrainer.PreWakeColor"
+                                            Label="@SleepTrainerUiStrings.PreWakeColorLabel"
+                                            ShowAlpha="false"
+                                            Variant="Variant.Outlined"
+                                            Disabled="@(!_config.SleepTrainer.Enabled)" />
+
+                            <MudColorPicker @bind-Text="_config.SleepTrainer.WakeColor"
+                                            Label="@SleepTrainerUiStrings.WakeColorLabel"
+                                            ShowAlpha="false"
+                                            Variant="Variant.Outlined"
+                                            Disabled="@(!_config.SleepTrainer.Enabled)" />
+
+                            <div>
+                                <div class="d-flex justify-space-between">
+                                    <MudText Typo="Typo.body2">@SleepTrainerUiStrings.NightBrightnessLabel</MudText>
+                                    <MudText Typo="Typo.body2" Color="Color.Warning"><strong>@_config.SleepTrainer.NightBrightnessPercent %</strong></MudText>
+                                </div>
+                                <MudSlider T="int"
+                                           @bind-Value="_config.SleepTrainer.NightBrightnessPercent"
+                                           Min="5"
+                                           Max="100"
+                                           Step="5"
+                                           Disabled="@(!_config.SleepTrainer.Enabled)"
+                                           Color="Color.Warning" />
+                            </div>
+
+                            <div class="d-flex flex-wrap gap-4">
+                                <MudSwitch @bind-Value="_config.SleepTrainer.ShowClock"
+                                           Color="Color.Primary"
+                                           Disabled="@(!_config.SleepTrainer.Enabled)"
+                                           Label="@SleepTrainerUiStrings.ShowClockSwitchLabel" />
+                                <MudSwitch @bind-Value="_config.SleepTrainer.ShowMascot"
+                                           Color="Color.Primary"
+                                           Disabled="@(!_config.SleepTrainer.Enabled)"
+                                           Label="@SleepTrainerUiStrings.ShowMascotSwitchLabel" />
+                            </div>
+                        </MudStack>
+                    </MudCardContent>
+                </MudCard>
+            </MudItem>
+
+            @* Live-Vorschau & Test auf der Box *@
+            <MudItem xs="12">
+                <MudCard Elevation="0" Style="border: 1px solid #2E374A;">
+                    <MudCardHeader>
+                        <CardHeaderAvatar>
+                            <MudIcon Icon="@Icons.Material.Rounded.Visibility" Color="Color.Success" />
+                        </CardHeaderAvatar>
+                        <CardHeaderContent>
+                            <MudText Typo="Typo.h6">@SleepTrainerUiStrings.PreviewCardTitle</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@SleepTrainerUiStrings.PreviewCardSubtitle</MudText>
+                        </CardHeaderContent>
+                    </MudCardHeader>
+                    <MudCardContent>
+                        <MudGrid Spacing="3" Class="align-center">
+                            <MudItem xs="12" md="6">
+                                <div style="@GetPreviewBoxStyle()">
+                                    <div style="@GetPreviewDimOverlayStyle()"></div>
+                                    <div style="position: relative; z-index: 1; text-align: center; padding: 16px;">
+                                        @if (_config.SleepTrainer.ShowMascot)
+                                        {
+                                            <div style="font-size: 2.5rem; line-height: 1.1;">@GetPreviewIcon()</div>
+                                        }
+                                        @if (_config.SleepTrainer.ShowClock)
+                                        {
+                                            <div style="font-size: 2.2rem; font-weight: 700; color: #FFFDF8; margin-top: 6px;">@GetPreviewClock()</div>
+                                        }
+                                        <div style="font-size: 1.05rem; font-weight: 600; color: #EBF2FF; margin-top: 6px;">
+                                            @GetPreviewCaption()
+                                        </div>
+                                    </div>
+                                </div>
+                            </MudItem>
+                            <MudItem xs="12" md="6">
+                                <MudStack Spacing="2">
+                                    <MudButtonGroup Color="Color.Primary" Variant="Variant.Outlined" OverrideStyles="false">
+                                        <MudButton Variant="@(_previewPhase == "night" ? Variant.Filled : Variant.Outlined)"
+                                                   Color="Color.Warning"
+                                                   OnClick="@(() => _previewPhase = "night")">
+                                            @SleepTrainerUiStrings.PreviewPhaseNight
+                                        </MudButton>
+                                        <MudButton Variant="@(_previewPhase == "pre_wake" ? Variant.Filled : Variant.Outlined)"
+                                                   Color="Color.Info"
+                                                   OnClick="@(() => _previewPhase = "pre_wake")">
+                                            @SleepTrainerUiStrings.PreviewPhasePreWake
+                                        </MudButton>
+                                        <MudButton Variant="@(_previewPhase == "wake_ok" ? Variant.Filled : Variant.Outlined)"
+                                                   Color="Color.Success"
+                                                   OnClick="@(() => _previewPhase = "wake_ok")">
+                                            @SleepTrainerUiStrings.PreviewPhaseWakeOk
+                                        </MudButton>
+                                    </MudButtonGroup>
+
+                                    <div class="d-flex flex-wrap gap-2 mt-2">
+                                        <MudButton Variant="Variant.Filled"
+                                                   Color="Color.Secondary"
+                                                   StartIcon="@Icons.Material.Rounded.PlayArrow"
+                                                   Disabled="@(!_device.IsOnline || _testingPreview)"
+                                                   OnClick="TestOnBoxAsync">
+                                            @SleepTrainerUiStrings.TestOnBoxButton
+                                        </MudButton>
+                                        <MudButton Variant="Variant.Outlined"
+                                                   Color="Color.Default"
+                                                   StartIcon="@Icons.Material.Rounded.Stop"
+                                                   Disabled="@(!_device.IsOnline || _testingPreview)"
+                                                   OnClick="StopPreviewOnBoxAsync">
+                                            @SleepTrainerUiStrings.StopPreviewOnBoxButton
+                                        </MudButton>
+                                    </div>
+                                </MudStack>
+                            </MudItem>
+                        </MudGrid>
+                    </MudCardContent>
+                </MudCard>
+            </MudItem>
+        </MudGrid>
+
+        <div class="d-flex justify-end mt-4">
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       Size="Size.Large"
+                       StartIcon="@Icons.Material.Rounded.Save"
+                       Disabled="_savingConfig"
+                       OnClick="SaveConfigAsync">
+                @(_savingConfig ? SleepTrainerUiStrings.SavingButtonLabel : SleepTrainerUiStrings.SaveButtonLabel)
+            </MudButton>
+        </div>
+    }
+</SettingsShell>
+
+@code {
+    private Device? _device;
+    private DeviceConfigDto _config = new();
+    private bool _savingConfig;
+    private bool _testingPreview;
+    private string _previewPhase = "night";
+    private Guid? _loadedDeviceId;
+    private IDisposable? _eventSubscription;
+    private Guid? _subscribedHouseholdId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        HouseholdContext.StateChanged += OnContextChanged;
+        await LoadDataAsync(reloadConfigForm: true);
+    }
+
+    private async Task LoadDataAsync(bool reloadConfigForm)
+    {
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null)
+        {
+            ResetEventSubscription(null);
+            return;
+        }
+
+        ResetEventSubscription(scope.HouseholdId);
+        _device = await SettingsShell.ResolveActiveDeviceAsync(DbFactory, HouseholdContext, scope.HouseholdId);
+        if (_device is null)
+        {
+            _loadedDeviceId = null;
+            return;
+        }
+
+        if (reloadConfigForm || _loadedDeviceId != _device.Id)
+        {
+            _config = DeviceConfigDto.ParseOrDefault(_device.DesiredConfigJson, _device.Name);
+            _loadedDeviceId = _device.Id;
+        }
+    }
+
+    private async Task SaveConfigAsync()
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        _savingConfig = true;
+        try
+        {
+            _config.DeviceName = _device.Name;
+            var res = await CommandService.UpdateConfigAsync(scope.HouseholdId, _device.Id, _config);
+            Snackbar.Add(res.Message, res.Succeeded ? (res.DeliveredLive ? Severity.Success : Severity.Info) : Severity.Error);
+            await LoadDataAsync(reloadConfigForm: true);
+        }
+        finally
+        {
+            _savingConfig = false;
+        }
+    }
+
+    private async Task TestOnBoxAsync()
+    {
+        await SendPreviewCommandAsync(_previewPhase, 15);
+    }
+
+    private async Task StopPreviewOnBoxAsync()
+    {
+        await SendPreviewCommandAsync("off", 15);
+    }
+
+    private async Task SendPreviewCommandAsync(string phase, int durationSeconds)
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        _testingPreview = true;
+        try
+        {
+            var res = await CommandService.PreviewSleepTrainerAsync(scope.HouseholdId, _device.Id, phase, durationSeconds);
+            Snackbar.Add(res.Message, res.Succeeded ? Severity.Success : Severity.Error);
+        }
+        finally
+        {
+            _testingPreview = false;
+        }
+    }
+
+    private string GetPreviewBoxStyle()
+    {
+        var bg = _previewPhase switch
+        {
+            "pre_wake" => SleepTrainerConfigDto.NormalizeHexColorOrDefault(_config.SleepTrainer.PreWakeColor, SleepTrainerConfigDto.DefaultPreWakeColor),
+            "wake_ok" => SleepTrainerConfigDto.NormalizeHexColorOrDefault(_config.SleepTrainer.WakeColor, SleepTrainerConfigDto.DefaultWakeColor),
+            _ => SleepTrainerConfigDto.NormalizeHexColorOrDefault(_config.SleepTrainer.NightColor, SleepTrainerConfigDto.DefaultNightColor)
+        };
+        return $"position: relative; width: 100%; aspect-ratio: 16 / 10; border-radius: 16px; overflow: hidden; border: 1px solid #2E374A; background: {bg}; display: flex; align-items: center; justify-content: center;";
+    }
+
+    private string GetPreviewDimOverlayStyle()
+    {
+        var brightness = Math.Clamp(_config.SleepTrainer.NightBrightnessPercent, 5, 100);
+        var dim = _previewPhase switch
+        {
+            "night" => Math.Clamp(1.0 - (brightness / 100.0), 0.0, 0.95),
+            "pre_wake" => Math.Clamp(1.0 - (Math.Min(100, brightness + 25) / 100.0), 0.0, 0.70),
+            _ => 0.0
+        };
+        var opacityStr = dim.ToString("0.##", CultureInfo.InvariantCulture);
+        return $"position: absolute; inset: 0; background: #000000; opacity: {opacityStr}; pointer-events: none;";
+    }
+
+    private string GetPreviewIcon() => _previewPhase switch
+    {
+        "pre_wake" => "🌅",
+        "wake_ok" => "☀️",
+        _ => "🌙"
+    };
+
+    private string GetPreviewClock() => _previewPhase switch
+    {
+        "wake_ok" or "pre_wake" => DeviceConfigDto.NormalizeTimeOrDefault(_config.SleepTrainer.WakeTime, "07:00"),
+        _ => DeviceConfigDto.NormalizeTimeOrDefault(_config.SleepTrainer.NightStart, "20:00")
+    };
+
+    private string GetPreviewCaption() => _previewPhase switch
+    {
+        "pre_wake" => SleepTrainerUiStrings.PreviewPreWakeText,
+        "wake_ok" => SleepTrainerUiStrings.PreviewWakeText,
+        _ => SleepTrainerUiStrings.PreviewNightText
+    };
+
+    private void ResetEventSubscription(Guid? householdId)
+    {
+        if (_subscribedHouseholdId == householdId) return;
+        _eventSubscription?.Dispose();
+        _eventSubscription = null;
+        _subscribedHouseholdId = householdId;
+
+        if (householdId.HasValue)
+        {
+            _eventSubscription = EventBus.Subscribe(householdId.Value, OnDeviceEvent);
+        }
+    }
+
+    private void OnDeviceEvent(DeviceRealtimeEvent realtimeEvent)
+    {
+        if (realtimeEvent is DevicePresenceChangedEvent or DevicePairedEvent or DeviceUnpairedEvent or DeviceRenamedEvent or DeviceConfigUpdatedEvent)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                await LoadDataAsync(reloadConfigForm: realtimeEvent is DevicePairedEvent or DeviceUnpairedEvent or DeviceRenamedEvent or DeviceConfigUpdatedEvent);
+                StateHasChanged();
+            });
+        }
+    }
+
+    private async void OnContextChanged()
+    {
+        await InvokeAsync(async () =>
+        {
+            await LoadDataAsync(reloadConfigForm: true);
+            StateHasChanged();
+        });
+    }
+
+    public void Dispose()
+    {
+        HouseholdContext.StateChanged -= OnContextChanged;
+        _eventSubscription?.Dispose();
+    }
+}
