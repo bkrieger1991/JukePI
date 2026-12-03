@@ -46,6 +46,9 @@ public sealed class DeviceConfigDto
     [JsonPropertyName("sleep_trainer")]
     public SleepTrainerConfigDto SleepTrainer { get; set; } = new();
 
+    [JsonPropertyName("spotify")]
+    public SpotifyConfigDto Spotify { get; set; } = new();
+
     public static DeviceConfigDto ParseOrDefault(string? json, string fallbackDeviceName = "JukePI")
     {
         DeviceConfigDto? parsed = null;
@@ -73,6 +76,7 @@ public sealed class DeviceConfigDto
         result.Ui ??= new UiConfigDto();
         result.Rfid ??= new RfidConfigDto();
         result.SleepTrainer ??= new SleepTrainerConfigDto();
+        result.Spotify ??= new SpotifyConfigDto();
 
         if (string.IsNullOrWhiteSpace(result.DeviceName) ||
             (parsed is null && !string.IsNullOrWhiteSpace(fallbackDeviceName)))
@@ -155,6 +159,7 @@ public sealed class DeviceConfigDto
 
         Rfid.ClampAndNormalize();
         SleepTrainer.ClampAndNormalize();
+        Spotify.ClampAndNormalize();
     }
 
     public string ToJson() => JsonSerializer.Serialize(this, DeviceJsonOptions.SnakeCase);
@@ -507,6 +512,86 @@ public sealed class SleepTrainerConfigDto
     }
 }
 
+public sealed class SpotifyConfigDto
+{
+    public const int DefaultApiPort = 3678;
+    public const int DefaultZeroconfPort = 5354;
+    public const int DefaultLinkingTimeoutSeconds = 300;
+    public const int DefaultBitrate = 160;
+
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; set; }
+
+    [JsonPropertyName("api_port")]
+    public int ApiPort { get; set; } = DefaultApiPort;
+
+    [JsonPropertyName("zeroconf_port")]
+    public int ZeroconfPort { get; set; } = DefaultZeroconfPort;
+
+    [JsonPropertyName("linking_timeout_seconds")]
+    public int LinkingTimeoutSeconds { get; set; } = DefaultLinkingTimeoutSeconds;
+
+    [JsonPropertyName("bitrate")]
+    public int Bitrate { get; set; } = DefaultBitrate;
+
+    [JsonPropertyName("normalisation_enabled")]
+    public bool NormalisationEnabled { get; set; } = true;
+
+    [JsonPropertyName("binary_path")]
+    public string? BinaryPath { get; set; }
+
+    [JsonPropertyName("device_name")]
+    public string? DeviceName { get; set; }
+
+    public void ClampAndNormalize()
+    {
+        ApiPort = ApiPort is >= 1024 and <= 65535 ? ApiPort : DefaultApiPort;
+        ZeroconfPort = ZeroconfPort is >= 1024 and <= 65535 ? ZeroconfPort : DefaultZeroconfPort;
+        if (ZeroconfPort == ApiPort)
+        {
+            ZeroconfPort = ApiPort == DefaultZeroconfPort ? DefaultZeroconfPort + 1 : DefaultZeroconfPort;
+        }
+
+        LinkingTimeoutSeconds = Math.Clamp(LinkingTimeoutSeconds, 60, 600);
+        Bitrate = Bitrate switch
+        {
+            96 or 160 or 320 => Bitrate,
+            _ => DefaultBitrate
+        };
+
+        BinaryPath = string.IsNullOrWhiteSpace(BinaryPath) ? null : BinaryPath.Trim();
+        DeviceName = string.IsNullOrWhiteSpace(DeviceName) ? null : DeviceName.Trim();
+        if (DeviceName is { Length: > 100 })
+        {
+            DeviceName = DeviceName[..100];
+        }
+    }
+}
+
+public sealed class SpotifyRuntimeStatusDto
+{
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; set; }
+
+    [JsonPropertyName("binary_installed")]
+    public bool BinaryInstalled { get; set; }
+
+    [JsonPropertyName("link_state")]
+    public string LinkState { get; set; } = "unlinked";
+
+    [JsonPropertyName("linking_remaining_seconds")]
+    public int LinkingRemainingSeconds { get; set; }
+
+    [JsonPropertyName("account_display_name")]
+    public string? AccountDisplayName { get; set; }
+
+    [JsonPropertyName("playback_state")]
+    public string? PlaybackState { get; set; }
+
+    [JsonPropertyName("error_message")]
+    public string? ErrorMessage { get; set; }
+}
+
 public sealed class DeviceStatusDto
 {
     [JsonPropertyName("screen_mode")]
@@ -604,6 +689,9 @@ public sealed class DeviceStatusDto
 
     [JsonPropertyName("current_album")]
     public ActiveAlbumStatusDto? CurrentAlbum { get; set; }
+
+    [JsonPropertyName("spotify")]
+    public SpotifyRuntimeStatusDto? Spotify { get; set; }
 
     public static DeviceStatusDto ParseOrDefault(string? json)
     {

@@ -49,6 +49,9 @@ public static class DeviceActions
     public const string SystemRestartPlayer = "SYSTEM_RESTART_PLAYER";
     public const string SystemShutdown = "SYSTEM_SHUTDOWN";
     public const string SleepTrainerPreview = "SLEEP_TRAINER_PREVIEW";
+    public const string SpotifyStartLinking = "SPOTIFY_START_LINKING";
+    public const string SpotifyCancelLinking = "SPOTIFY_CANCEL_LINKING";
+    public const string SpotifyDisconnect = "SPOTIFY_DISCONNECT";
 }
 
 public sealed class DeviceEnvelope
