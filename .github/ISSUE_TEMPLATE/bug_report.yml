@@ -1,0 +1,45 @@
+name: Bug Report
+description: Report a reproducible bug in JukePI (Pi, Cloud WebApp, Desktop Importer, or Installer)
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Raspberry Pi Appliance (JukePI.Pi)
+        - Cloud WebApp (JukePI.WebApp)
+        - Windows Desktop Importer (JukePI.DesktopImporter)
+        - Installer / Bootstrap / OTA
+        - Documentation
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the bug
+      description: A clear and concise description of what happened vs. what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to '...'
+        2. Click '...'
+        3. Observe '...'
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: |
+        - Release / commit SHA:
+        - Raspberry Pi model & OS:
+        - Cloud DB provider (SQLite / Postgres) & Auth mode (Local / OIDC):
+        - Relevant logs (e.g. journalctl -u jukepi.service -n 50):
+    validations:
+      required: false

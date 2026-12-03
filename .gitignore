@@ -70,8 +70,10 @@ venv.bak/
 device_credentials.json
 
 # IDE & OS metadata
+.vs/
 .vscode/
 .idea/
+*.slnLaunch.user
 *.swp
 *.swo
 Thumbs.db

@@ -1,0 +1,30 @@
+name: Feature Request
+description: Propose a new feature or enhancement for JukePI
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Target Component
+      options:
+        - Raspberry Pi Appliance (JukePI.Pi)
+        - Cloud WebApp (JukePI.WebApp)
+        - Windows Desktop Importer (JukePI.DesktopImporter)
+        - Cross-cutting / Installer / CI
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / Motivation
+      description: What user or hardware need does this address?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Solution
+      description: Describe how you envision the UI, configuration, or behavior.
+    validations:
+      required: true
