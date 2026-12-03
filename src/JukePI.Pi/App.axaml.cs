@@ -175,7 +175,11 @@ public sealed class App : Application
         var rfidService = new RfidService(
             onTagPlaced: tagId => stateMachine.OnTagPlaced(tagId),
             onTagRemoved: _ => stateMachine.OnTagRemoved(),
-            reader: simulatedReader);
+            reader: simulatedReader,
+            readerFactory: simulatedReader is null
+                ? () => RfidReaderFactory.CreateReader(configManager.GetConfig().Rfid, Program.EnableSimulator, mockFile)
+                : null,
+            nonRemovalTimeoutSeconds: cfg.Rfid.RemovalTimeoutSeconds);
 
         return new JukePiRuntime(
             configManager,

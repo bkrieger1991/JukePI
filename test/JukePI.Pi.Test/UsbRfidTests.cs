@@ -230,4 +230,136 @@ public sealed class UsbRfidTests
         Assert.False(svcTimeout.TagPresent);
         Assert.Equal(["AAA"], removedIds);
     }
+
+    [Fact]
+    public void RfidReaderFactory_AutoModePrefersUsbHidThenUsbSerialThenRc522ThenNull()
+    {
+        var hid = new OneShotFakeReader();
+        var serial = new OneShotFakeReader();
+        var rc522 = new OneShotFakeReader();
+
+        var probesAll = new RfidReaderProbes
+        {
+            TryCreateUsbHid = _ => hid,
+            TryCreateUsbSerial = _ => serial,
+            TryCreateRc522 = () => rc522
+        };
+        Assert.Same(hid, RfidReaderFactory.CreateReader(new RfidConfigDto { Reader = "auto" }, probes: probesAll));
+
+        var probesNoHid = new RfidReaderProbes
+        {
+            TryCreateUsbHid = _ => null,
+            TryCreateUsbSerial = _ => serial,
+            TryCreateRc522 = () => rc522
+        };
+        Assert.Same(serial, RfidReaderFactory.CreateReader(new RfidConfigDto { Reader = "auto" }, probes: probesNoHid));
+
+        var probesOnlyRc522 = new RfidReaderProbes
+        {
+            TryCreateUsbHid = _ => null,
+            TryCreateUsbSerial = _ => null,
+            TryCreateRc522 = () => rc522
+        };
+        Assert.Same(rc522, RfidReaderFactory.CreateReader(new RfidConfigDto { Reader = "auto" }, probes: probesOnlyRc522));
+
+        var probesNone = new RfidReaderProbes
+        {
+            TryCreateUsbHid = _ => null,
+            TryCreateUsbSerial = _ => null,
+            TryCreateRc522 = () => null
+        };
+        Assert.Null(RfidReaderFactory.CreateReader(new RfidConfigDto { Reader = "auto" }, probes: probesNone));
+    }
+
+    [Fact]
+    public void RfidReaderFactory_RespectsExplicitModesAndSimulated()
+    {
+        var hid = new OneShotFakeReader();
+        var serial = new OneShotFakeReader();
+        var rc522 = new OneShotFakeReader();
+        var sim = new OneShotFakeReader();
+
+        var probes = new RfidReaderProbes
+        {
+            TryCreateUsbHid = _ => hid,
+            TryCreateUsbSerial = _ => serial,
+            TryCreateRc522 = () => rc522,
+            CreateSimulated = _ => sim
+        };
+
+        Assert.Same(serial, RfidReaderFactory.CreateReader(new RfidConfigDto { Reader = "usb-serial" }, probes: probes));
+        Assert.Same(rc522, RfidReaderFactory.CreateReader(new RfidConfigDto { Reader = "rc522" }, probes: probes));
+        Assert.Same(hid, RfidReaderFactory.CreateReader(new RfidConfigDto { Reader = "usb-hid" }, probes: probes));
+        Assert.Null(RfidReaderFactory.CreateReader(new RfidConfigDto { Reader = "simulated" }, probes: probes));
+        Assert.Same(sim, RfidReaderFactory.CreateReader(new RfidConfigDto { Reader = "usb-hid" }, enableSimulator: true, probes: probes));
+    }
+
+    [Fact]
+    public void UsbHidRfidReader_DiscoverDevice_ProtectsRegularKeyboardsInAutoModeAndMatchesVidPid()
+    {
+        var files = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["/sys/class/input/event0/device/id/vendor"] = "046d\n",
+            ["/sys/class/input/event0/device/id/product"] = "c31c\n",
+            ["/sys/class/input/event0/device/id/bustype"] = "0003\n",
+            ["/sys/class/input/event0/device/name"] = "Logitech USB Keyboard\n",
+            ["/sys/class/input/event0/device/capabilities/ev"] = "120013\n",
+
+            ["/sys/class/input/event1/device/id/vendor"] = "ffff\n",
+            ["/sys/class/input/event1/device/id/product"] = "0035\n",
+            ["/sys/class/input/event1/device/id/bustype"] = "0003\n",
+            ["/sys/class/input/event1/device/name"] = "Sycreader RFID Technology Co., Ltd\n",
+            ["/sys/class/input/event1/device/capabilities/ev"] = "120013\n"
+        };
+
+        string? ReadText(string p) => files.GetValueOrDefault(p);
+        bool DirExists(string d) => d is "/sys/class/input";
+        bool PathExists(string p) => p is "/dev/input/event0" or "/dev/input/event1";
+        string[] GetDirs(string d, string _) => d == "/sys/class/input"
+            ? ["/sys/class/input/event0", "/sys/class/input/event1"]
+            : [];
+
+        // Auto mode picks RFID-named reader even when a Logitech keyboard is event0
+        var discoveredAuto = UsbHidRfidReader.DiscoverDevice(
+            new RfidConfigDto { Reader = "auto" },
+            PathExists, DirExists, (_, _) => [], GetDirs, ReadText, _ => null);
+        Assert.Equal("/dev/input/event1", discoveredAuto);
+
+        // Auto mode refuses to grab generic Logitech keyboard when no RFID reader is present
+        var discoveredKeyboardOnly = UsbHidRfidReader.DiscoverDevice(
+            new RfidConfigDto { Reader = "auto" },
+            p => p == "/dev/input/event0",
+            DirExists, (_, _) => [], (_, _) => ["/sys/class/input/event0"], ReadText, _ => null);
+        Assert.Null(discoveredKeyboardOnly);
+
+        // Explicit VID/PID selects matching device directly
+        var discoveredByVid = UsbHidRfidReader.DiscoverDevice(
+            new RfidConfigDto { VendorId = "046d", ProductId = "c31c" },
+            PathExists, DirExists, (_, _) => [], GetDirs, ReadText, _ => null);
+        Assert.Equal("/dev/input/event0", discoveredByVid);
+    }
+
+    [Fact]
+    public void UsbSerialRfidReader_DiscoverPort_SelectsUsbSerialOverBuiltInPorts()
+    {
+        var files = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["/sys/class/tty/ttyUSB0/device/../../idVendor"] = "1a86\n",
+            ["/sys/class/tty/ttyUSB0/device/../../idProduct"] = "7523\n"
+        };
+
+        var discovered = UsbSerialRfidReader.DiscoverPort(
+            new RfidConfigDto { Reader = "auto", VendorId = "1a86", ProductId = "7523" },
+            isLinux: true,
+            pathExists: p => p == "/dev/ttyUSB0",
+            directoryExists: d => d is "/dev/serial/by-id" or "/dev",
+            getFiles: (d, pat) => d == "/dev/serial/by-id"
+                ? ["/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0"]
+                : pat == "ttyUSB*" ? ["/dev/ttyUSB0"] : [],
+            readFileText: p => files.GetValueOrDefault(p),
+            resolveSymlinkTarget: s => s.Contains("1a86") ? "/dev/ttyUSB0" : null,
+            getSerialPortNames: () => []);
+
+        Assert.Equal("/dev/ttyUSB0", discovered);
+    }
 }
