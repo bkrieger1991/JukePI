@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using Microsoft.Win32.SafeHandles;
 
 namespace JukePI.Pi.Core;
@@ -13,12 +14,26 @@ public interface IDisplayManager
     bool Update(bool isActivePlayback = false, double? now = null);
 }
 
+public readonly record struct CmdlineVideoMode(
+    string Output,
+    int Width,
+    int Height,
+    string? RefreshHz,
+    bool UseCvt)
+{
+    public string ToWlrRandrModeSpec() =>
+        string.IsNullOrEmpty(RefreshHz)
+            ? $"{Width}x{Height}"
+            : $"{Width}x{Height}@{RefreshHz}Hz";
+}
+
 /// <summary>
 /// Tracks user/playback activity and controls display backlight power on Linux kiosk hosts.
 /// </summary>
-public sealed class DisplayManager : IDisplayManager, IDisposable
+public sealed partial class DisplayManager : IDisplayManager, IDisposable
 {
     private const string TouchWakeDevice = "/dev/input/mice";
+    private const string KernelCmdlinePath = "/proc/cmdline";
 
     private static readonly string[][] PowerOnCommands =
     [
@@ -41,6 +56,13 @@ public sealed class DisplayManager : IDisplayManager, IDisposable
     private readonly object _lock = new();
     private double _lastActivityTime;
     private FileStream? _touchWakeStream;
+    private bool _cmdlineVideoModeLoaded;
+    private CmdlineVideoMode? _cmdlineVideoMode;
+
+    [GeneratedRegex(
+        @"^video=(?<output>[A-Za-z0-9_-]+):(?<w>\d+)x(?<h>\d+)(?<cvt>M)?R?(?:@(?<hz>\d+(?:\.\d+)?))?",
+        RegexOptions.Compiled)]
+    private static partial Regex CmdlineVideoModeRegex();
 
     public bool IsSleeping { get; private set; }
 
@@ -194,44 +216,148 @@ public sealed class DisplayManager : IDisplayManager, IDisposable
             return false;
 
         var candidates = powerOn ? PowerOnCommands : PowerOffCommands;
+        var applied = false;
         foreach (var cmd in candidates)
         {
-            try
+            if (RunDisplayCommand(cmd, powerOn))
             {
-                var psi = new ProcessStartInfo
-                {
-                    FileName = cmd[0],
-                    UseShellExecute = false,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    CreateNoWindow = true
-                };
-                for (var i = 1; i < cmd.Length; i++)
-                    psi.ArgumentList.Add(cmd[i]);
-
-                if (!psi.Environment.TryGetValue("DISPLAY", out var displayVal) || string.IsNullOrEmpty(displayVal))
-                    psi.Environment["DISPLAY"] = ":0";
-
-                using var proc = Process.Start(psi);
-                if (proc is null) continue;
-                var stdout = proc.StandardOutput.ReadToEnd();
-                if (!proc.WaitForExit(1500))
-                {
-                    try { proc.Kill(); } catch { }
-                    continue;
-                }
-                if (proc.ExitCode == 0)
-                {
-                    if (cmd[0] == "vcgencmd" && !powerOn && !stdout.Contains("display_power=0", StringComparison.Ordinal))
-                        continue;
-                    return true;
-                }
-            }
-            catch
-            {
-                // Try next display power command
+                applied = true;
+                break;
             }
         }
+
+        if (powerOn && applied)
+        {
+            ReapplyConfiguredVideoMode();
+        }
+
+        return applied;
+    }
+
+    private void ReapplyConfiguredVideoMode()
+    {
+        var mode = GetConfiguredCmdlineVideoMode();
+        if (mode is null)
+            return;
+
+        // Re-apply the kernel cmdline video mode (e.g. 800x480M@60 CVT) after DPMS wake so
+        // Wayland compositors (labwc/wlroots) do not fall back to a quirky EDID preferred timing
+        // that causes vertical scanline shift/wrap on 5" HDMI panels like MPI5001.
+        var modeSpec = mode.Value.ToWlrRandrModeSpec();
+        string[][] modeCommands = mode.Value.UseCvt
+            ? [
+                ["wlr-randr", "--output", mode.Value.Output, "--on", "--custom-mode", modeSpec],
+                ["wlr-randr", "--output", mode.Value.Output, "--on", "--mode", modeSpec]
+              ]
+            : [
+                ["wlr-randr", "--output", mode.Value.Output, "--on", "--mode", modeSpec],
+                ["wlr-randr", "--output", mode.Value.Output, "--on", "--custom-mode", modeSpec]
+              ];
+
+        foreach (var cmd in modeCommands)
+        {
+            if (RunDisplayCommand(cmd, powerOn: true))
+                return;
+        }
+    }
+
+    private CmdlineVideoMode? GetConfiguredCmdlineVideoMode()
+    {
+        if (_cmdlineVideoModeLoaded)
+            return _cmdlineVideoMode;
+
+        _cmdlineVideoModeLoaded = true;
+        try
+        {
+            if (File.Exists(KernelCmdlinePath))
+            {
+                var content = File.ReadAllText(KernelCmdlinePath);
+                if (TryParseCmdlineVideoMode(content, out var parsed))
+                {
+                    _cmdlineVideoMode = parsed;
+                }
+            }
+        }
+        catch
+        {
+            // Ignore unreadable /proc/cmdline
+        }
+
+        return _cmdlineVideoMode;
+    }
+
+    public static bool TryParseCmdlineVideoMode(string? cmdline, out CmdlineVideoMode mode)
+    {
+        mode = default;
+        if (string.IsNullOrWhiteSpace(cmdline))
+            return false;
+
+        var tokens = cmdline.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        foreach (var rawToken in tokens)
+        {
+            if (!rawToken.StartsWith("video=", StringComparison.Ordinal))
+                continue;
+
+            var commaIdx = rawToken.IndexOf(',');
+            var baseToken = commaIdx >= 0 ? rawToken[..commaIdx] : rawToken;
+            var match = CmdlineVideoModeRegex().Match(baseToken);
+            if (!match.Success)
+                continue;
+
+            if (!int.TryParse(match.Groups["w"].Value, out var width) || width <= 0 ||
+                !int.TryParse(match.Groups["h"].Value, out var height) || height <= 0)
+            {
+                continue;
+            }
+
+            var output = match.Groups["output"].Value;
+            var useCvt = match.Groups["cvt"].Success;
+            var hz = match.Groups["hz"].Success ? match.Groups["hz"].Value : null;
+            mode = new CmdlineVideoMode(output, width, height, hz, useCvt);
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool RunDisplayCommand(string[] cmd, bool powerOn)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = cmd[0],
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            };
+            for (var i = 1; i < cmd.Length; i++)
+                psi.ArgumentList.Add(cmd[i]);
+
+            if (!psi.Environment.TryGetValue("DISPLAY", out var displayVal) || string.IsNullOrEmpty(displayVal))
+                psi.Environment["DISPLAY"] = ":0";
+
+            using var proc = Process.Start(psi);
+            if (proc is null) return false;
+            var stdout = proc.StandardOutput.ReadToEnd();
+            if (!proc.WaitForExit(1500))
+            {
+                try { proc.Kill(); } catch { }
+                return false;
+            }
+            if (proc.ExitCode == 0)
+            {
+                if (cmd[0] == "vcgencmd" && !powerOn && !stdout.Contains("display_power=0", StringComparison.Ordinal))
+                    return false;
+                return true;
+            }
+        }
+        catch
+        {
+            // Try next display power command
+        }
+
         return false;
     }
 

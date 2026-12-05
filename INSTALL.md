@@ -307,7 +307,7 @@ All kiosk appliance steps are automated idempotently by `./jukepi-install.sh` (o
 
 1. **Silent Boot (`config.txt` & `cmdline.txt`):**
    - `/boot/firmware/config.txt` (or `/boot/config.txt`): Sets `disable_splash=1` and `avoid_warnings=1`.
-   - `/boot/firmware/cmdline.txt` (single-line preserved): Replaces `console=tty1` with `console=tty3` and ensures `quiet splash loglevel=3 logo.nologo vt.global_cursor_default=0 plymouth.ignore-serial-consoles`.
+   - `/boot/firmware/cmdline.txt` (single-line preserved): Replaces `console=tty1` with `console=tty3` and ensures `quiet splash loglevel=3 logo.nologo vt.global_cursor_default=0 plymouth.ignore-serial-consoles` plus `video=HDMI-A-1:800x480M@60` (when no `video=` parameter is set yet; override via `JUKEPI_CMDLINE_VIDEO` or set `JUKEPI_CMDLINE_VIDEO=none` to skip).
    - Disables `getty@tty1.service` so no Linux login prompt flickers at boot.
 2. **Custom Plymouth Boot Splash (`jukepi`):**
    - Normalizes `/opt/jukepi/assets/splash-screen.jpg` to `800×480` PNG in `/usr/share/plymouth/themes/jukepi/splash.png` and activates it via `plymouth-set-default-theme -R jukepi`.

@@ -103,6 +103,7 @@ ensure_silent_cmdline() {
   fi
 
   local -a new_tokens=()
+  local video_mode="${JUKEPI_CMDLINE_VIDEO:-video=HDMI-A-1:800x480M@60}"
   local has_console_tty3=0
   local has_quiet=0
   local has_splash=0
@@ -110,6 +111,7 @@ ensure_silent_cmdline() {
   local has_logo_nologo=0
   local has_vt_cursor=0
   local has_plymouth_ignore=0
+  local has_video=0
 
   local tok
   for tok in "${old_tokens[@]}"; do
@@ -156,6 +158,10 @@ ensure_silent_cmdline() {
           has_plymouth_ignore=1
         fi
         ;;
+      video=*)
+        new_tokens+=("$tok")
+        has_video=1
+        ;;
       *)
         new_tokens+=("$tok")
         ;;
@@ -169,6 +175,9 @@ ensure_silent_cmdline() {
   [[ "$has_logo_nologo" -eq 0 ]] && new_tokens+=("logo.nologo")
   [[ "$has_vt_cursor" -eq 0 ]] && new_tokens+=("vt.global_cursor_default=0")
   [[ "$has_plymouth_ignore" -eq 0 ]] && new_tokens+=("plymouth.ignore-serial-consoles")
+  if [[ "$has_video" -eq 0 && -n "$video_mode" && "$video_mode" != "none" ]]; then
+    new_tokens+=("$video_mode")
+  fi
 
   local new_line="${new_tokens[*]}"
   if [[ -f "$cmdline_file" ]] && [[ "$current_line" == "$new_line" ]] && [[ "$(wc -l < "$cmdline_file")" -le 1 ]]; then
