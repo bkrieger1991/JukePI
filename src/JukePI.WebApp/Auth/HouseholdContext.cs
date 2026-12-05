@@ -1,6 +1,8 @@
 using System.Security.Claims;
+using JukePI.Shared.Localization;
 using JukePI.WebApp.Data;
 using JukePI.WebApp.Data.Entities;
+using JukePI.WebApp.Localization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.EntityFrameworkCore;
 
@@ -18,7 +20,13 @@ public sealed record HouseholdScope(
     string HouseholdName,
     HouseholdRole Role,
     string DisplayName,
-    string Email);
+    string Email,
+    string Language = SupportedLanguages.LegacyDefaultLanguage,
+    string TimeFormat = TimeFormatMode.Default,
+    string HouseholdDefaultLanguage = SupportedLanguages.LegacyDefaultLanguage,
+    string HouseholdTimeFormat = TimeFormatMode.Default,
+    string? UserPreferredLanguage = null,
+    string? UserPreferredTimeFormat = null);
 
 public interface IHouseholdContext
 {
@@ -32,12 +40,21 @@ public interface IHouseholdContext
     HouseholdRole? Role { get; }
     string DisplayName { get; }
     string Email { get; }
+    string Language { get; }
+    string TimeFormat { get; }
+    bool Is12Hour { get; }
+    string HouseholdDefaultLanguage { get; }
+    string HouseholdTimeFormat { get; }
+    string? UserPreferredLanguage { get; }
+    string? UserPreferredTimeFormat { get; }
     Guid? SelectedDeviceId { get; }
     IReadOnlyList<HouseholdSummary> AvailableHouseholds { get; }
 
     Task<HouseholdScope?> ResolveAsync(CancellationToken cancellationToken = default);
     Task<HouseholdScope> RequireHouseholdAsync(CancellationToken cancellationToken = default);
     Task<bool> SwitchHouseholdAsync(Guid householdId, CancellationToken cancellationToken = default);
+    Task UpdateUserPreferencesAsync(string? preferredLanguage, string? preferredTimeFormat, CancellationToken cancellationToken = default);
+    Task<bool> UpdateHouseholdLocaleAsync(string defaultLanguage, string timeFormat, CancellationToken cancellationToken = default);
     void SelectDevice(Guid? deviceId);
     void NotifyStateChanged();
 
@@ -54,6 +71,7 @@ public sealed class HouseholdContext : IHouseholdContext
     private readonly IUserProvisioningService _provisioningService;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly AuthenticationStateProvider? _authenticationStateProvider;
+    private readonly WebAppLocalizer? _localizer;
     private readonly SemaphoreSlim _resolveLock = new(1, 1);
 
     private HouseholdScope? _currentScope;
@@ -64,12 +82,14 @@ public sealed class HouseholdContext : IHouseholdContext
         IDbContextFactory<AppDbContext> dbFactory,
         IUserProvisioningService provisioningService,
         IHttpContextAccessor httpContextAccessor,
-        AuthenticationStateProvider? authenticationStateProvider = null)
+        AuthenticationStateProvider? authenticationStateProvider = null,
+        WebAppLocalizer? localizer = null)
     {
         _dbFactory = dbFactory;
         _provisioningService = provisioningService;
         _httpContextAccessor = httpContextAccessor;
         _authenticationStateProvider = authenticationStateProvider;
+        _localizer = localizer;
     }
 
     public event Action? StateChanged;
@@ -82,6 +102,13 @@ public sealed class HouseholdContext : IHouseholdContext
     public HouseholdRole? Role => _currentScope?.Role;
     public string DisplayName => _currentScope?.DisplayName ?? string.Empty;
     public string Email => _currentScope?.Email ?? string.Empty;
+    public string Language => _currentScope?.Language ?? _localizer?.Language ?? WebAppLocalizer.ResolveFromHttpContext(_httpContextAccessor.HttpContext);
+    public string TimeFormat => _currentScope?.TimeFormat ?? TimeFormatMode.Default;
+    public bool Is12Hour => TimeFormatMode.Is12Hour(TimeFormat);
+    public string HouseholdDefaultLanguage => _currentScope?.HouseholdDefaultLanguage ?? SupportedLanguages.LegacyDefaultLanguage;
+    public string HouseholdTimeFormat => _currentScope?.HouseholdTimeFormat ?? TimeFormatMode.Default;
+    public string? UserPreferredLanguage => _currentScope?.UserPreferredLanguage;
+    public string? UserPreferredTimeFormat => _currentScope?.UserPreferredTimeFormat;
     public Guid? SelectedDeviceId => _selectedDeviceId;
     public IReadOnlyList<HouseholdSummary> AvailableHouseholds => _availableHouseholds;
 
@@ -155,6 +182,59 @@ public sealed class HouseholdContext : IHouseholdContext
 
         await LoadHouseholdsForUserAsync(membership.User, householdId, cancellationToken);
         _selectedDeviceId = null;
+        NotifyStateChanged();
+        return true;
+    }
+
+    public async Task UpdateUserPreferencesAsync(
+        string? preferredLanguage,
+        string? preferredTimeFormat,
+        CancellationToken cancellationToken = default)
+    {
+        var scope = await RequireHouseholdAsync(cancellationToken);
+        var normalizedLang = string.IsNullOrWhiteSpace(preferredLanguage)
+            ? null
+            : SupportedLanguages.NormalizeOrFallback(preferredLanguage, SupportedLanguages.DefaultLanguage);
+        var normalizedTime = string.IsNullOrWhiteSpace(preferredTimeFormat)
+            ? null
+            : LocaleTimeFormatter.NormalizeTimeFormat(preferredTimeFormat, TimeFormatMode.Default);
+
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        var user = await db.Users.FirstOrDefaultAsync(u => u.Id == scope.UserId, cancellationToken);
+        if (user is null)
+            return;
+
+        user.PreferredLanguage = normalizedLang;
+        user.PreferredTimeFormat = normalizedTime;
+        await db.SaveChangesAsync(cancellationToken);
+
+        await LoadHouseholdsForUserAsync(user, scope.HouseholdId, cancellationToken);
+        NotifyStateChanged();
+    }
+
+    public async Task<bool> UpdateHouseholdLocaleAsync(
+        string defaultLanguage,
+        string timeFormat,
+        CancellationToken cancellationToken = default)
+    {
+        var scope = await RequireHouseholdAsync(cancellationToken);
+        if (scope.Role != HouseholdRole.Owner)
+            return false;
+
+        var normalizedLang = SupportedLanguages.NormalizeOrFallback(defaultLanguage, SupportedLanguages.LegacyDefaultLanguage);
+        var normalizedTime = LocaleTimeFormatter.NormalizeTimeFormat(timeFormat, TimeFormatMode.Default);
+
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        var household = await db.Households.FirstOrDefaultAsync(h => h.Id == scope.HouseholdId, cancellationToken);
+        var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == scope.UserId, cancellationToken);
+        if (household is null || user is null)
+            return false;
+
+        household.DefaultLanguage = normalizedLang;
+        household.TimeFormat = normalizedTime;
+        await db.SaveChangesAsync(cancellationToken);
+
+        await LoadHouseholdsForUserAsync(user, scope.HouseholdId, cancellationToken);
         NotifyStateChanged();
         return true;
     }
@@ -253,18 +333,69 @@ public sealed class HouseholdContext : IHouseholdContext
 
         if (selected is not null)
         {
+            var effectiveLanguage = ResolveEffectiveLanguage(
+                user.PreferredLanguage,
+                selected.Household.DefaultLanguage,
+                _httpContextAccessor.HttpContext);
+            var effectiveTimeFormat = ResolveEffectiveTimeFormat(
+                user.PreferredTimeFormat,
+                selected.Household.TimeFormat);
+
             _currentScope = new HouseholdScope(
                 user.Id,
                 selected.HouseholdId,
                 selected.Household.Name,
                 selected.Role,
                 user.DisplayName,
-                user.Email);
+                user.Email,
+                Language: effectiveLanguage,
+                TimeFormat: effectiveTimeFormat,
+                HouseholdDefaultLanguage: SupportedLanguages.NormalizeOrFallback(
+                    selected.Household.DefaultLanguage,
+                    SupportedLanguages.LegacyDefaultLanguage),
+                HouseholdTimeFormat: LocaleTimeFormatter.NormalizeTimeFormat(
+                    selected.Household.TimeFormat,
+                    TimeFormatMode.Default),
+                UserPreferredLanguage: string.IsNullOrWhiteSpace(user.PreferredLanguage)
+                    ? null
+                    : SupportedLanguages.NormalizeOrFallback(user.PreferredLanguage, SupportedLanguages.DefaultLanguage),
+                UserPreferredTimeFormat: string.IsNullOrWhiteSpace(user.PreferredTimeFormat)
+                    ? null
+                    : LocaleTimeFormatter.NormalizeTimeFormat(user.PreferredTimeFormat, TimeFormatMode.Default));
+
+            _localizer?.SetLanguage(effectiveLanguage);
         }
         else
         {
             _currentScope = null;
         }
+    }
+
+    public static string ResolveEffectiveLanguage(
+        string? userPreferredLanguage,
+        string? householdDefaultLanguage,
+        HttpContext? httpContext = null)
+    {
+        if (!string.IsNullOrWhiteSpace(userPreferredLanguage) && SupportedLanguages.IsSupported(userPreferredLanguage))
+            return SupportedLanguages.NormalizeOrFallback(userPreferredLanguage, SupportedLanguages.DefaultLanguage);
+
+        if (!string.IsNullOrWhiteSpace(householdDefaultLanguage) && SupportedLanguages.IsSupported(householdDefaultLanguage))
+            return SupportedLanguages.NormalizeOrFallback(householdDefaultLanguage, SupportedLanguages.DefaultLanguage);
+
+        return WebAppLocalizer.ResolveFromHttpContext(httpContext, SupportedLanguages.DefaultLanguage);
+    }
+
+    public static string ResolveEffectiveTimeFormat(
+        string? userPreferredTimeFormat,
+        string? householdTimeFormat)
+    {
+        if (!string.IsNullOrWhiteSpace(userPreferredTimeFormat))
+            return LocaleTimeFormatter.NormalizeTimeFormat(userPreferredTimeFormat, TimeFormatMode.Default);
+
+        if (!string.IsNullOrWhiteSpace(householdTimeFormat))
+            return LocaleTimeFormatter.NormalizeTimeFormat(householdTimeFormat, TimeFormatMode.Default);
+
+        return TimeFormatMode.Default;
     }
 
     private async Task<ClaimsPrincipal?> GetCurrentPrincipalAsync()

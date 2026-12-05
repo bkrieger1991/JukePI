@@ -21,7 +21,7 @@
                     Background="#55000000"
                     BorderBrush="#66FFFFFF"
                     BorderThickness="1">
-                <TextBlock Text="{x:Static ui:PiUiStrings.SleepTrainerPreviewBadge}"
+                <TextBlock Text="{Binding L[SleepTrainer.PreviewBadge]}"
                            FontSize="16"
                            FontWeight="SemiBold"
                            Foreground="#FFF8EC" />
@@ -74,7 +74,7 @@
                     FontWeight="SemiBold"
                     HorizontalContentAlignment="Center"
                     VerticalContentAlignment="Center"
-                    Content="{x:Static ui:PiUiStrings.SleepTrainerDismissPreviewButton}" />
+                    Content="{Binding L[SleepTrainer.DismissPreviewButton]}" />
 
             <Button IsVisible="{Binding CanDismissSleepTrainerToBrowser}"
                     Command="{Binding DismissSleepTrainerToBrowserCommand}"
@@ -90,7 +90,7 @@
                     FontWeight="SemiBold"
                     HorizontalContentAlignment="Center"
                     VerticalContentAlignment="Center"
-                    Content="{x:Static ui:PiUiStrings.SleepTrainerOpenBrowserButton}" />
+                    Content="{Binding L[SleepTrainer.OpenBrowserButton]}" />
         </StackPanel>
     </Panel>
 </UserControl>

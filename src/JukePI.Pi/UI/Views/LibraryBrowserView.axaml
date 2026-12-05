@@ -13,7 +13,7 @@
                 <TextBlock Text="📚"
                            FontSize="26"
                            VerticalAlignment="Center" />
-                <TextBlock Text="{x:Static ui:PiUiStrings.BrowserTitle}"
+                <TextBlock Text="{Binding L[Browser.Title]}"
                            FontSize="26"
                            FontWeight="Bold"
                            Foreground="#FFFFFF"
@@ -29,7 +29,7 @@
                         BorderThickness="1.5"
                         Foreground="#FFFFFF"
                         FontSize="15"
-                        Content="{x:Static ui:PiUiStrings.BrowserFilterAll}"
+                        Content="{Binding L[Browser.FilterAll]}"
                         Command="{Binding SelectAllFilterCommand}" />
 
                 <Button Classes="touch-btn"
@@ -40,7 +40,7 @@
                         BorderThickness="1.5"
                         Foreground="#FFFFFF"
                         FontSize="15"
-                        Content="{x:Static ui:PiUiStrings.BrowserFilterAlbums}"
+                        Content="{Binding L[Browser.FilterAlbums]}"
                         Command="{Binding SelectAlbumFilterCommand}" />
 
                 <Button Classes="touch-btn"
@@ -51,7 +51,7 @@
                         BorderThickness="1.5"
                         Foreground="#FFFFFF"
                         FontSize="15"
-                        Content="{x:Static ui:PiUiStrings.BrowserFilterAudiobooks}"
+                        Content="{Binding L[Browser.FilterAudiobooks]}"
                         Command="{Binding SelectAudiobookFilterCommand}" />
 
                 <Button Classes="touch-btn"
@@ -62,7 +62,7 @@
                         BorderThickness="1.5"
                         Foreground="#FFFFFF"
                         FontSize="15"
-                        Content="{x:Static ui:PiUiStrings.BrowserFilterRadio}"
+                        Content="{Binding L[Browser.FilterRadio]}"
                         Command="{Binding SelectRadioFilterCommand}" />
 
                 <Button Classes="touch-btn"
@@ -74,7 +74,7 @@
                         BorderThickness="1.5"
                         Foreground="#FFFFFF"
                         FontSize="15"
-                        Content="{x:Static ui:PiUiStrings.BrowserFilterSpotify}"
+                        Content="{Binding L[Browser.FilterSpotify]}"
                         Command="{Binding SelectSpotifyFilterCommand}" />
             </StackPanel>
         </Grid>

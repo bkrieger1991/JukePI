@@ -160,7 +160,6 @@ public sealed class ConfigAndLibraryTests : IDisposable
         Assert.Equal(Path.Combine(appDir, "alarms.json"), PiPaths.ResolveAlarmsFile());
         Assert.Equal(Path.Combine(appDir, "device_credentials.json"), PiPaths.ResolveCredentialsPath());
         Assert.Equal(Path.Combine(appDir, "assets"), assetsDir);
-        Assert.Equal(Path.Combine(assetsDir, "piper"), PiPaths.ResolvePiperDir());
         Assert.Equal("alarms", Path.GetFileName(PiPaths.ResolveAlarmsDir()));
 
         var dayPath = PiPaths.ResolveDayMascotPaths().FirstOrDefault(File.Exists);

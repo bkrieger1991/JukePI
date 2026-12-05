@@ -4,16 +4,17 @@
 @using Microsoft.EntityFrameworkCore
 @inject IDbContextFactory<AppDbContext> DbFactory
 @inject IHouseholdContext HouseholdContext
+@inject ILocalizer L
 @inject IDeviceCommandService CommandService
 @inject IDeviceEventBus EventBus
 @inject ISnackbar Snackbar
 
-<SettingsShell SectionTitle="@DeviceSettingsUiStrings.NavSpotify" ActiveDeviceName="@_device?.Name">
+<SettingsShell SectionTitle="@L["Settings.NavSpotify"]" ActiveDeviceName="@_device?.Name">
     @if (_device is null)
     {
         <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
-            Noch keine JukePI gekoppelt. Kopple zuerst eine Box unter
-            <MudLink Href="/pair">Box koppeln</MudLink>, um Spotify einzurichten.
+            @L["Settings.NoDeviceBeforeLink"]
+            <MudLink Href="/pair">@L["Settings.NoDeviceLinkText"]</MudLink>@L["Settings.NoDeviceAfterSpotify"]
         </MudAlert>
     }
     else
@@ -21,7 +22,7 @@
         @if (!_device.IsOnline)
         {
             <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mb-4">
-                „@_device.Name“ ist aktuell offline. Gespeicherte Änderungen werden automatisch synchronisiert, sobald die Box wieder online ist.
+                @L.Format("Settings.DeviceOfflineSyncNotice", _device.Name)
             </MudAlert>
         }
 
@@ -34,8 +35,8 @@
                             <MudIcon Icon="@Icons.Material.Rounded.MusicNote" Color="Color.Success" />
                         </CardHeaderAvatar>
                         <CardHeaderContent>
-                            <MudText Typo="Typo.h6">@SpotifyUiStrings.SettingsCardTitle</MudText>
-                            <MudText Typo="Typo.caption" Color="Color.Secondary">@SpotifyUiStrings.SettingsCardSubtitle</MudText>
+                            <MudText Typo="Typo.h6">@L["Spotify.SettingsCardTitle"]</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Spotify.SettingsCardSubtitle"]</MudText>
                         </CardHeaderContent>
                     </MudCardHeader>
                     <MudCardContent>
@@ -43,21 +44,21 @@
                             <div>
                                 <MudSwitch @bind-Value="_config.Spotify.Enabled"
                                            Color="Color.Success"
-                                           Label="@SpotifyUiStrings.EnabledSwitchLabel" />
+                                           Label="@L["Spotify.EnabledSwitchLabel"]" />
                                 <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                    @SpotifyUiStrings.EnabledHelperText
+                                    @L["Spotify.EnabledHelperText"]
                                 </MudText>
                             </div>
 
                             <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
-                                <MudText Typo="Typo.subtitle2" Style="font-weight: 700;">@SpotifyUiStrings.RequirementsNoticeTitle</MudText>
+                                <MudText Typo="Typo.subtitle2" Style="font-weight: 700;">@L["Spotify.RequirementsNoticeTitle"]</MudText>
                                 <MudText Typo="Typo.caption">
-                                    @string.Format(SpotifyUiStrings.RequirementsNoticeBody, _config.Spotify.ZeroconfPort)
+                                    @L.Format("Spotify.RequirementsNoticeBody", _config.Spotify.ZeroconfPort)
                                 </MudText>
                             </MudAlert>
 
                             <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                @SpotifyUiStrings.LegalDisclaimer
+                                @L["Spotify.LegalDisclaimer"]
                             </MudText>
                         </MudStack>
                     </MudCardContent>
@@ -72,15 +73,15 @@
                             <MudIcon Icon="@Icons.Material.Rounded.Link" Color="Color.Primary" />
                         </CardHeaderAvatar>
                         <CardHeaderContent>
-                            <MudText Typo="Typo.h6">@SpotifyUiStrings.LinkStatusCardTitle</MudText>
-                            <MudText Typo="Typo.caption" Color="Color.Secondary">@SpotifyUiStrings.LinkStatusCardSubtitle</MudText>
+                            <MudText Typo="Typo.h6">@L["Spotify.LinkStatusCardTitle"]</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Spotify.LinkStatusCardSubtitle"]</MudText>
                         </CardHeaderContent>
                     </MudCardHeader>
                     <MudCardContent>
                         @if (!_config.Spotify.Enabled)
                         {
                             <MudAlert Severity="Severity.Normal" Variant="Variant.Outlined" Dense="true">
-                                Aktiviere Spotify zuerst links und speichere die Einstellungen, um die Box mit einem Spotify-Konto zu verknüpfen.
+                                @L["Spotify.EnableFirstHint"]
                             </MudAlert>
                         }
                         else
@@ -93,7 +94,7 @@
                                 @if (!binaryInstalled && _device.IsOnline)
                                 {
                                     <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true">
-                                        @SpotifyUiStrings.BinaryMissingWarning
+                                        @L["Spotify.BinaryMissingWarning"]
                                     </MudAlert>
                                 }
 
@@ -107,7 +108,7 @@
                                     @if (!string.IsNullOrWhiteSpace(spotifyStatus?.AccountDisplayName))
                                     {
                                         <MudText Typo="Typo.body2">
-                                            Konto: <strong>@spotifyStatus.AccountDisplayName</strong>
+                                            @L["Spotify.AccountLabel"] <strong>@spotifyStatus.AccountDisplayName</strong>
                                         </MudText>
                                     }
                                 </div>
@@ -115,10 +116,10 @@
                                 @if (linkState == "linking")
                                 {
                                     <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
-                                        @SpotifyUiStrings.LinkingInstructions
+                                        @L["Spotify.LinkingInstructions"]
                                         @if ((spotifyStatus?.LinkingRemainingSeconds ?? 0) > 0)
                                         {
-                                            <span> (noch @FormatSeconds(spotifyStatus!.LinkingRemainingSeconds))</span>
+                                            <span> @L.Format("Spotify.LinkingRemaining", FormatSeconds(spotifyStatus!.LinkingRemainingSeconds))</span>
                                         }
                                     </MudAlert>
                                 }
@@ -138,7 +139,7 @@
                                                    StartIcon="@Icons.Material.Rounded.Close"
                                                    Disabled="@(_commandBusy || !_device.IsOnline)"
                                                    OnClick="CancelLinkingAsync">
-                                            @SpotifyUiStrings.CancelLinkingButton
+                                            @L["Spotify.CancelLinkingButton"]
                                         </MudButton>
                                     }
                                     else
@@ -148,7 +149,7 @@
                                                    StartIcon="@Icons.Material.Rounded.QrCode2"
                                                    Disabled="@(_commandBusy || !_device.IsOnline || !binaryInstalled)"
                                                    OnClick="StartLinkingAsync">
-                                            @SpotifyUiStrings.StartLinkingButton
+                                            @L["Spotify.StartLinkingButton"]
                                         </MudButton>
                                     }
 
@@ -159,7 +160,7 @@
                                                    StartIcon="@Icons.Material.Rounded.LinkOff"
                                                    Disabled="@(_commandBusy || !_device.IsOnline)"
                                                    OnClick="DisconnectSpotifyAsync">
-                                            @SpotifyUiStrings.DisconnectButton
+                                            @L["Spotify.DisconnectButton"]
                                         </MudButton>
                                     }
                                 </div>
@@ -177,7 +178,7 @@
                             <MudIcon Icon="@Icons.Material.Rounded.Tune" Color="Color.Info" />
                         </CardHeaderAvatar>
                         <CardHeaderContent>
-                            <MudText Typo="Typo.h6">@SpotifyUiStrings.AdvancedTitle</MudText>
+                            <MudText Typo="Typo.h6">@L["Spotify.AdvancedTitle"]</MudText>
                         </CardHeaderContent>
                     </MudCardHeader>
                     <MudCardContent>
@@ -185,26 +186,26 @@
                             <MudItem xs="12" md="6">
                                 <MudTextField T="string"
                                               @bind-Value="_config.Spotify.DeviceName"
-                                              Label="@SpotifyUiStrings.DeviceNameLabel"
-                                              HelperText="@SpotifyUiStrings.DeviceNameHelper"
+                                              Label="@L["Spotify.DeviceNameLabel"]"
+                                              HelperText="@L["Spotify.DeviceNameHelper"]"
                                               Disabled="@(!_config.Spotify.Enabled)"
                                               Variant="Variant.Outlined" />
                             </MudItem>
                             <MudItem xs="12" md="6">
                                 <MudSelect T="int"
                                            @bind-Value="_config.Spotify.Bitrate"
-                                           Label="@SpotifyUiStrings.BitrateLabel"
+                                           Label="@L["Spotify.BitrateLabel"]"
                                            Disabled="@(!_config.Spotify.Enabled)"
                                            Variant="Variant.Outlined">
-                                    <MudSelectItem Value="96">96 kbps (Datensparend)</MudSelectItem>
-                                    <MudSelectItem Value="160">160 kbps (Standard)</MudSelectItem>
-                                    <MudSelectItem Value="320">320 kbps (Hoch)</MudSelectItem>
+                                    <MudSelectItem Value="96">@L["Spotify.Bitrate96"]</MudSelectItem>
+                                    <MudSelectItem Value="160">@L["Spotify.Bitrate160"]</MudSelectItem>
+                                    <MudSelectItem Value="320">@L["Spotify.Bitrate320"]</MudSelectItem>
                                 </MudSelect>
                             </MudItem>
                             <MudItem xs="12" sm="4">
                                 <MudNumericField T="int"
                                                  @bind-Value="_config.Spotify.ZeroconfPort"
-                                                 Label="@SpotifyUiStrings.ZeroconfPortLabel"
+                                                 Label="@L["Spotify.ZeroconfPortLabel"]"
                                                  Min="1024"
                                                  Max="65535"
                                                  Disabled="@(!_config.Spotify.Enabled)"
@@ -213,7 +214,7 @@
                             <MudItem xs="12" sm="4">
                                 <MudNumericField T="int"
                                                  @bind-Value="_config.Spotify.ApiPort"
-                                                 Label="@SpotifyUiStrings.ApiPortLabel"
+                                                 Label="@L["Spotify.ApiPortLabel"]"
                                                  Min="1024"
                                                  Max="65535"
                                                  Disabled="@(!_config.Spotify.Enabled)"
@@ -222,7 +223,7 @@
                             <MudItem xs="12" sm="4">
                                 <MudNumericField T="int"
                                                  @bind-Value="_config.Spotify.LinkingTimeoutSeconds"
-                                                 Label="@SpotifyUiStrings.LinkingTimeoutLabel"
+                                                 Label="@L["Spotify.LinkingTimeoutLabel"]"
                                                  Min="60"
                                                  Max="600"
                                                  Disabled="@(!_config.Spotify.Enabled)"
@@ -232,7 +233,7 @@
                                 <MudSwitch @bind-Value="_config.Spotify.NormalisationEnabled"
                                            Color="Color.Primary"
                                            Disabled="@(!_config.Spotify.Enabled)"
-                                           Label="@SpotifyUiStrings.NormalisationLabel" />
+                                           Label="@L["Spotify.NormalisationLabel"]" />
                             </MudItem>
                         </MudGrid>
                     </MudCardContent>
@@ -247,7 +248,7 @@
                        StartIcon="@Icons.Material.Rounded.Save"
                        Disabled="_savingConfig"
                        OnClick="SaveConfigAsync">
-                @(_savingConfig ? SpotifyUiStrings.SavingButtonLabel : SpotifyUiStrings.SaveButtonLabel)
+                @(_savingConfig ? L["Spotify.SavingButtonLabel"] : L["Spotify.SaveButtonLabel"])
             </MudButton>
         </div>
     }
@@ -378,11 +379,11 @@
         _ => Color.Default
     };
 
-    private static string GetLinkLabel(string linkState) => linkState switch
+    private string GetLinkLabel(string linkState) => linkState switch
     {
-        "linked" => SpotifyUiStrings.LinkStateLinked,
-        "linking" => SpotifyUiStrings.LinkStateLinking,
-        _ => SpotifyUiStrings.LinkStateUnlinked
+        "linked" => L["Spotify.LinkStateLinked"],
+        "linking" => L["Spotify.LinkStateLinking"],
+        _ => L["Spotify.LinkStateUnlinked"]
     };
 
     private static string FormatSeconds(int totalSeconds)

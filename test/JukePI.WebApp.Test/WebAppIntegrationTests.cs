@@ -153,7 +153,7 @@ public sealed class WebAppIntegrationTests : IClassFixture<WebAppIntegrationTest
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var html = await response.Content.ReadAsStringAsync();
         Assert.Contains("Familie Sonnenschein", html);
-        Assert.Contains("Anmelden", html);
+        Assert.Contains("Sign in", html);
         Assert.Contains("components-reconnect-modal", html);
     }
 
@@ -168,6 +168,66 @@ public sealed class WebAppIntegrationTests : IClassFixture<WebAppIntegrationTest
     public void SanitizeReturnUrl_PreventsOpenRedirects(string? input, string expected)
     {
         Assert.Equal(expected, AuthEndpoints.SanitizeReturnUrl(input));
+    }
+
+    [Fact]
+    public async Task LanguageSwitch_TranslatesMainAndSettingsPagesToEnglish()
+    {
+        using var client = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        client.DefaultRequestHeaders.Add("X-Test-User-Sub", "kc|lang-switch-user");
+        client.DefaultRequestHeaders.Add("X-Test-User-Name", "Alex");
+
+        // Initial visit provisions user & household (legacy default: de)
+        var initial = await client.GetAsync("/");
+        Assert.Equal(HttpStatusCode.OK, initial.StatusCode);
+        var deHtml = await initial.Content.ReadAsStringAsync();
+        Assert.Contains("lang=\"de\"", deHtml);
+        Assert.Contains("Übersicht", deHtml);
+        Assert.Contains("Noch keine JukePI gekoppelt", deHtml);
+
+        // Switch language to English via /account/set-language
+        var switchResp = await client.GetAsync("/account/set-language?lang=en&returnUrl=/");
+        Assert.Equal(HttpStatusCode.Redirect, switchResp.StatusCode);
+
+        // Verify Dashboard renders in English
+        var enDash = await (await client.GetAsync("/")).Content.ReadAsStringAsync();
+        Assert.Contains("lang=\"en\"", enDash);
+        Assert.Contains("Dashboard", enDash);
+        Assert.Contains("No JukePI box paired yet", enDash);
+        Assert.DoesNotContain("Noch keine JukePI gekoppelt", enDash);
+
+        // Verify Library, Upload, Alarms, Announce render in English
+        var enLibrary = await (await client.GetAsync("/library")).Content.ReadAsStringAsync();
+        Assert.Contains("Your library is empty", enLibrary);
+        Assert.DoesNotContain("Deine Mediathek ist noch leer", enLibrary);
+
+        var enUpload = await (await client.GetAsync("/upload")).Content.ReadAsStringAsync();
+        Assert.Contains("Drag folder or audio files here", enUpload);
+        Assert.DoesNotContain("Ordner oder Audiodateien hierher ziehen", enUpload);
+
+        var enAlarms = await (await client.GetAsync("/alarms")).Content.ReadAsStringAsync();
+        Assert.Contains("Schedule gentle wake-up alarms", enAlarms);
+        Assert.DoesNotContain("Noch keine JukePI gekoppelt", enAlarms);
+
+        var enAnnounce = await (await client.GetAsync("/announce")).Content.ReadAsStringAsync();
+        Assert.Contains("No JukePI selected", enAnnounce);
+        Assert.DoesNotContain("Keine JukePI ausgewählt", enAnnounce);
+
+        // Verify Settings pages render in English
+        var enHousehold = await (await client.GetAsync("/settings/household")).Content.ReadAsStringAsync();
+        Assert.Contains("Household &amp; Members", enHousehold);
+        Assert.Contains("My Personal Preferences", enHousehold);
+        Assert.DoesNotContain("Zweites Elternteil einladen", enHousehold);
+
+        var enBackup = await (await client.GetAsync("/settings/backup")).Content.ReadAsStringAsync();
+        Assert.Contains("Export Backup", enBackup);
+        Assert.Contains("Restore Backup", enBackup);
+        Assert.DoesNotContain("Backup exportieren", enBackup);
+
+        var enImporter = await (await client.GetAsync("/settings/importer")).Content.ReadAsStringAsync();
+        Assert.Contains("Connect Custom Importer", enImporter);
+        Assert.Contains("API Documentation for Custom Music Importers", enImporter);
+        Assert.DoesNotContain("Eigenen Importer verbinden", enImporter);
     }
 
     public sealed class TestWebApplicationFactory : WebApplicationFactory<Program>

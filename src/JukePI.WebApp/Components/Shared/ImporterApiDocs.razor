@@ -7,9 +7,9 @@
             <MudIcon Icon="@Icons.Material.Rounded.MenuBook" Color="Color.Info" />
         </CardHeaderAvatar>
         <CardHeaderContent>
-            <MudText Typo="Typo.h6">API-Dokumentation für eigene Musik-Importer</MudText>
+            <MudText Typo="Typo.h6">API Documentation for Custom Music Importers</MudText>
             <MudText Typo="Typo.caption" Color="Color.Secondary">
-                Verbinde eigene Skripte oder Musik-Importer direkt mit deiner JukePI-Mediathek.
+                Connect your own scripts or music importers directly to your JukePI library.
             </MudText>
         </CardHeaderContent>
     </MudCardHeader>
@@ -20,32 +20,32 @@
                 <MudGrid Spacing="3">
                     <MudItem xs="12" md="6">
                         <MudText Typo="Typo.subtitle2" Style="font-weight: 700;" Class="mb-1">
-                            Basis-URL &amp; Authentifizierung
+                            Base URL &amp; Authentication
                         </MudText>
                         <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-2">
-                            Alle Endpunkte liegen unter <code>@ApiBaseUrl</code> und erfordern ein oben erzeugtes API-Token als HTTP-Bearer-Header:
+                            All endpoints are under <code>@ApiBaseUrl</code> and require an API token created above as an HTTP Bearer header:
                         </MudText>
-                        <pre class="jb-code-block">Authorization: Bearer &lt;DEIN_API_TOKEN&gt;</pre>
+                        <pre class="jb-code-block">Authorization: Bearer &lt;YOUR_API_TOKEN&gt;</pre>
                         <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-2 d-block">
-                            Das Token gilt ausschließlich für deinen Haushalt. Nach einem Widerruf liefern alle Aufrufe sofort <code>401 Unauthorized</code>.
+                            The token is scoped exclusively to your household. After revocation, all requests immediately return <code>401 Unauthorized</code>.
                         </MudText>
                     </MudItem>
                     <MudItem xs="12" md="6">
                         <MudText Typo="Typo.subtitle2" Style="font-weight: 700;" Class="mb-1">
-                            Ablauf eines Album-Uploads (4 Schritte)
+                            Album Upload Flow (4 Steps)
                         </MudText>
                         <MudStack Spacing="1">
                             <MudText Typo="Typo.body2" Color="Color.Secondary">
-                                <strong>1. Status &amp; Boxen prüfen:</strong> <code>GET /me</code> liefert den freien Speicherplatz und Geräte-IDs inkl. zuletzt erkannter unbekannter NFC-Kachel.
+                                <strong>1. Check status &amp; boxes:</strong> <code>GET /me</code> returns free storage and device IDs including the last unknown NFC tile.
                             </MudText>
                             <MudText Typo="Typo.body2" Color="Color.Secondary">
-                                <strong>2. Sitzung starten:</strong> <code>POST /uploads/init</code> meldet Dateinamen, Größen und Chunk-Anzahlen an und reserviert Speicherplatz.
+                                <strong>2. Start session:</strong> <code>POST /uploads/init</code> registers file names, sizes, and chunk counts and reserves storage.
                             </MudText>
                             <MudText Typo="Typo.body2" Color="Color.Secondary">
-                                <strong>3. Chunks senden:</strong> <code>PUT /uploads/{sessionId}/files/{fileIndex}/chunks/{chunkIndex}</code> überträgt jede Datei in einzelnen Datenblöcken (Standard: 5 MB).
+                                <strong>3. Send chunks:</strong> <code>PUT /uploads/{sessionId}/files/{fileIndex}/chunks/{chunkIndex}</code> uploads each file in chunks (default: 5 MB).
                             </MudText>
                             <MudText Typo="Typo.body2" Color="Color.Secondary">
-                                <strong>4. Album übernehmen:</strong> <code>POST /uploads/{sessionId}/commit</code> übernimmt das Album in die Mediathek und stößt optional direkt den Sync auf ausgewählte JukePIs an.
+                                <strong>4. Commit album:</strong> <code>POST /uploads/{sessionId}/commit</code> saves the album to the library and optionally triggers sync to selected JukePIs.
                             </MudText>
                         </MudStack>
                     </MudItem>
@@ -55,31 +55,31 @@
             @* Formats & Limits *@
             <MudPaper Class="pa-4" Elevation="0" Style="background: #12151C; border: 1px solid #232A38;">
                 <MudText Typo="Typo.subtitle2" Style="font-weight: 700;" Class="mb-2">
-                    Unterstützte Dateiformate &amp; Limits
+                    Supported File Formats &amp; Limits
                 </MudText>
                 <MudGrid Spacing="2">
                     <MudItem xs="12" sm="6" md="3">
-                        <MudText Typo="Typo.caption" Color="Color.Primary" Style="font-weight: 700;">AUDIOFORMATE</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Primary" Style="font-weight: 700;">AUDIO FORMATS</MudText>
                         <MudText Typo="Typo.body2" Color="Color.Secondary">
-                            <code>.mp3</code>, <code>.m4a</code>, <code>.m4b</code> (wird als <code>.m4a</code> gespeichert), <code>.ogg</code>, <code>.flac</code>, <code>.wav</code>
+                            <code>.mp3</code>, <code>.m4a</code>, <code>.m4b</code> (stored as <code>.m4a</code>), <code>.ogg</code>, <code>.flac</code>, <code>.wav</code>
                         </MudText>
                     </MudItem>
                     <MudItem xs="12" sm="6" md="3">
-                        <MudText Typo="Typo.caption" Color="Color.Primary" Style="font-weight: 700;">COVER &amp; METADATEN</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Primary" Style="font-weight: 700;">COVER &amp; METADATA</MudText>
                         <MudText Typo="Typo.body2" Color="Color.Secondary">
-                            Optionales Cover (<code>.jpg</code>, <code>.png</code>, <code>.webp</code> → auto-zugeschnitten auf 600×600 JPEG) &amp; optionale <code>album.json</code> als Fallback.
+                            Optional cover (<code>.jpg</code>, <code>.png</code>, <code>.webp</code> → auto-cropped to 600×600 JPEG) &amp; optional <code>album.json</code> fallback.
                         </MudText>
                     </MudItem>
                     <MudItem xs="12" sm="6" md="3">
-                        <MudText Typo="Typo.caption" Color="Color.Primary" Style="font-weight: 700;">DATEI- &amp; CHUNK-LIMITS</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Primary" Style="font-weight: 700;">FILE &amp; CHUNK LIMITS</MudText>
                         <MudText Typo="Typo.body2" Color="Color.Secondary">
-                            Max. 250 Dateien pro Upload · 150 MB pro Datei (<code>.m4b</code> bis 2 GB) · max. 2 GB pro Sitzung · 5 MB pro Chunk (max. 2.000 Chunks/Datei).
+                            Max. 250 files/upload · 150 MB/file (<code>.m4b</code> up to 2 GB) · max. 2 GB/session · 5 MB/chunk (max. 2,000 chunks/file).
                         </MudText>
                     </MudItem>
                     <MudItem xs="12" sm="6" md="3">
-                        <MudText Typo="Typo.caption" Color="Color.Primary" Style="font-weight: 700;">SITZUNG &amp; SPEICHER</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Primary" Style="font-weight: 700;">SESSION &amp; STORAGE</MudText>
                         <MudText Typo="Typo.body2" Color="Color.Secondary">
-                            Upload-Sitzungen sind <strong>4 Stunden</strong> gültig und reservieren Speicherplatz vom Haushalts-Limit. Bei Abbruch <code>DELETE</code> aufrufen.
+                            Upload sessions are valid for <strong>4 hours</strong> and reserve household storage. Call <code>DELETE</code> to cancel.
                         </MudText>
                     </MudItem>
                 </MudGrid>
@@ -88,7 +88,7 @@
             @* Endpoint Reference *@
             <div>
                 <MudText Typo="Typo.subtitle1" Style="font-weight: 700;" Class="mb-2">
-                    Endpunkt-Referenz
+                    Endpoint Reference
                 </MudText>
 
                 <MudExpansionPanels MultiExpansion="true" Elevation="0">
@@ -98,16 +98,16 @@
                             <div class="d-flex align-center flex-wrap gap-2">
                                 <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Filled" Style="font-weight: 700; min-width: 66px; justify-content: center;">GET</MudChip>
                                 <code style="font-size: 0.9rem; color: #E2E8F0;">/api/importer/me</code>
-                                <MudText Typo="Typo.caption" Color="Color.Secondary">Verbindung, Speicherlimit &amp; gekoppelte JukePIs abrufen</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">Fetch connection, storage quota &amp; paired JukePIs</MudText>
                             </div>
                         </TitleContent>
                         <ChildContent>
                             <MudStack Spacing="2" Class="pt-1">
                                 <MudText Typo="Typo.body2" Color="Color.Secondary">
-                                    Prüft das Bearer-Token und liefert Haushalts-Infos, den aktuellen Speicherstand sowie alle gekoppelten JukePIs.
-                                    Über <code>last_unknown_tag</code> kann dein Importer direkt die zuletzt auf eine Box gelegte, noch nicht zugewiesene NFC-Kachel vorschlagen.
+                                    Verifies the Bearer token and returns household info, current storage usage, and all paired JukePIs.
+                                    Use <code>last_unknown_tag</code> to suggest the most recently scanned unassigned NFC tile.
                                 </MudText>
-                                <MudText Typo="Typo.caption" Color="Color.Primary" Style="font-weight: 700;">ANTWORT (200 OK)</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Primary" Style="font-weight: 700;">RESPONSE (200 OK)</MudText>
                                 <pre class="jb-code-block">@MeResponseExample</pre>
                             </MudStack>
                         </ChildContent>
@@ -119,22 +119,22 @@
                             <div class="d-flex align-center flex-wrap gap-2">
                                 <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Filled" Style="font-weight: 700; min-width: 66px; justify-content: center;">POST</MudChip>
                                 <code style="font-size: 0.9rem; color: #E2E8F0;">/api/importer/uploads/init</code>
-                                <MudText Typo="Typo.caption" Color="Color.Secondary">Upload-Sitzung anlegen &amp; Speicher reservieren</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">Create upload session &amp; reserve storage</MudText>
                             </div>
                         </TitleContent>
                         <ChildContent>
                             <MudStack Spacing="2" Class="pt-1">
                                 <MudText Typo="Typo.body2" Color="Color.Secondary">
-                                    Meldet alle Dateien des Albums an (mindestens eine Audiodatei erforderlich; optional Cover-Bild und <code>album.json</code>).
-                                    Die Position jeder Datei im Array <code>files</code> ist der 0-basierte <code>fileIndex</code> für den Chunk-Upload.
-                                    Berechne <code>chunk_count = max(1, ceil(size / 5242880))</code>.
+                                    Registers all album files (at least one audio file required; optional cover image and <code>album.json</code>).
+                                    Each file's position in <code>files</code> is its 0-based <code>fileIndex</code> for chunk upload.
+                                    Compute <code>chunk_count = max(1, ceil(size / 5242880))</code>.
                                 </MudText>
-                                <MudText Typo="Typo.caption" Color="Color.Primary" Style="font-weight: 700;">REQUEST-BODY (application/json)</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Primary" Style="font-weight: 700;">REQUEST BODY (application/json)</MudText>
                                 <pre class="jb-code-block">@InitRequestExample</pre>
-                                <MudText Typo="Typo.caption" Color="Color.Primary" Style="font-weight: 700;">ANTWORT (200 OK)</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Primary" Style="font-weight: 700;">RESPONSE (200 OK)</MudText>
                                 <pre class="jb-code-block">@InitResponseExample</pre>
                                 <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                    Fehlercodes: <code>400</code> (ungültiges Dateiformat/Limit überschritten), <code>409 Conflict</code> (Haushalts-Speicherlimit reicht nicht aus).
+                                    Error codes: <code>400</code> (invalid file format/limit exceeded), <code>409 Conflict</code> (insufficient household storage quota).
                                 </MudText>
                             </MudStack>
                         </ChildContent>
@@ -146,24 +146,24 @@
                             <div class="d-flex align-center flex-wrap gap-2">
                                 <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Filled" Style="font-weight: 700; min-width: 66px; justify-content: center;">PUT</MudChip>
                                 <code style="font-size: 0.9rem; color: #E2E8F0;">/api/importer/uploads/{sessionId}/files/{fileIndex}/chunks/{chunkIndex}</code>
-                                <MudText Typo="Typo.caption" Color="Color.Secondary">Einzelnen Binär-Chunk hochladen</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">Upload a single binary chunk</MudText>
                             </div>
                         </TitleContent>
                         <ChildContent>
                             <MudStack Spacing="2" Class="pt-1">
                                 <MudText Typo="Typo.body2" Color="Color.Secondary">
-                                    Sendet den rohen Binärinhalt (<code>Content-Type: application/octet-stream</code>) eines Dateiausschnitts.
-                                    Sowohl <code>fileIndex</code> als auch <code>chunkIndex</code> sind <strong>0-basiert</strong>.
-                                    Chunks können bei Verbindungsproblemen einfach erneut gesendet werden.
+                                    Sends the raw binary content (<code>Content-Type: application/octet-stream</code>) of a file slice.
+                                    Both <code>fileIndex</code> and <code>chunkIndex</code> are <strong>0-based</strong>.
+                                    Chunks can safely be retried on connection errors.
                                 </MudText>
-                                <MudText Typo="Typo.caption" Color="Color.Primary" Style="font-weight: 700;">PFAD-PARAMETER</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Primary" Style="font-weight: 700;">PATH PARAMETERS</MudText>
                                 <MudText Typo="Typo.body2" Color="Color.Secondary">
-                                    <code>sessionId</code> (GUID aus <code>/uploads/init</code>) · <code>fileIndex</code> (0..N-1) · <code>chunkIndex</code> (0..<code>chunk_count</code>-1)
+                                    <code>sessionId</code> (GUID from <code>/uploads/init</code>) · <code>fileIndex</code> (0..N-1) · <code>chunkIndex</code> (0..<code>chunk_count</code>-1)
                                 </MudText>
-                                <MudText Typo="Typo.caption" Color="Color.Primary" Style="font-weight: 700;">ANTWORT (200 OK)</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Primary" Style="font-weight: 700;">RESPONSE (200 OK)</MudText>
                                 <pre class="jb-code-block">{ "ok": true }</pre>
                                 <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                    Fehlercodes: <code>400</code> (Index ungültig / Chunk zu groß), <code>404</code> (Sitzung unbekannt), <code>410 Gone</code> (Sitzung abgelaufen oder bereits abgeschlossen).
+                                    Error codes: <code>400</code> (invalid index / chunk too large), <code>404</code> (session not found), <code>410 Gone</code> (session expired or already committed).
                                 </MudText>
                             </MudStack>
                         </ChildContent>
@@ -175,20 +175,20 @@
                             <div class="d-flex align-center flex-wrap gap-2">
                                 <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Filled" Style="font-weight: 700; min-width: 66px; justify-content: center;">POST</MudChip>
                                 <code style="font-size: 0.9rem; color: #E2E8F0;">/api/importer/uploads/{sessionId}/commit</code>
-                                <MudText Typo="Typo.caption" Color="Color.Secondary">Album abschließen &amp; Boxen zuweisen</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">Commit album &amp; assign to boxes</MudText>
                             </div>
                         </TitleContent>
                         <ChildContent>
                             <MudStack Spacing="2" Class="pt-1">
                                 <MudText Typo="Typo.body2" Color="Color.Secondary">
-                                    Fügt die Dateien zusammen, verarbeitet das Cover (600×600 JPEG), gleicht auf Wunsch die Lautstärke an und speichert das Album in der Mediathek.
-                                    Felder im Commit-Body haben Vorrang vor einer optional mitgesendeten <code>album.json</code>.
-                                    Über <code>target_devices</code> wird das Album direkt den gewählten JukePIs inkl. optionaler NFC-Kachel zugewiesen und synchronisiert.
-                                    Ist eine NFC-Kachel bereits belegt und <code>force_reassign_tag</code> steht auf <code>false</code>, wird das Album trotzdem ohne NFC-Kachel zugewiesen und ein Hinweis in <code>warnings</code> zurückgegeben.
+                                    Assembles files, processes the cover (600×600 JPEG), optionally normalizes loudness, and saves the album to the library.
+                                    Fields in the commit body take precedence over an optional <code>album.json</code>.
+                                    Use <code>target_devices</code> to assign and sync the album directly to selected JukePIs with an optional NFC tile.
+                                    If an NFC tile is already assigned and <code>force_reassign_tag</code> is <code>false</code>, the album is still assigned without the tile and a note is returned in <code>warnings</code>.
                                 </MudText>
-                                <MudText Typo="Typo.caption" Color="Color.Primary" Style="font-weight: 700;">REQUEST-BODY (application/json)</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Primary" Style="font-weight: 700;">REQUEST BODY (application/json)</MudText>
                                 <pre class="jb-code-block">@CommitRequestExample</pre>
-                                <MudText Typo="Typo.caption" Color="Color.Primary" Style="font-weight: 700;">ANTWORT (200 OK)</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Primary" Style="font-weight: 700;">RESPONSE (200 OK)</MudText>
                                 <pre class="jb-code-block">@CommitResponseExample</pre>
                             </MudStack>
                         </ChildContent>
@@ -200,15 +200,15 @@
                             <div class="d-flex align-center flex-wrap gap-2">
                                 <MudChip T="string" Size="Size.Small" Color="Color.Error" Variant="Variant.Filled" Style="font-weight: 700; min-width: 66px; justify-content: center;">DELETE</MudChip>
                                 <code style="font-size: 0.9rem; color: #E2E8F0;">/api/importer/uploads/{sessionId}</code>
-                                <MudText Typo="Typo.caption" Color="Color.Secondary">Offene Upload-Sitzung abbrechen &amp; Speicher freigeben</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">Cancel open upload session &amp; free storage</MudText>
                             </div>
                         </TitleContent>
                         <ChildContent>
                             <MudStack Spacing="2" Class="pt-1">
                                 <MudText Typo="Typo.body2" Color="Color.Secondary">
-                                    Bricht eine laufende Upload-Sitzung ab, löscht temporäre Chunks und gibt den reservierten Speicherplatz im Haushalt sofort wieder frei.
+                                    Cancels an active upload session, deletes temporary chunks, and immediately frees reserved household storage.
                                 </MudText>
-                                <MudText Typo="Typo.caption" Color="Color.Primary" Style="font-weight: 700;">ANTWORT (200 OK)</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Primary" Style="font-weight: 700;">RESPONSE (200 OK)</MudText>
                                 <pre class="jb-code-block">{ "ok": true }</pre>
                             </MudStack>
                         </ChildContent>
@@ -221,19 +221,19 @@
                 <MudItem xs="12" lg="5">
                     <MudPaper Class="pa-4" Elevation="0" Style="background: #12151C; border: 1px solid #232A38; height: 100%;">
                         <MudText Typo="Typo.subtitle2" Style="font-weight: 700;" Class="mb-2">
-                            Fehlerformat &amp; HTTP-Statuscodes
+                            Error Format &amp; HTTP Status Codes
                         </MudText>
                         <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-2">
-                            Alle API-Fehler liefern JSON im einheitlichen Format:
+                            All API errors return JSON in a uniform format:
                         </MudText>
-                        <pre class="jb-code-block mb-3">{ "ok": false, "error": "Verständliche Fehlerbeschreibung" }</pre>
+                        <pre class="jb-code-block mb-3">{ "ok": false, "error": "Human-readable error description" }</pre>
                         <MudStack Spacing="1">
-                            <MudText Typo="Typo.caption" Color="Color.Secondary"><code>200 OK</code> – Anfrage erfolgreich</MudText>
-                            <MudText Typo="Typo.caption" Color="Color.Secondary"><code>400 Bad Request</code> – Fehlende/ungültige Felder, Dateiformate oder Chunks</MudText>
-                            <MudText Typo="Typo.caption" Color="Color.Secondary"><code>401 Unauthorized</code> – Token fehlt, ist ungültig oder wurde widerrufen</MudText>
-                            <MudText Typo="Typo.caption" Color="Color.Secondary"><code>404 Not Found</code> – Upload-Sitzung oder Haushalt nicht gefunden</MudText>
-                            <MudText Typo="Typo.caption" Color="Color.Secondary"><code>409 Conflict</code> – Speicherlimit des Haushalts überschritten</MudText>
-                            <MudText Typo="Typo.caption" Color="Color.Secondary"><code>410 Gone</code> – Upload-Sitzung ist nach 4 Stunden abgelaufen oder bereits beendet</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary"><code>200 OK</code> – Request succeeded</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary"><code>400 Bad Request</code> – Missing/invalid fields, file formats, or chunks</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary"><code>401 Unauthorized</code> – Token missing, invalid, or revoked</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary"><code>404 Not Found</code> – Upload session or household not found</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary"><code>409 Conflict</code> – Household storage quota exceeded</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary"><code>410 Gone</code> – Upload session expired after 4 hours or already finished</MudText>
                         </MudStack>
                     </MudPaper>
                 </MudItem>
@@ -242,14 +242,14 @@
                     <MudPaper Class="pa-4" Elevation="0" Style="background: #12151C; border: 1px solid #232A38; height: 100%;">
                         <div class="d-flex align-center justify-space-between gap-2 mb-2">
                             <MudText Typo="Typo.subtitle2" Style="font-weight: 700;">
-                                Schnellstart-Beispiel (Python 3)
+                                Quickstart Example (Python 3)
                             </MudText>
                             <MudButton Size="Size.Small"
                                        Variant="Variant.Outlined"
                                        Color="Color.Primary"
                                        StartIcon="@Icons.Material.Rounded.ContentCopy"
                                        OnClick="CopyPythonExampleAsync">
-                                Beispiel kopieren
+                                Copy example
                             </MudButton>
                         </div>
                         <pre class="jb-code-block" style="max-height: 360px; overflow: auto;">@PythonQuickstartExample</pre>
@@ -280,7 +280,7 @@
     [Parameter] public string ServerBaseUrl { get; set; } = string.Empty;
 
     private string EffectiveBaseUrl => string.IsNullOrWhiteSpace(ServerBaseUrl)
-        ? "https://deine-jukepi-domain.tld"
+        ? "https://your-jukepi-domain.tld"
         : ServerBaseUrl.TrimEnd('/');
 
     private string ApiBaseUrl => $"{EffectiveBaseUrl}/api/importer";
@@ -289,8 +289,10 @@
         {
           "ok": true,
           "household_id": "0195c0a1-0000-7000-8000-000000000001",
-          "household_name": "Familie Muster",
-          "token_name": "Mein Musik-Importer",
+          "household_name": "Sample Family",
+          "token_name": "My Music Importer",
+          "language": "en",
+          "time_format": "24h",
           "quota": {
             "used_bytes": 524288000,
             "reserved_bytes": 0,
@@ -301,7 +303,7 @@
           "devices": [
             {
               "id": "0195c0a1-0000-7000-8000-000000000010",
-              "name": "Kinderzimmer",
+              "name": "Kids Room",
               "is_online": true,
               "last_unknown_tag": "584193293077",
               "software_version": "3.1.0"
@@ -312,11 +314,11 @@
 
     private const string InitRequestExample = """
         {
-          "folder_name": "Meine Kinderlieder",
+          "folder_name": "Kids Songs",
           "files": [
-            { "name": "01 - Lied eins.mp3", "size": 4128768, "chunk_count": 1 },
-            { "name": "02 - Lied zwei.mp3", "size": 7340032, "chunk_count": 2 },
-            { "name": "cover.jpg",          "size": 145210,  "chunk_count": 1 }
+            { "name": "01 - Song One.mp3", "size": 4128768, "chunk_count": 1 },
+            { "name": "02 - Song Two.mp3", "size": 7340032, "chunk_count": 2 },
+            { "name": "cover.jpg",         "size": 145210,  "chunk_count": 1 }
           ]
         }
         """;
@@ -331,13 +333,13 @@
 
     private const string CommitRequestExample = """
         {
-          "title": "Meine Kinderlieder",
-          "artist": "Lieblingsband",
+          "title": "Kids Songs",
+          "artist": "Favorite Band",
           "audiobook": false,
           "normalize_replay_gain": true,
           "tracks": [
-            { "file": "01 - Lied eins.mp3", "title": "Lied eins", "duration": 182.4 },
-            { "file": "02 - Lied zwei.mp3", "title": "Lied zwei", "duration": 214.0 }
+            { "file": "01 - Song One.mp3", "title": "Song One", "duration": 182.4 },
+            { "file": "02 - Song Two.mp3", "title": "Song Two", "duration": 214.0 }
           ],
           "target_devices": [
             {
@@ -353,9 +355,9 @@
         {
           "ok": true,
           "album_id": "0195c0a2-9999-7000-8000-000000000123",
-          "title": "Meine Kinderlieder",
+          "title": "Kids Songs",
           "total_bytes": 11614010,
-          "message": "„Meine Kinderlieder“ (11,1 MB) wurde erfolgreich in die Cloud-Mediathek importiert.",
+          "message": "\"Kids Songs\" (11.1 MB) was successfully imported into the cloud library.",
           "assigned_devices": 1,
           "warnings": []
         }
@@ -365,18 +367,18 @@
         import math, pathlib, requests
 
         BASE_URL = "{{EffectiveBaseUrl}}/api/importer"
-        TOKEN = "jb_imp_DEIN_TOKEN_HIER"
+        TOKEN = "jb_imp_YOUR_TOKEN_HERE"
         HEADERS = {"Authorization": f"Bearer {TOKEN}"}
         CHUNK_SIZE = 5 * 1024 * 1024  # 5 MiB
 
-        # 1. Verbindung & gekoppelte JukePIs prüfen
+        # 1. Check connection & paired JukePIs
         me = requests.get(f"{BASE_URL}/me", headers=HEADERS, timeout=15).json()
         device_id = me["devices"][0]["id"]
 
-        # 2. Lokale Dateien anmelden (Upload-Sitzung starten)
+        # 2. Register local files (start upload session)
         files = [pathlib.Path("01 - Intro.mp3"), pathlib.Path("cover.jpg")]
         init_payload = {
-            "folder_name": "Mein Testalbum",
+            "folder_name": "My Test Album",
             "files": [
                 {
                     "name": f.name,
@@ -390,7 +392,7 @@
         session_id = init_res["session_id"]
         chunk_size = init_res["chunk_size_bytes"]
 
-        # 3. Dateien in Binär-Chunks hochladen
+        # 3. Upload files in binary chunks
         for file_idx, path in enumerate(files):
             with path.open("rb") as fh:
                 chunk_idx = 0
@@ -406,19 +408,19 @@
                     r.raise_for_status()
                     chunk_idx += 1
 
-        # 4. Album übernehmen & optional direkt an eine JukePI senden
+        # 4. Commit album & optionally sync directly to a JukePI
         commit_res = requests.post(
             f"{BASE_URL}/uploads/{session_id}/commit",
             json={
-                "title": "Mein Testalbum",
-                "artist": "Künstler",
+                "title": "My Test Album",
+                "artist": "Artist",
                 "audiobook": False,
                 "normalize_replay_gain": True,
                 "target_devices": [{"device_id": device_id}],
             },
             headers=HEADERS,
         ).json()
-        print("Importiert:", commit_res)
+        print("Imported:", commit_res)
         """;
 
     private async Task CopyPythonExampleAsync()
@@ -426,11 +428,11 @@
         try
         {
             await JS.InvokeVoidAsync("navigator.clipboard.writeText", PythonQuickstartExample);
-            Snackbar.Add("Python-Beispiel in die Zwischenablage kopiert.", Severity.Success);
+            Snackbar.Add("Python example copied to clipboard.", Severity.Success);
         }
         catch
         {
-            Snackbar.Add("Bitte kopiere das Beispiel manuell.", Severity.Warning);
+            Snackbar.Add("Please copy the example manually.", Severity.Warning);
         }
     }
 }

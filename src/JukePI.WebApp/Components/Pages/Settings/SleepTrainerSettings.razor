@@ -5,16 +5,17 @@
 @using Microsoft.EntityFrameworkCore
 @inject IDbContextFactory<AppDbContext> DbFactory
 @inject IHouseholdContext HouseholdContext
+@inject ILocalizer L
 @inject IDeviceCommandService CommandService
 @inject IDeviceEventBus EventBus
 @inject ISnackbar Snackbar
 
-<SettingsShell SectionTitle="@DeviceSettingsUiStrings.NavSleepTrainer" ActiveDeviceName="@_device?.Name">
+<SettingsShell SectionTitle="@L["Settings.NavSleepTrainer"]" ActiveDeviceName="@_device?.Name">
     @if (_device is null)
     {
         <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
-            Noch keine JukePI gekoppelt. Kopple zuerst eine Box unter
-            <MudLink Href="/pair">Box koppeln</MudLink>, um den Schlaftrainer einzurichten.
+            @L["Settings.NoDeviceBeforeLink"]
+            <MudLink Href="/pair">@L["Settings.NoDeviceLinkText"]</MudLink>@L["Settings.NoDeviceAfterSleepTrainer"]
         </MudAlert>
     }
     else
@@ -22,7 +23,7 @@
         @if (!_device.IsOnline)
         {
             <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mb-4">
-                „@_device.Name“ ist aktuell offline. Gespeicherte Änderungen werden automatisch synchronisiert, sobald die Box wieder online ist.
+                @L.Format("Settings.DeviceOfflineSyncNotice", _device.Name)
             </MudAlert>
         }
 
@@ -35,8 +36,8 @@
                             <MudIcon Icon="@Icons.Material.Rounded.Nightlight" Color="Color.Warning" />
                         </CardHeaderAvatar>
                         <CardHeaderContent>
-                            <MudText Typo="Typo.h6">@SleepTrainerUiStrings.ScheduleCardTitle</MudText>
-                            <MudText Typo="Typo.caption" Color="Color.Secondary">@SleepTrainerUiStrings.ScheduleCardSubtitle</MudText>
+                            <MudText Typo="Typo.h6">@L["Settings.SleepTrainer.ScheduleCardTitle"]</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Settings.SleepTrainer.ScheduleCardSubtitle"]</MudText>
                         </CardHeaderContent>
                     </MudCardHeader>
                     <MudCardContent>
@@ -44,50 +45,50 @@
                             <div>
                                 <MudSwitch @bind-Value="_config.SleepTrainer.Enabled"
                                            Color="Color.Warning"
-                                           Label="@SleepTrainerUiStrings.EnabledSwitchLabel" />
+                                           Label="@L["Settings.SleepTrainer.EnabledSwitchLabel"]" />
                                 <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                    @SleepTrainerUiStrings.EnabledHelperText
+                                    @L["Settings.SleepTrainer.EnabledHelperText"]
                                 </MudText>
                             </div>
 
                             <MudGrid Spacing="2">
                                 <MudItem xs="6">
-                                    <MudTextField @bind-Value="_config.SleepTrainer.NightStart"
-                                                  Label="@SleepTrainerUiStrings.WeekdayNightStartLabel"
-                                                  InputType="InputType.Time"
-                                                  Immediate="true"
-                                                  Disabled="@(!_config.SleepTrainer.Enabled)"
-                                                  Variant="Variant.Outlined" />
+                                    <MudTimePicker Time="@ParseTimeSpan(_config.SleepTrainer.NightStart)"
+                                                   TimeChanged="@(t => _config.SleepTrainer.NightStart = FormatTimeSpan(t, _config.SleepTrainer.NightStart))"
+                                                   Label="@L["Settings.SleepTrainer.WeekdayNightStartLabel"]"
+                                                   AmPm="@HouseholdContext.Is12Hour"
+                                                   Disabled="@(!_config.SleepTrainer.Enabled)"
+                                                   Variant="Variant.Outlined" />
                                 </MudItem>
                                 <MudItem xs="6">
-                                    <MudTextField @bind-Value="_config.SleepTrainer.WakeTime"
-                                                  Label="@SleepTrainerUiStrings.WeekdayWakeTimeLabel"
-                                                  InputType="InputType.Time"
-                                                  Immediate="true"
-                                                  Disabled="@(!_config.SleepTrainer.Enabled)"
-                                                  Variant="Variant.Outlined" />
+                                    <MudTimePicker Time="@ParseTimeSpan(_config.SleepTrainer.WakeTime)"
+                                                   TimeChanged="@(t => _config.SleepTrainer.WakeTime = FormatTimeSpan(t, _config.SleepTrainer.WakeTime))"
+                                                   Label="@L["Settings.SleepTrainer.WeekdayWakeTimeLabel"]"
+                                                   AmPm="@HouseholdContext.Is12Hour"
+                                                   Disabled="@(!_config.SleepTrainer.Enabled)"
+                                                   Variant="Variant.Outlined" />
                                 </MudItem>
                                 <MudItem xs="6">
-                                    <MudTextField @bind-Value="_config.SleepTrainer.WeekendNightStart"
-                                                  Label="@SleepTrainerUiStrings.WeekendNightStartLabel"
-                                                  InputType="InputType.Time"
-                                                  Immediate="true"
-                                                  Disabled="@(!_config.SleepTrainer.Enabled)"
-                                                  Variant="Variant.Outlined" />
+                                    <MudTimePicker Time="@ParseTimeSpan(_config.SleepTrainer.WeekendNightStart)"
+                                                   TimeChanged="@(t => _config.SleepTrainer.WeekendNightStart = FormatTimeSpan(t, _config.SleepTrainer.WeekendNightStart))"
+                                                   Label="@L["Settings.SleepTrainer.WeekendNightStartLabel"]"
+                                                   AmPm="@HouseholdContext.Is12Hour"
+                                                   Disabled="@(!_config.SleepTrainer.Enabled)"
+                                                   Variant="Variant.Outlined" />
                                 </MudItem>
                                 <MudItem xs="6">
-                                    <MudTextField @bind-Value="_config.SleepTrainer.WeekendWakeTime"
-                                                  Label="@SleepTrainerUiStrings.WeekendWakeTimeLabel"
-                                                  InputType="InputType.Time"
-                                                  Immediate="true"
-                                                  Disabled="@(!_config.SleepTrainer.Enabled)"
-                                                  Variant="Variant.Outlined" />
+                                    <MudTimePicker Time="@ParseTimeSpan(_config.SleepTrainer.WeekendWakeTime)"
+                                                   TimeChanged="@(t => _config.SleepTrainer.WeekendWakeTime = FormatTimeSpan(t, _config.SleepTrainer.WeekendWakeTime))"
+                                                   Label="@L["Settings.SleepTrainer.WeekendWakeTimeLabel"]"
+                                                   AmPm="@HouseholdContext.Is12Hour"
+                                                   Disabled="@(!_config.SleepTrainer.Enabled)"
+                                                   Variant="Variant.Outlined" />
                                 </MudItem>
                                 <MudItem xs="6">
                                     <MudNumericField T="int"
                                                      @bind-Value="_config.SleepTrainer.PreWakeMinutes"
-                                                     Label="@SleepTrainerUiStrings.PreWakeMinutesLabel"
-                                                     HelperText="@SleepTrainerUiStrings.PreWakeMinutesHelper"
+                                                     Label="@L["Settings.SleepTrainer.PreWakeMinutesLabel"]"
+                                                     HelperText="@L["Settings.SleepTrainer.PreWakeMinutesHelper"]"
                                                      Min="0"
                                                      Max="120"
                                                      Disabled="@(!_config.SleepTrainer.Enabled)"
@@ -96,7 +97,7 @@
                                 <MudItem xs="6">
                                     <MudNumericField T="int"
                                                      @bind-Value="_config.SleepTrainer.GreenDurationMinutes"
-                                                     Label="@SleepTrainerUiStrings.GreenDurationMinutesLabel"
+                                                     Label="@L["Settings.SleepTrainer.GreenDurationMinutesLabel"]"
                                                      Min="5"
                                                      Max="240"
                                                      Disabled="@(!_config.SleepTrainer.Enabled)"
@@ -116,33 +117,33 @@
                             <MudIcon Icon="@Icons.Material.Rounded.Palette" Color="Color.Primary" />
                         </CardHeaderAvatar>
                         <CardHeaderContent>
-                            <MudText Typo="Typo.h6">@SleepTrainerUiStrings.ColorsCardTitle</MudText>
-                            <MudText Typo="Typo.caption" Color="Color.Secondary">@SleepTrainerUiStrings.ColorsCardSubtitle</MudText>
+                            <MudText Typo="Typo.h6">@L["Settings.SleepTrainer.ColorsCardTitle"]</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Settings.SleepTrainer.ColorsCardSubtitle"]</MudText>
                         </CardHeaderContent>
                     </MudCardHeader>
                     <MudCardContent>
                         <MudStack Spacing="2">
                             <MudColorPicker @bind-Text="_config.SleepTrainer.NightColor"
-                                            Label="@SleepTrainerUiStrings.NightColorLabel"
+                                            Label="@L["Settings.SleepTrainer.NightColorLabel"]"
                                             ShowAlpha="false"
                                             Variant="Variant.Outlined"
                                             Disabled="@(!_config.SleepTrainer.Enabled)" />
 
                             <MudColorPicker @bind-Text="_config.SleepTrainer.PreWakeColor"
-                                            Label="@SleepTrainerUiStrings.PreWakeColorLabel"
+                                            Label="@L["Settings.SleepTrainer.PreWakeColorLabel"]"
                                             ShowAlpha="false"
                                             Variant="Variant.Outlined"
                                             Disabled="@(!_config.SleepTrainer.Enabled)" />
 
                             <MudColorPicker @bind-Text="_config.SleepTrainer.WakeColor"
-                                            Label="@SleepTrainerUiStrings.WakeColorLabel"
+                                            Label="@L["Settings.SleepTrainer.WakeColorLabel"]"
                                             ShowAlpha="false"
                                             Variant="Variant.Outlined"
                                             Disabled="@(!_config.SleepTrainer.Enabled)" />
 
                             <div>
                                 <div class="d-flex justify-space-between">
-                                    <MudText Typo="Typo.body2">@SleepTrainerUiStrings.NightBrightnessLabel</MudText>
+                                    <MudText Typo="Typo.body2">@L["Settings.SleepTrainer.NightBrightnessLabel"]</MudText>
                                     <MudText Typo="Typo.body2" Color="Color.Warning"><strong>@_config.SleepTrainer.NightBrightnessPercent %</strong></MudText>
                                 </div>
                                 <MudSlider T="int"
@@ -158,11 +159,11 @@
                                 <MudSwitch @bind-Value="_config.SleepTrainer.ShowClock"
                                            Color="Color.Primary"
                                            Disabled="@(!_config.SleepTrainer.Enabled)"
-                                           Label="@SleepTrainerUiStrings.ShowClockSwitchLabel" />
+                                           Label="@L["Settings.SleepTrainer.ShowClockSwitchLabel"]" />
                                 <MudSwitch @bind-Value="_config.SleepTrainer.ShowMascot"
                                            Color="Color.Primary"
                                            Disabled="@(!_config.SleepTrainer.Enabled)"
-                                           Label="@SleepTrainerUiStrings.ShowMascotSwitchLabel" />
+                                           Label="@L["Settings.SleepTrainer.ShowMascotSwitchLabel"]" />
                             </div>
                         </MudStack>
                     </MudCardContent>
@@ -177,8 +178,8 @@
                             <MudIcon Icon="@Icons.Material.Rounded.Visibility" Color="Color.Success" />
                         </CardHeaderAvatar>
                         <CardHeaderContent>
-                            <MudText Typo="Typo.h6">@SleepTrainerUiStrings.PreviewCardTitle</MudText>
-                            <MudText Typo="Typo.caption" Color="Color.Secondary">@SleepTrainerUiStrings.PreviewCardSubtitle</MudText>
+                            <MudText Typo="Typo.h6">@L["Settings.SleepTrainer.PreviewCardTitle"]</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Settings.SleepTrainer.PreviewCardSubtitle"]</MudText>
                         </CardHeaderContent>
                     </MudCardHeader>
                     <MudCardContent>
@@ -193,7 +194,7 @@
                                         }
                                         @if (_config.SleepTrainer.ShowClock)
                                         {
-                                            <div style="font-size: 2.2rem; font-weight: 700; color: #FFFDF8; margin-top: 6px;">@GetPreviewClock()</div>
+                                            <div style="font-size: 2.2rem; font-weight: 700; color: #FFFDF8; margin-top: 6px;">@LocaleTimeFormatter.FormatTime(GetPreviewClock(), HouseholdContext.TimeFormat, L.Culture)</div>
                                         }
                                         <div style="font-size: 1.05rem; font-weight: 600; color: #EBF2FF; margin-top: 6px;">
                                             @GetPreviewCaption()
@@ -207,17 +208,17 @@
                                         <MudButton Variant="@(_previewPhase == "night" ? Variant.Filled : Variant.Outlined)"
                                                    Color="Color.Warning"
                                                    OnClick="@(() => _previewPhase = "night")">
-                                            @SleepTrainerUiStrings.PreviewPhaseNight
+                                            @L["Settings.SleepTrainer.PreviewPhaseNight"]
                                         </MudButton>
                                         <MudButton Variant="@(_previewPhase == "pre_wake" ? Variant.Filled : Variant.Outlined)"
                                                    Color="Color.Info"
                                                    OnClick="@(() => _previewPhase = "pre_wake")">
-                                            @SleepTrainerUiStrings.PreviewPhasePreWake
+                                            @L["Settings.SleepTrainer.PreviewPhasePreWake"]
                                         </MudButton>
                                         <MudButton Variant="@(_previewPhase == "wake_ok" ? Variant.Filled : Variant.Outlined)"
                                                    Color="Color.Success"
                                                    OnClick="@(() => _previewPhase = "wake_ok")">
-                                            @SleepTrainerUiStrings.PreviewPhaseWakeOk
+                                            @L["Settings.SleepTrainer.PreviewPhaseWakeOk"]
                                         </MudButton>
                                     </MudButtonGroup>
 
@@ -227,14 +228,14 @@
                                                    StartIcon="@Icons.Material.Rounded.PlayArrow"
                                                    Disabled="@(!_device.IsOnline || _testingPreview)"
                                                    OnClick="TestOnBoxAsync">
-                                            @SleepTrainerUiStrings.TestOnBoxButton
+                                            @L["Settings.SleepTrainer.TestOnBoxButton"]
                                         </MudButton>
                                         <MudButton Variant="Variant.Outlined"
                                                    Color="Color.Default"
                                                    StartIcon="@Icons.Material.Rounded.Stop"
                                                    Disabled="@(!_device.IsOnline || _testingPreview)"
                                                    OnClick="StopPreviewOnBoxAsync">
-                                            @SleepTrainerUiStrings.StopPreviewOnBoxButton
+                                            @L["Settings.SleepTrainer.StopPreviewOnBoxButton"]
                                         </MudButton>
                                     </div>
                                 </MudStack>
@@ -252,7 +253,7 @@
                        StartIcon="@Icons.Material.Rounded.Save"
                        Disabled="_savingConfig"
                        OnClick="SaveConfigAsync">
-                @(_savingConfig ? SleepTrainerUiStrings.SavingButtonLabel : SleepTrainerUiStrings.SaveButtonLabel)
+                @(_savingConfig ? L["Settings.SleepTrainer.SavingButtonLabel"] : L["Settings.SleepTrainer.SaveButtonLabel"])
             </MudButton>
         </div>
     }
@@ -385,9 +386,9 @@
 
     private string GetPreviewCaption() => _previewPhase switch
     {
-        "pre_wake" => SleepTrainerUiStrings.PreviewPreWakeText,
-        "wake_ok" => SleepTrainerUiStrings.PreviewWakeText,
-        _ => SleepTrainerUiStrings.PreviewNightText
+        "pre_wake" => L["Settings.SleepTrainer.PreviewPreWakeText"],
+        "wake_ok" => L["Settings.SleepTrainer.PreviewWakeText"],
+        _ => L["Settings.SleepTrainer.PreviewNightText"]
     };
 
     private void ResetEventSubscription(Guid? householdId)
@@ -423,6 +424,21 @@
             StateHasChanged();
         });
     }
+
+    private static TimeSpan? ParseTimeSpan(string? hhmm)
+    {
+        if (!string.IsNullOrWhiteSpace(hhmm) &&
+            TimeOnly.TryParseExact(hhmm.Trim(), "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var t))
+        {
+            return t.ToTimeSpan();
+        }
+        return null;
+    }
+
+    private static string FormatTimeSpan(TimeSpan? time, string fallback)
+        => time.HasValue
+            ? TimeOnly.FromTimeSpan(time.Value).ToString("HH:mm", CultureInfo.InvariantCulture)
+            : fallback;
 
     public void Dispose()
     {

@@ -1,3 +1,4 @@
+using JukePI.Shared.Localization;
 using JukePI.WebApp.Auth;
 using JukePI.WebApp.Data.Entities;
 using JukePI.WebApp.Options;
@@ -96,6 +97,8 @@ public class AppDbContext : DbContext
         entity.Property(e => e.Email).IsRequired().HasMaxLength(320);
         entity.Property(e => e.DisplayName).IsRequired().HasMaxLength(200);
         entity.Property(e => e.IsAdmin).HasDefaultValue(false);
+        entity.Property(e => e.PreferredLanguage).HasMaxLength(16);
+        entity.Property(e => e.PreferredTimeFormat).HasMaxLength(8);
         entity.HasIndex(e => new { e.AuthProvider, e.AuthSubject }).IsUnique();
     }
 
@@ -117,6 +120,14 @@ public class AppDbContext : DbContext
         entity.HasKey(e => e.Id);
         entity.Property(e => e.Name).IsRequired().HasMaxLength(200);
         entity.Property(e => e.StorageQuotaBytes).HasDefaultValue(StorageOptions.DefaultQuota5GiB);
+        entity.Property(e => e.DefaultLanguage)
+            .IsRequired()
+            .HasMaxLength(16)
+            .HasDefaultValue(SupportedLanguages.LegacyDefaultLanguage);
+        entity.Property(e => e.TimeFormat)
+            .IsRequired()
+            .HasMaxLength(8)
+            .HasDefaultValue(TimeFormatMode.Default);
     }
 
     private static void ConfigureHouseholdMember(EntityTypeBuilder<HouseholdMember> entity)

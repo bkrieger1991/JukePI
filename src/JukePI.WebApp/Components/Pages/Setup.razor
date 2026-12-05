@@ -4,18 +4,22 @@
 @using Microsoft.Extensions.Options
 @inject IAuthProvider AuthProvider
 @inject ILocalAuthService LocalAuthService
+@inject ILocalizer L
 @inject IOptionsMonitor<AuthOptions> AuthOptionsMonitor
 @inject NavigationManager Navigation
 
-<PageTitle>@AuthUiStrings.SetupPageTitle</PageTitle>
+<PageTitle>@L["Auth.SetupPageTitle"]</PageTitle>
 
 <MudContainer MaxWidth="MaxWidth.ExtraSmall" Class="d-flex flex-column align-center justify-center py-12">
     <MudPaper Class="pa-8" Elevation="4" Style="width: 100%; border: 1px solid #2E374A;">
+        <div class="d-flex justify-end mb-2">
+            <LanguageSelectorPill />
+        </div>
         <div class="text-center mb-6">
             <img src="/icons/icon-192.png" alt="JukePI Logo" style="width: 64px; height: 64px; border-radius: 14px;" class="mb-3" />
-            <MudText Typo="Typo.h5" Style="font-weight: 700;">@AuthUiStrings.SetupHeading</MudText>
+            <MudText Typo="Typo.h5" Style="font-weight: 700;">@L["Auth.SetupHeading"]</MudText>
             <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-2">
-                @AuthUiStrings.SetupIntro
+                @L["Auth.SetupIntro"]
             </MudText>
         </div>
 
@@ -29,11 +33,12 @@
         <form method="post" action="/account/setup">
             <AntiforgeryToken />
             <input type="hidden" name="returnUrl" value="@SafeReturnUrl" />
+            <input type="hidden" name="language" value="@L.Language" />
 
             <MudStack Spacing="3">
                 <div>
                     <label class="mud-typography mud-typography-caption d-block mb-1" for="setup-username">
-                        @AuthUiStrings.FieldUsernameOrEmail
+                        @L["Auth.FieldUsernameOrEmail"]
                     </label>
                     <input id="setup-username"
                            name="username"
@@ -41,13 +46,13 @@
                            required
                            maxlength="320"
                            autocomplete="username"
-                           placeholder="eltern@beispiel.de"
+                           placeholder="@L["Auth.PlaceholderEmail"]"
                            style="width: 100%; padding: 10px 12px; border-radius: 6px; border: 1px solid #2E374A; background: #12151C; color: #F5F7FA;" />
                 </div>
 
                 <div>
                     <label class="mud-typography mud-typography-caption d-block mb-1" for="setup-displayname">
-                        @AuthUiStrings.FieldDisplayName
+                        @L["Auth.FieldDisplayName"]
                     </label>
                     <input id="setup-displayname"
                            name="displayName"
@@ -55,25 +60,25 @@
                            required
                            maxlength="200"
                            autocomplete="name"
-                           placeholder="Mama / Papa"
+                           placeholder="@L["Auth.PlaceholderDisplayName"]"
                            style="width: 100%; padding: 10px 12px; border-radius: 6px; border: 1px solid #2E374A; background: #12151C; color: #F5F7FA;" />
                 </div>
 
                 <div>
                     <label class="mud-typography mud-typography-caption d-block mb-1" for="setup-household">
-                        @AuthUiStrings.FieldHouseholdName
+                        @L["Auth.FieldHouseholdName"]
                     </label>
                     <input id="setup-household"
                            name="householdName"
                            type="text"
                            maxlength="200"
-                           placeholder="Unser Haushalt"
+                           placeholder="@L["Auth.PlaceholderHousehold"]"
                            style="width: 100%; padding: 10px 12px; border-radius: 6px; border: 1px solid #2E374A; background: #12151C; color: #F5F7FA;" />
                 </div>
 
                 <div>
                     <label class="mud-typography mud-typography-caption d-block mb-1" for="setup-password">
-                        @AuthUiStrings.FieldPassword (mind. @_minPasswordLength Zeichen)
+                        @L.Format("Auth.FieldPasswordMinHint", _minPasswordLength)
                     </label>
                     <input id="setup-password"
                            name="password"
@@ -86,7 +91,7 @@
 
                 <div>
                     <label class="mud-typography mud-typography-caption d-block mb-1" for="setup-confirm">
-                        @AuthUiStrings.FieldPasswordConfirm
+                        @L["Auth.FieldPasswordConfirm"]
                     </label>
                     <input id="setup-confirm"
                            name="confirmPassword"
@@ -100,7 +105,7 @@
                 <button type="submit"
                         class="mud-button-root mud-button mud-button-filled mud-button-filled-primary mud-button-filled-size-large mud-width-full mt-2"
                         style="width: 100%; padding: 12px; font-weight: 600;">
-                    @AuthUiStrings.StartSetupButton
+                    @L["Auth.StartSetupButton"]
                 </button>
             </MudStack>
         </form>

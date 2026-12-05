@@ -24,7 +24,7 @@
                     <Image Source="{Binding PairingQrBitmap}"
                            IsVisible="{Binding PairingQrBitmap, Converter={x:Static ObjectConverters.IsNotNull}}"
                            Stretch="Uniform" />
-                    <TextBlock Text="QR wird geladen …"
+                    <TextBlock Text="{Binding L[Pairing.QrLoading]}"
                                IsVisible="{Binding PairingQrBitmap, Converter={x:Static ObjectConverters.IsNull}}"
                                Foreground="#4A5568"
                                FontSize="16"
@@ -39,12 +39,12 @@
                         VerticalAlignment="Center"
                         Spacing="14"
                         Margin="8,0,0,0">
-                <TextBlock Text="JukePI koppeln"
+                <TextBlock Text="{Binding L[Pairing.Title]}"
                            FontSize="34"
                            FontWeight="Bold"
                            Foreground="#FFFFFF" />
 
-                <TextBlock Text="QR-Code scannen oder Code in der App eingeben:"
+                <TextBlock Text="{Binding L[Pairing.Instruction]}"
                            FontSize="17"
                            Foreground="#B9C5DC"
                            TextWrapping="Wrap" />
@@ -72,12 +72,13 @@
                            MinHeight="40" />
 
                 <Button Classes="touch-btn"
-                        Width="344" Height="64"
+                        MinWidth="240" Height="64"
+                        Padding="24,0"
                         HorizontalAlignment="Left"
                         Background="#2B7DE9"
                         Foreground="#FFFFFF"
                         FontSize="20"
-                        Content="↻  Neuen Code"
+                        Content="{Binding L[Pairing.NewCodeButton]}"
                         Command="{Binding RequestNewPairingCodeCommand}" />
             </StackPanel>
         </Grid>

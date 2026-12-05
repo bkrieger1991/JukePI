@@ -1,9 +1,11 @@
 using System.Net.Http;
 using System.Windows;
+using JukePI.DesktopImporter.Core.Localization;
 using JukePI.DesktopImporter.Core.Providers;
 using JukePI.DesktopImporter.Core.Services;
 using JukePI.DesktopImporter.ViewModels;
 using JukePI.DesktopImporter.Views;
+using JukePI.Shared.Localization;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace JukePI.DesktopImporter;
@@ -38,6 +40,9 @@ public partial class App : Application
             Timeout = TimeSpan.FromMinutes(10)
         });
 
+        services.AddSingleton<IImporterPreferencesStore>(_ => new ImporterPreferencesStore());
+        services.AddSingleton<ImporterTranslationSource>();
+        services.AddSingleton<ILocalizer>(sp => sp.GetRequiredService<ImporterTranslationSource>());
         services.AddSingleton<ISecretStore>(_ => new SecretStore());
         services.AddSingleton<ICloudTransportClient, CloudTransportClient>();
         services.AddSingleton<IReplayGainService, ReplayGainService>();

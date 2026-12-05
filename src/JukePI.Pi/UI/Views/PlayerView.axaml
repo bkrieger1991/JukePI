@@ -44,7 +44,7 @@
                                 <TextBlock Text="📻"
                                            FontSize="84"
                                            HorizontalAlignment="Center" />
-                                <TextBlock Text="WEBRADIO"
+                                <TextBlock Text="{Binding L[Player.WebradioLabel]}"
                                            FontSize="22"
                                            FontWeight="Bold"
                                            LetterSpacing="3"
@@ -60,7 +60,7 @@
                                 <TextBlock Text="💿"
                                            FontSize="76"
                                            HorizontalAlignment="Center" />
-                                <TextBlock Text="Kein Cover"
+                                <TextBlock Text="{Binding L[Player.NoCover]}"
                                            FontSize="20"
                                            FontWeight="SemiBold"
                                            Foreground="#7E8CA4"
@@ -75,7 +75,8 @@
             <Grid Width="340" ColumnDefinitions="Auto,*">
                 <Button Grid.Column="0"
                         Classes="touch-btn"
-                        Width="154" Height="60"
+                        MinWidth="140" Height="60"
+                        Padding="14,0"
                         Margin="0,0,10,0"
                         IsVisible="{Binding CanReturnToBrowser}"
                         Background="{Binding AmbientCardBrush}"
@@ -83,12 +84,16 @@
                         BorderThickness="1.5"
                         Foreground="#EEF4FF"
                         FontSize="17"
-                        Content="{x:Static ui:PiUiStrings.BrowserBackButton}"
-                        Command="{Binding ReturnToLibraryBrowserCommand}" />
+                        Command="{Binding ReturnToLibraryBrowserCommand}">
+                    <TextBlock Text="{Binding L[Player.BrowserBackButton]}"
+                               TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center" />
+                </Button>
 
                 <Button Grid.Column="1"
                         Classes="touch-btn"
-                        Height="60"
+                        MinWidth="60" Height="60"
+                        Padding="12,0"
                         HorizontalAlignment="Stretch"
                         IsVisible="{Binding CanOpenTrackList}"
                         Background="{Binding AmbientCardBrush}"
@@ -96,8 +101,12 @@
                         BorderThickness="1.5"
                         Foreground="#EEF4FF"
                         FontSize="18"
-                        Content="{Binding TrackListButtonText}"
-                        Command="{Binding OpenTrackListCommand}" />
+                        Command="{Binding OpenTrackListCommand}">
+                    <TextBlock Text="{Binding TrackListButtonText}"
+                               TextTrimming="CharacterEllipsis"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center" />
+                </Button>
             </Grid>
         </StackPanel>
 
@@ -177,7 +186,7 @@
                                 Background="#008CFF"
                                 Foreground="#FFFFFF"
                                 FontSize="15"
-                                Content="↻  Nochmal versuchen"
+                                Content="{Binding L[Player.RetryRadio]}"
                                 Command="{Binding RetryRadioCommand}" />
                     </StackPanel>
                 </Border>

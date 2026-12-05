@@ -1,20 +1,21 @@
 @using JukePI.WebApp.Options
 @inject IAuthProvider AuthProvider
 @inject ILocalAuthService LocalAuthService
+@inject ILocalizer L
 @inject NavigationManager Navigation
 
 <MudContainer MaxWidth="MaxWidth.ExtraSmall" Class="d-flex flex-column align-center justify-center py-16">
     <MudPaper Class="pa-8 text-center" Elevation="4" Style="width: 100%; border: 1px solid #2E374A;">
         <img src="/icons/icon-192.png" alt="JukePI Logo" style="width: 72px; height: 72px; border-radius: 16px;" class="mb-4" />
-        <MudText Typo="Typo.h5" Class="mb-2">JukePI</MudText>
+        <MudText Typo="Typo.h5" Class="mb-2">@L["LoginPrompt.Title"]</MudText>
         <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-6">
             @if (_needsSetup)
             {
-                @AuthUiStrings.SetupIntro
+                @L["Auth.SetupIntro"]
             }
             else
             {
-                <span>Bitte melde dich an, um deine JukePI, Mediathek, Wecker und Durchsagen zu verwalten.</span>
+                @L["LoginPrompt.Subtitle"]
             }
         </MudText>
         <MudButton OnClick="NavigateToAuth"
@@ -23,7 +24,7 @@
                    FullWidth="true"
                    Size="Size.Large"
                    StartIcon="@Icons.Material.Rounded.Login">
-            @(_needsSetup ? AuthUiStrings.StartSetupButton : AuthUiStrings.LoginButton)
+            @(_needsSetup ? L["Auth.StartSetupButton"] : L["LoginPrompt.SignInButton"])
         </MudButton>
     </MudPaper>
 </MudContainer>

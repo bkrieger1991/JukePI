@@ -1,3 +1,4 @@
+using JukePI.Shared.Localization;
 using JukePI.WebApp.Auth;
 using JukePI.WebApp.Options;
 
@@ -11,6 +12,8 @@ public sealed class User
     public string Email { get; set; } = string.Empty;
     public string DisplayName { get; set; } = string.Empty;
     public bool IsAdmin { get; set; }
+    public string? PreferredLanguage { get; set; }
+    public string? PreferredTimeFormat { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
     public LocalCredential? LocalCredential { get; set; }
@@ -34,6 +37,8 @@ public sealed class Household
     public Guid Id { get; set; } = Guid.CreateVersion7();
     public required string Name { get; set; }
     public long StorageQuotaBytes { get; set; } = StorageOptions.DefaultQuota5GiB;
+    public string DefaultLanguage { get; set; } = SupportedLanguages.LegacyDefaultLanguage;
+    public string TimeFormat { get; set; } = TimeFormatMode.Default;
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
     public ICollection<HouseholdMember> Members { get; set; } = new List<HouseholdMember>();

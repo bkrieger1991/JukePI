@@ -43,13 +43,15 @@ public sealed partial class RfidSimulatorViewModel : ObservableObject, IDisposab
     private readonly IPlaybackBackend _playbackBackend;
     private readonly DispatcherTimer? _statusTimer;
 
+    public PiTranslationSource L { get; }
     public ObservableCollection<SimulatedCardViewModel> Cards { get; } = [];
 
     [ObservableProperty] private string _customTagId = string.Empty;
-    [ObservableProperty] private string _activeTagDisplay = "Kein Tag aufgelegt";
+    [ObservableProperty] private string _activeTagDisplay = string.Empty;
     [ObservableProperty] private IBrush _activeTagBrush = new SolidColorBrush(Color.FromRgb(155, 168, 192));
     [ObservableProperty] private string _readerStatusText = string.Empty;
     [ObservableProperty] private string _musicDirPath = string.Empty;
+    [ObservableProperty] private string _musicDirDisplay = string.Empty;
     [ObservableProperty] private bool _hasNoAssignedCards;
     [ObservableProperty] private bool _useInstantMode;
 
@@ -66,7 +68,11 @@ public sealed partial class RfidSimulatorViewModel : ObservableObject, IDisposab
         _rfidService = rfidService;
         _simulatedReader = simulatedReader;
         _playbackBackend = playbackBackend;
+        L = stateMachine.Translations;
         MusicDirPath = libraryScanner.MusicDir;
+        MusicDirDisplay = L.Format("Simulator.MusicDirLabel", MusicDirPath);
+
+        L.LocaleChanged += OnLocaleChanged;
 
         ReloadCards();
         RefreshStatus();
@@ -79,27 +85,33 @@ public sealed partial class RfidSimulatorViewModel : ObservableObject, IDisposab
         }
     }
 
+    private void OnLocaleChanged()
+    {
+        MusicDirDisplay = L.Format("Simulator.MusicDirLabel", MusicDirPath);
+        ReloadCards();
+    }
+
     public void ReloadCards()
     {
         Cards.Clear();
         var entries = _libraryScanner.GetLibraryEntries()
             .Where(a => a.Assigned)
-            .OrderBy(a => a.Titel, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(a => a.Titel, StringComparer.Create(L.Culture, ignoreCase: true))
             .ToList();
 
         for (var i = 0; i < entries.Count; i++)
         {
             var album = entries[i];
             var badge = album.IsRadio
-                ? "Webradio"
-                : (album.Audiobook ? "Hörbuch" : "Album");
+                ? L["Simulator.BadgeWebradio"]
+                : (album.Audiobook ? L["Browser.BadgeAudiobook"] : L["Browser.BadgeAlbum"]);
 
             Cards.Add(new SimulatedCardViewModel
             {
                 Index = i + 1,
                 TagId = album.TagId,
                 Titel = string.IsNullOrWhiteSpace(album.Titel) ? Path.GetFileName(album.Path) : album.Titel,
-                Interpret = string.IsNullOrWhiteSpace(album.Interpret) ? "Unbekannt" : album.Interpret,
+                Interpret = string.IsNullOrWhiteSpace(album.Interpret) ? L["Common.UnknownArtist"] : album.Interpret,
                 TypeBadge = badge
             });
         }
@@ -115,18 +127,19 @@ public sealed partial class RfidSimulatorViewModel : ObservableObject, IDisposab
 
         if (!string.IsNullOrEmpty(currentUid))
         {
-            var suffix = presentInService ? " (erkannt)" : " (wird gelesen …)";
-            ActiveTagDisplay = $"Aktiv: {currentUid}{suffix}";
+            ActiveTagDisplay = presentInService
+                ? L.Format("Simulator.ActiveTagDetected", currentUid)
+                : L.Format("Simulator.ActiveTagReading", currentUid);
             ActiveTagBrush = new SolidColorBrush(Color.FromRgb(0, 230, 140));
         }
         else if (presentInService)
         {
-            ActiveTagDisplay = $"Debounce läuft ({_rfidService.CurrentTagId}) …";
+            ActiveTagDisplay = L.Format("Simulator.DebounceRunning", _rfidService.CurrentTagId);
             ActiveTagBrush = new SolidColorBrush(Color.FromRgb(255, 185, 60));
         }
         else
         {
-            ActiveTagDisplay = "Kein Tag aufgelegt";
+            ActiveTagDisplay = L["Simulator.NoTagPlaced"];
             ActiveTagBrush = new SolidColorBrush(Color.FromRgb(155, 168, 192));
         }
 
@@ -137,11 +150,11 @@ public sealed partial class RfidSimulatorViewModel : ObservableObject, IDisposab
         }
 
         var backendStatus = _playbackBackend.IsRunning
-            ? $"{_playbackBackend.BackendName} aktiv"
-            : $"{_playbackBackend.BackendName} nicht gestartet (UI-Testmodus)";
+            ? L.Format("Simulator.BackendActive", _playbackBackend.BackendName)
+            : L.Format("Simulator.BackendNotStarted", _playbackBackend.BackendName);
         var readerMode = _simulatedReader is not null && !UseInstantMode
-            ? "SimulatedRfidReader (1,2s Debounce aktiv)"
-            : "Direktmodus (ohne Debounce)";
+            ? L["Simulator.ReaderModeSimulated"]
+            : L["Simulator.ReaderModeDirect"];
         ReaderStatusText = $"{readerMode} • {backendStatus}";
     }
 
@@ -225,7 +238,7 @@ public sealed partial class RfidSimulatorViewModel : ObservableObject, IDisposab
         {
             var chime = _stateMachine.AnnouncementManager.EnsureChimeFile();
             _stateMachine.TriggerAnnouncement(
-                text: "Essen ist fertig! (Dev-Simulation)",
+                text: L["Simulator.SampleAnnouncementText"],
                 icon: "🍽️",
                 audioFiles: [chime]);
         }
@@ -249,7 +262,7 @@ public sealed partial class RfidSimulatorViewModel : ObservableObject, IDisposab
                     new AlarmEntry
                     {
                         Id = "dev-test-alarm",
-                        Label = "Dev Testwecker",
+                        Label = L["Simulator.SampleAlarmLabel"],
                         Enabled = false,
                         Time = "07:00",
                         TargetVolume = 45,
@@ -272,6 +285,7 @@ public sealed partial class RfidSimulatorViewModel : ObservableObject, IDisposab
 
     public void Dispose()
     {
+        L.LocaleChanged -= OnLocaleChanged;
         _statusTimer?.Stop();
     }
 }

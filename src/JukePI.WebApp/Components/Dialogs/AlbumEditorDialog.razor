@@ -2,6 +2,7 @@
 @using JukePI.WebApp.Media
 @using JukePI.WebApp.Services
 @inject ILibraryService LibraryService
+@inject ILocalizer L
 @inject ISnackbar Snackbar
 
 <MudDialog>
@@ -9,7 +10,7 @@
         <div class="d-flex align-center gap-2">
             <MudIcon Icon="@(Album.MediaType == AlbumMediaType.Radio ? Icons.Material.Rounded.Radio : (Album.MediaType == AlbumMediaType.Spotify ? Icons.Material.Rounded.MusicNote : Icons.Material.Rounded.Album))"
                      Color="@(Album.MediaType == AlbumMediaType.Spotify ? Color.Success : Color.Primary)" />
-            <MudText Typo="Typo.h6">Album bearbeiten</MudText>
+            <MudText Typo="Typo.h6">@L["Library.DialogEditTitle"]</MudText>
         </div>
     </TitleContent>
     <DialogContent>
@@ -36,9 +37,9 @@
                     }
                 </div>
                 <MudStack Spacing="1">
-                    <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">Album-Cover</MudText>
+                    <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">@L["Dialogs.AlbumCoverHeading"]</MudText>
                     <MudText Typo="Typo.caption" Color="Color.Secondary">
-                        Wird automatisch quadratisch zugeschnitten und auf deine Boxen übertragen.
+                        @L["Dialogs.AlbumCoverHint"]
                     </MudText>
                     <div class="mt-1">
                         <InputFile id="@_coverInputId"
@@ -53,7 +54,7 @@
                                    Size="Size.Small"
                                    StartIcon="@Icons.Material.Rounded.Image"
                                    Disabled="_uploadingCover">
-                            @(_uploadingCover ? "Wird verarbeitet …" : "Cover hochladen / ändern")
+                            @(_uploadingCover ? L["Settings.Backgrounds.ProcessingButton"] : L["Dialogs.UploadChangeCoverButton"])
                         </MudButton>
                     </div>
                 </MudStack>
@@ -63,14 +64,14 @@
 
             <MudTextField T="string"
                           @bind-Value="_title"
-                          Label="Titel"
+                          Label="@L["Spotify.TitleLabel"]"
                           Variant="Variant.Outlined"
                           Required="true"
                           MaxLength="300" />
 
             <MudTextField T="string"
                           @bind-Value="_artist"
-                          Label="@(Album.MediaType == AlbumMediaType.Radio ? "Untertitel / Senderinfo" : (Album.MediaType == AlbumMediaType.Spotify ? "Interpret / Ersteller" : "Interpret / Autor"))"
+                          Label="@(Album.MediaType == AlbumMediaType.Radio ? L["Dialogs.RadioSubtitleLabel"] : (Album.MediaType == AlbumMediaType.Spotify ? L["Spotify.ArtistLabel"] : L["Upload.ArtistLabel"]))"
                           Variant="Variant.Outlined"
                           MaxLength="300" />
 
@@ -78,7 +79,7 @@
             {
                 <MudTextField T="string"
                               @bind-Value="_spotifyUri"
-                              Label="@SpotifyUiStrings.LinkFieldLabel"
+                              Label="@L["Spotify.LinkFieldLabel"]"
                               Variant="Variant.Outlined"
                               MaxLength="256" />
             }
@@ -86,13 +87,13 @@
             {
                 <MudDivider />
                 <div class="d-flex align-center justify-space-between">
-                    <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">Radiosender (@_stations.Count)</MudText>
+                    <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">@L.Format("Dialogs.RadioStationsHeading", _stations.Count)</MudText>
                     <MudButton Size="Size.Small"
                                Variant="Variant.Outlined"
                                Color="Color.Primary"
                                StartIcon="@Icons.Material.Rounded.Add"
                                OnClick="AddStation">
-                        Sender hinzufügen
+                        @L["Radio.AddStationButton"]
                     </MudButton>
                 </div>
 
@@ -103,7 +104,7 @@
                     <MudPaper Class="pa-3" Elevation="0" Style="border: 1px solid #2E374A; background: #1B202B;">
                         <MudStack Spacing="2">
                             <div class="d-flex align-center justify-space-between">
-                                <MudText Typo="Typo.caption" Color="Color.Secondary">Sender @(idx + 1)</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">@L.Format("Radio.StationIndex", idx + 1)</MudText>
                                 @if (_stations.Count > 1)
                                 {
                                     <MudIconButton Icon="@Icons.Material.Rounded.DeleteOutline"
@@ -112,9 +113,9 @@
                                                    OnClick="@(() => _stations.RemoveAt(idx))" />
                                 }
                             </div>
-                            <MudTextField T="string" @bind-Value="station.Name" Label="Sendername" Variant="Variant.Outlined" Margin="Margin.Dense" />
-                            <MudTextField T="string" @bind-Value="station.StreamUrl" Label="Stream-Adresse (URL)" Variant="Variant.Outlined" Margin="Margin.Dense" />
-                            <MudTextField T="string" @bind-Value="station.Subtitle" Label="Untertitel (optional)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            <MudTextField T="string" @bind-Value="station.Name" Label="@L["Radio.StationNameLabel"]" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            <MudTextField T="string" @bind-Value="station.StreamUrl" Label="@L["Radio.StationUrlLabel"]" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            <MudTextField T="string" @bind-Value="station.Subtitle" Label="@L["Radio.TileArtistLabel"]" Variant="Variant.Outlined" Margin="Margin.Dense" />
                         </MudStack>
                     </MudPaper>
                 }
@@ -124,13 +125,13 @@
                 <MudSwitch T="bool"
                            @bind-Value="_audiobook"
                            Color="Color.Secondary"
-                           Label="Hörbuch (merkt sich die letzte Stelle)" />
+                           Label="@L["Upload.AudiobookSwitch"]" />
 
                 @if (_tracks.Count > 0)
                 {
                     <MudDivider />
                     <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">
-                        Titel / Kapitel (@_tracks.Count)
+                        @L.Format("Dialogs.TracksChaptersHeading", _tracks.Count)
                     </MudText>
                     <div style="max-height: 280px; overflow-y: auto; padding-right: 4px;">
                         <TrackListEditor Tracks="_tracks" />
@@ -140,12 +141,12 @@
         </MudStack>
     </DialogContent>
     <DialogActions>
-        <MudButton Variant="Variant.Text" OnClick="Cancel" Disabled="_saving">Abbrechen</MudButton>
+        <MudButton Variant="Variant.Text" OnClick="Cancel" Disabled="_saving">@L["Common.Cancel"]</MudButton>
         <MudButton Variant="Variant.Filled"
                    Color="Color.Primary"
                    Disabled="@(_saving || _uploadingCover || string.IsNullOrWhiteSpace(_title))"
                    OnClick="SaveAsync">
-            @(_saving ? "Speichert …" : "Speichern")
+            @(_saving ? L["Common.Saving"] : L["Common.Save"])
         </MudButton>
     </DialogActions>
 </MudDialog>
@@ -190,7 +191,7 @@
 
     private void AddStation()
     {
-        _stations.Add(new RadioStationDto { Name = $"Sender {_stations.Count + 1}" });
+        _stations.Add(new RadioStationDto { Name = L.Format("Radio.StationIndex", _stations.Count + 1) });
     }
 
     private async Task OnCoverInputChangedAsync(InputFileChangeEventArgs e)
@@ -219,7 +220,7 @@
         }
         catch (IOException)
         {
-            _error = "Die Cover-Datei ist zu groß (maximal 10 MB erlaubt).";
+            _error = L["Radio.CoverTooLargeToast"];
         }
         finally
         {

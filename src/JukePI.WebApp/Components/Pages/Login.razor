@@ -4,18 +4,22 @@
 @using Microsoft.Extensions.Options
 @inject IAuthProvider AuthProvider
 @inject ILocalAuthService LocalAuthService
+@inject ILocalizer L
 @inject IOptionsMonitor<AuthOptions> AuthOptionsMonitor
 @inject NavigationManager Navigation
 
-<PageTitle>@AuthUiStrings.LoginPageTitle</PageTitle>
+<PageTitle>@L["Auth.LoginPageTitle"]</PageTitle>
 
 <MudContainer MaxWidth="MaxWidth.ExtraSmall" Class="d-flex flex-column align-center justify-center py-12">
     <MudPaper Class="pa-8" Elevation="4" Style="width: 100%; border: 1px solid #2E374A;">
+        <div class="d-flex justify-end mb-2">
+            <LanguageSelectorPill />
+        </div>
         <div class="text-center mb-6">
             <img src="/icons/icon-192.png" alt="JukePI Logo" style="width: 64px; height: 64px; border-radius: 14px;" class="mb-3" />
-            <MudText Typo="Typo.h5" Style="font-weight: 700;">@AuthUiStrings.LoginHeading</MudText>
+            <MudText Typo="Typo.h5" Style="font-weight: 700;">@L["Auth.LoginHeading"]</MudText>
             <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-2">
-                @AuthUiStrings.LoginIntro
+                @L["Auth.LoginIntro"]
             </MudText>
         </div>
 
@@ -33,7 +37,7 @@
             <MudStack Spacing="3">
                 <div>
                     <label class="mud-typography mud-typography-caption d-block mb-1" for="login-username">
-                        @AuthUiStrings.FieldUsernameOrEmail
+                        @L["Auth.FieldUsernameOrEmail"]
                     </label>
                     <input id="login-username"
                            name="username"
@@ -46,7 +50,7 @@
 
                 <div>
                     <label class="mud-typography mud-typography-caption d-block mb-1" for="login-password">
-                        @AuthUiStrings.FieldPassword
+                        @L["Auth.FieldPassword"]
                     </label>
                     <input id="login-password"
                            name="password"
@@ -59,7 +63,7 @@
                 <button type="submit"
                         class="mud-button-root mud-button mud-button-filled mud-button-filled-primary mud-button-filled-size-large mud-width-full mt-2"
                         style="width: 100%; padding: 12px; font-weight: 600;">
-                    @AuthUiStrings.LoginButton
+                    @L["Auth.LoginButton"]
                 </button>
             </MudStack>
         </form>
@@ -67,7 +71,7 @@
         @if (_allowRegistration)
         {
             <div class="text-center mt-4">
-                <MudLink Href="/register" Typo="Typo.body2">@AuthUiStrings.RegisterLinkText</MudLink>
+                <MudLink Href="/register" Typo="Typo.body2">@L["Auth.RegisterLinkText"]</MudLink>
             </div>
         }
     </MudPaper>

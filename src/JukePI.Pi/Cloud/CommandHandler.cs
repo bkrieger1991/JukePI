@@ -37,9 +37,7 @@ public sealed partial class CommandHandler
     private static partial Regex ContentDispositionFilenameRegex();
 
     private const string GoLibrespotBinaryPath = "/usr/local/bin/go-librespot";
-    private const string PiperBinaryPath = "/opt/piper/piper";
     private const string SpotifyEnsureMigrationScript = "001_ensure_spotify_if_enabled.sh";
-    private const string PiperEnsureMigrationScript = "002_ensure_piper_if_enabled.sh";
 
     private readonly Action<string[]> _systemExecutor;
     private readonly Func<HttpClient> _httpClientFactory;
@@ -321,8 +319,6 @@ public sealed partial class CommandHandler
 
     private void TriggerOnDemandComponentsIfNeeded(DeviceConfigDto cfg)
     {
-        var appDir = _appDirProvider();
-
         if (cfg.Spotify.Enabled && !_fileExistsProvider(GoLibrespotBinaryPath))
         {
             ScheduleOnDemandMigration(SpotifyEnsureMigrationScript, onApplied: () =>
@@ -330,33 +326,6 @@ public sealed partial class CommandHandler
                 StateMachine.ApplyConfigChanges(null);
                 EmitStatusSnapshot();
             });
-        }
-
-        if (cfg.Announcement.Enabled &&
-            string.Equals(cfg.Announcement.TtsEngine, "piper", StringComparison.OrdinalIgnoreCase) &&
-            (!_fileExistsProvider(PiperBinaryPath) || !HasPiperModel(cfg.Announcement.PiperModel, appDir)))
-        {
-            ScheduleOnDemandMigration(PiperEnsureMigrationScript, onApplied: EmitStatusSnapshot);
-        }
-    }
-
-    private bool HasPiperModel(string? configuredModelPath, string appDir)
-    {
-        if (!string.IsNullOrWhiteSpace(configuredModelPath) && _fileExistsProvider(configuredModelPath))
-            return true;
-
-        var piperDir = Path.Combine(appDir, "assets", "piper");
-        if (!Directory.Exists(piperDir))
-            return false;
-
-        try
-        {
-            return Directory.EnumerateFiles(piperDir, "*.onnx", SearchOption.TopDirectoryOnly)
-                .Any(path => _fileExistsProvider(path) && new FileInfo(path).Length > 0);
-        }
-        catch
-        {
-            return false;
         }
     }
 
@@ -433,10 +402,7 @@ public sealed partial class CommandHandler
             text: text,
             icon: icon,
             chimeEnabled: cfg.Announcement.ChimeEnabled,
-            presetId: presetId,
-            ttsEngine: cfg.Announcement.TtsEngine,
-            piperModel: cfg.Announcement.PiperModel,
-            piperLengthScale: cfg.Announcement.PiperLengthScale);
+            presetId: presetId);
 
         try
         {
@@ -447,7 +413,7 @@ public sealed partial class CommandHandler
                 resumePlayback,
                 prepared.CleanupPaths);
             EmitStatusSnapshot();
-            return new { announcement = status, tts_backend = prepared.TtsBackend, source = prepared.Source };
+            return new { announcement = status, source = prepared.Source };
         }
         catch
         {

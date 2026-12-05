@@ -1,0 +1,176 @@
+{
+  "Common": {
+    "Unknown": "unknown",
+    "UnknownArtist": "Unknown",
+    "Back": "✕  Back",
+    "Close": "Close",
+    "Cancel": "Cancel"
+  },
+  "Idle": {
+    "Caption": "Place an album on the box...",
+    "FallbackTitle": "JukePI ready!",
+    "BedtimeCaption": "Good night! Time to sleep.",
+    "BedtimeTitle": "Bedtime"
+  },
+  "Player": {
+    "WebradioLabel": "WEBRADIO",
+    "NoCover": "No cover",
+    "BrowserBackButton": "←  Library",
+    "RetryRadio": "↻  Try again",
+    "SubtitleMultiStation": "Station {0} of {1} • {2}",
+    "SubtitleWebradio": "Webradio: {0}",
+    "SubtitleSpotify": "Spotify: {0}",
+    "SubtitleAlbum": "Album: {0}",
+    "KindStation": "Stations",
+    "KindChapter": "Chapters",
+    "KindTrack": "Tracks",
+    "TrackListButton": "≡ {0} ({1} / {2})",
+    "TrackListButtonDefault": "≡ Tracks",
+    "VolumeLabel": "Vol: {0}%",
+    "StatusPaused": "❚❚ PAUSED",
+    "StatusPlaying": "● PLAYING",
+    "StatusGrace": "❚❚ PAUSED (Tile missing - {0}s)",
+    "StatusRadioLive": "● LIVE",
+    "StatusRadioConnecting": "◌ CONNECTING…",
+    "StatusRadioError": "⚠ NO CONNECTION",
+    "TrackFallbackTitle": "Track {0}"
+  },
+  "Browser": {
+    "Title": "Library",
+    "FilterAll": "All",
+    "FilterAlbums": "Albums",
+    "FilterAudiobooks": "Audiobooks",
+    "FilterRadio": "Radio",
+    "FilterSpotify": "Spotify",
+    "EmptyLibrary": "No content on the box yet.",
+    "EmptyFilter": "No content in this category.",
+    "BadgeAlbum": "Album",
+    "BadgeAudiobook": "Audiobook",
+    "BadgeRadio": "Radio",
+    "BadgeSpotify": "Spotify"
+  },
+  "Pairing": {
+    "Title": "Pair JukePI",
+    "Instruction": "Scan the QR code or enter the code in the app:",
+    "QrLoading": "Loading QR …",
+    "NewCodeButton": "↻  New Code",
+    "StatusConnecting": "Connecting to cloud server …",
+    "StatusWaiting": "Waiting for confirmation in the app …",
+    "StatusExpired": "Code expired. Tap 'New Code'.",
+    "StatusError": "Cloud unreachable. Retrying …",
+    "StatusClaimed": "Device paired! Connecting …"
+  },
+  "UnknownTag": {
+    "Title": "New NFC chip!",
+    "Instruction": "Copy this ID into your album.json:"
+  },
+  "Error": {
+    "Title": "Oops! Something went wrong.",
+    "DefaultDetail": "Please ask Mom or Dad.",
+    "RadioDisabled": "Webradio is currently turned off.",
+    "RadioNoStream": "No valid livestream configured.",
+    "RadioInvalidUrl": "Invalid stream address.",
+    "RadioOffline": "Station is unavailable or no Wi-Fi.",
+    "SpotifyDisabled": "Spotify is turned off in settings.",
+    "SpotifyNotLinked": "Spotify is not connected to an account yet. Please connect in the app.",
+    "SpotifyOffline": "Spotify could not be started. Is there an internet connection?"
+  },
+  "Alarm": {
+    "DefaultBadge": "⏰ Alarm",
+    "ChimeFallbackNotice": "🔔 Gentle wake-up chime active",
+    "DismissButton": "☀️  Wake up / Off",
+    "SnoozeButton": "💤 {0} more min",
+    "SnoozedSubtitle": "💤 Snoozing ({0}/{1}) – rings at {2}",
+    "SnoozedSoon": "soon",
+    "RingingSubtitle": "☀️ Good morning! Time to get up."
+  },
+  "Announcement": {
+    "HeaderBadge": "📢 Message from Mom & Dad",
+    "AudioPlaying": "🔊 Playing message …",
+    "DismissButton": "✓  Got it",
+    "DefaultVoiceCaption": "Voice message from Mom & Dad",
+    "Error": {
+      "EmptyText": "Announcement text must not be empty.",
+      "EmptyAudio": "The uploaded audio file is empty.",
+      "TooLarge": "Audio file is too large (max 10 MB allowed).",
+      "UnsupportedFormat": "Unsupported audio format ({0})."
+    },
+    "Preset": {
+      "Essen": {
+        "Text": "Dinner is ready!",
+        "Label": "Dinner is ready!"
+      },
+      "Zaehne": {
+        "Text": "Time to brush your teeth!",
+        "Label": "Brush teeth"
+      },
+      "Schlafen": {
+        "Text": "Almost bedtime!",
+        "Label": "Bedtime"
+      },
+      "Kommen": {
+        "Text": "Please come to Mom & Dad for a moment!",
+        "Label": "Come here"
+      },
+      "Los": {
+        "Text": "Time to go – please put on your shoes!",
+        "Label": "Put on shoes"
+      }
+    }
+  },
+  "SleepTimer": {
+    "Title": "Sleep Timer",
+    "Subtitle": "Playback will gently fade out and pause",
+    "InactiveStatus": "No timer active",
+    "Extend15Label": "+15 min",
+    "CancelLabel": "Timer off",
+    "PresetFormat": "{0} min",
+    "OverlayCountdown": "{0} remaining"
+  },
+  "Spotify": {
+    "LinkingTitle": "Connect to Spotify",
+    "LinkingInstruction": "Open the Spotify app on your phone, play something, and select \"{0}\" under \"Devices\".",
+    "LinkingCountdown": "Linking mode active for {0}"
+  },
+  "SleepTrainer": {
+    "NightTitle": "Bedtime",
+    "NightSubtitle": "Sleep well! It is still night.",
+    "PreWakeTitle": "Almost time",
+    "PreWakeSubtitle": "Stay in bed a little longer – soon you can get up.",
+    "WakeTitle": "Good morning!",
+    "WakeSubtitle": "You may get up now.",
+    "PreviewBadge": "Preview",
+    "DismissPreviewButton": "End preview",
+    "OpenBrowserButton": "Open library"
+  },
+  "Simulator": {
+    "WindowTitle": "JukePI RFID & Dev Simulator",
+    "Header": "RFID Reader Simulation",
+    "InstantModeCheckbox": "Instant mode (skip 1.2s hardware debounce)",
+    "RemoveCardButton": "⏏ Remove card",
+    "FlickerButton": "⚡ RF flicker (0.5s)",
+    "RescanTooltip": "Rescan library",
+    "EmptyCards": "No albums with NFC tags found.",
+    "MusicDirLabel": "Music folder: {0}",
+    "EmptyHint": "Set JUKEPI_MUSIC_DIR or test custom / random UIDs below.",
+    "CustomTagLabel": "Place custom / unknown NFC UID:",
+    "CustomTagWatermark": "e.g. 584193028194",
+    "ScanButton": "Scan",
+    "RandomTooltip": "Generate & place random unknown UID",
+    "RandomButton": "🎲 New",
+    "TestAnnouncementButton": "📢 Test Announcement",
+    "TestAlarmButton": "⏰ Test Alarm",
+    "HotkeysHint": "Player hotkeys: 1–9 = Card • 0 / Del = Remove • F12 = Simulator",
+    "NoTagPlaced": "No tag placed",
+    "ActiveTagDetected": "Active: {0} (detected)",
+    "ActiveTagReading": "Active: {0} (reading …)",
+    "DebounceRunning": "Debounce running ({0}) …",
+    "BackendActive": "{0} active",
+    "BackendNotStarted": "{0} not started (UI test mode)",
+    "ReaderModeSimulated": "SimulatedRfidReader (1.2s debounce active)",
+    "ReaderModeDirect": "Direct mode (no debounce)",
+    "SampleAnnouncementText": "Dinner is ready! (Dev simulation)",
+    "SampleAlarmLabel": "Dev Test Alarm",
+    "BadgeWebradio": "Webradio"
+  }
+}

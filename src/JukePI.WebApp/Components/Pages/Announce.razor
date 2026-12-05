@@ -4,18 +4,19 @@
 @using Microsoft.EntityFrameworkCore
 @inject IDbContextFactory<AppDbContext> DbFactory
 @inject IHouseholdContext HouseholdContext
+@inject ILocalizer L
 @inject IAnnouncementService Announcements
 @inject IDeviceEventBus EventBus
 @inject IJSRuntime JS
 @inject ISnackbar Snackbar
 
-<PageTitle>Durchsagen – JukePI</PageTitle>
+<PageTitle>@L["Announce.PageTitle"]</PageTitle>
 
 <div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-4">
     <div>
-        <MudText Typo="Typo.h4" Style="font-weight: 700;">Eltern-Durchsagen</MudText>
+        <MudText Typo="Typo.h4" Style="font-weight: 700;">@L["Announce.Heading"]</MudText>
         <MudText Typo="Typo.body2" Color="Color.Secondary">
-            Schicke Text-Durchsagen oder Sprachnachrichten direkt an deine JukePI.
+            @L["Announce.Subtitle"]
             @if (_selectedDevice is not null)
             {
                 <span> · @_selectedDevice.Name</span>
@@ -31,9 +32,9 @@
             <div class="d-flex align-center gap-3">
                 <MudIcon Icon="@Icons.Material.Rounded.Campaign" Size="Size.Large" Color="Color.Primary" />
                 <div>
-                    <MudText Typo="Typo.h6">Keine JukePI ausgewählt</MudText>
+                    <MudText Typo="Typo.h6">@L["Announce.NoDeviceTitle"]</MudText>
                     <MudText Typo="Typo.body2" Color="Color.Secondary">
-                        Kopple zuerst eine JukePI, um Durchsagen und Sprachnachrichten zu senden.
+                        @L["Announce.NoDeviceSubtitle"]
                     </MudText>
                 </div>
             </div>
@@ -42,7 +43,7 @@
                            Variant="Variant.Filled"
                            Color="Color.Primary"
                            StartIcon="@Icons.Material.Rounded.AddLink">
-                    JukePI koppeln
+                    @L["Announce.PairDeviceButton"]
                 </MudButton>
             </div>
         </MudStack>
@@ -54,7 +55,7 @@ else
     @if (!_selectedDevice.IsOnline)
     {
         <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mb-4">
-            <strong>@_selectedDevice.Name</strong> ist aktuell offline. Durchsagen und Sprachnachrichten können nur gesendet werden, solange die JukePI verbunden ist.
+            @L.Format("Announce.OfflineBanner", _selectedDevice.Name)
         </MudAlert>
     }
 
@@ -70,7 +71,7 @@ else
                     <div>
                         <div class="d-flex align-center gap-2 flex-wrap">
                             <MudText Typo="Typo.subtitle1" Style="font-weight: 700;">
-                                Aktive Durchsage auf @_selectedDevice.Name
+                                @L.Format("Announce.ActiveOnDevice", _selectedDevice.Name)
                             </MudText>
                             <MudChip T="string" Size="Size.Small" Color="Color.Dark" Variant="Variant.Filled">
                                 @GetAnnouncementPhaseLabel(_status.Announcement.Phase)
@@ -84,7 +85,7 @@ else
                            StartIcon="@Icons.Material.Rounded.StopCircle"
                            Disabled="_busyDismiss"
                            OnClick="DismissAnnouncementAsync">
-                    Durchsage beenden
+                    @L["Announce.DismissActiveButton"]
                 </MudButton>
             </div>
         </MudAlert>
@@ -95,11 +96,11 @@ else
         <MudSwitch T="bool"
                    @bind-Value="_resumePlayback"
                    Color="Color.Primary"
-                   Label="Vorherige Wiedergabe nach der Durchsage automatisch fortsetzen" />
+                   Label="@L["Announce.ResumeSwitchLabel"]" />
     </MudPaper>
 
     <MudGrid Spacing="3">
-        @* Curated German Presets *@
+        @* Curated Quick Presets *@
         <MudItem xs="12" lg="6">
             <MudCard Elevation="1" Style="border: 1px solid #2E374A; height: 100%;">
                 <MudCardHeader>
@@ -107,9 +108,9 @@ else
                         <MudIcon Icon="@Icons.Material.Rounded.Bolt" Color="Color.Warning" />
                     </CardHeaderAvatar>
                     <CardHeaderContent>
-                        <MudText Typo="Typo.h6">Schnell-Durchsagen</MudText>
+                        <MudText Typo="Typo.h6">@L["Announce.QuickPresetsLabel"]</MudText>
                         <MudText Typo="Typo.caption" Color="Color.Secondary">
-                            Sofort auf der JukePI abspielen
+                            @L["Announce.TextCardSubtitle"]
                         </MudText>
                     </CardHeaderContent>
                 </MudCardHeader>
@@ -135,7 +136,7 @@ else
                                             <span style="font-size: 1.65rem; line-height: 1.1;">@preset.Icon</span>
                                         }
                                         <MudText Typo="Typo.body2" Style="font-weight: 600; text-align: center;">
-                                            @preset.Label
+                                            @GetLocalizedPresetLabel(preset)
                                         </MudText>
                                     </MudStack>
                                 </MudButton>
@@ -146,17 +147,17 @@ else
             </MudCard>
         </MudItem>
 
-        @* Custom TTS Announcement *@
+        @* Custom Chime + Display Message Announcement *@
         <MudItem xs="12" lg="6">
             <MudCard Elevation="1" Style="border: 1px solid #2E374A; height: 100%;">
                 <MudCardHeader>
                     <CardHeaderAvatar>
-                        <MudIcon Icon="@Icons.Material.Rounded.RecordVoiceOver" Color="Color.Primary" />
+                        <MudIcon Icon="@Icons.Material.Rounded.NotificationsActive" Color="Color.Primary" />
                     </CardHeaderAvatar>
                     <CardHeaderContent>
-                        <MudText Typo="Typo.h6">Freitext vorlesen</MudText>
+                        <MudText Typo="Typo.h6">@L["Announce.TextCardTitle"]</MudText>
                         <MudText Typo="Typo.caption" Color="Color.Secondary">
-                            Wird direkt auf der JukePI vorgelesen
+                            @L["Announce.TextCardSubtitle"]
                         </MudText>
                     </CardHeaderContent>
                 </MudCardHeader>
@@ -164,8 +165,8 @@ else
                     <MudStack Spacing="3">
                         <MudTextField T="string"
                                       @bind-Value="_ttsText"
-                                      Label="Durchsage-Text"
-                                      Placeholder="z. B. Oma und Opa sind da!"
+                                      Label="@L["Announce.MessageFieldLabel"]"
+                                      Placeholder="@L["Announce.MessageFieldPlaceholder"]"
                                       Variant="Variant.Outlined"
                                       Lines="3"
                                       MaxLength="@AnnouncementService.MaxTextLength"
@@ -176,7 +177,7 @@ else
                         <div class="d-flex flex-wrap align-center gap-3">
                             <MudSelect T="string"
                                        @bind-Value="_ttsIcon"
-                                       Label="Symbol"
+                                       Label="@L["Announce.IconFieldLabel"]"
                                        Variant="Variant.Outlined"
                                        Dense="true"
                                        Style="max-width: 120px;">
@@ -196,11 +197,11 @@ else
                                 @if (_busyTts && _sendingPresetId is null)
                                 {
                                     <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
-                                    <span>Wird gesendet …</span>
+                                    <span>@L["Announce.SendingButton"]</span>
                                 }
                                 else
                                 {
-                                    <span>Durchsage senden</span>
+                                    <span>@L["Announce.SendTextButton"]</span>
                                 }
                             </MudButton>
                         </div>
@@ -217,9 +218,9 @@ else
                         <MudIcon Icon="@Icons.Material.Rounded.Mic" Color="Color.Secondary" />
                     </CardHeaderAvatar>
                     <CardHeaderContent>
-                        <MudText Typo="Typo.h6">Persönliche Sprachnachricht</MudText>
+                        <MudText Typo="Typo.h6">@L["Announce.VoiceCardTitle"]</MudText>
                         <MudText Typo="Typo.caption" Color="Color.Secondary">
-                            Direkt aufnehmen oder eine Audiodatei auswählen (max. 10 MB).
+                            @L["Announce.VoiceCardSubtitle"]
                         </MudText>
                     </CardHeaderContent>
                 </MudCardHeader>
@@ -227,8 +228,8 @@ else
                     <MudStack Spacing="3">
                         <MudTextField T="string"
                                       @bind-Value="_voiceCaption"
-                                      Label="Anzeige-Text auf der JukePI (optional)"
-                                      Placeholder="@AnnouncementService.DefaultVoiceCaption"
+                                      Label="@L["Announce.VoiceCaptionLabel"]"
+                                      Placeholder="@L["Announce.VoiceCaptionPlaceholder"]"
                                       Variant="Variant.Outlined"
                                       MaxLength="@AnnouncementService.MaxTextLength"
                                       Disabled="@(_busyVoiceUpload)" />
@@ -237,8 +238,8 @@ else
                         {
                             <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
                                 @(_isSecureContext
-                                    ? "Direktaufnahme wird von diesem Browser nicht unterstützt. Wähle stattdessen eine Audiodatei aus."
-                                    : "Direktaufnahme benötigt eine sichere Verbindung (HTTPS). Wähle stattdessen eine Audiodatei aus.")
+                                    ? L["Announce.RecorderUnsupported"]
+                                    : L["Announce.RecorderNeedsHttps"])
                             </MudAlert>
                         }
 
@@ -250,7 +251,7 @@ else
                                         <div class="d-flex align-center gap-2">
                                             <span class="jb-rec-dot"></span>
                                             <MudText Typo="Typo.subtitle1" Style="font-weight: 700; color: #FCA5A5;">
-                                                Aufnahme läuft …
+                                                @L["Announce.RecordingInProgress"]
                                             </MudText>
                                         </div>
                                         <MudText Typo="Typo.h6" Style="font-variant-numeric: tabular-nums;">
@@ -266,7 +267,7 @@ else
                                                    Color="Color.Error"
                                                    StartIcon="@Icons.Material.Rounded.Stop"
                                                    OnClick="StopRecordingAsync">
-                                            Aufnahme stoppen
+                                            @L["Announce.StopRecordButton"]
                                         </MudButton>
                                     </div>
                                 </MudStack>
@@ -278,7 +279,7 @@ else
                                 <MudStack Spacing="2">
                                     <div class="d-flex align-center justify-space-between flex-wrap gap-2">
                                         <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">
-                                            Aufnahme bereit (@FormatTimer(_recordedClip.DurationSeconds) · @QuotaService.FormatBytes(_recordedClip.SizeBytes))
+                                            @L.Format("Announce.RecordingReady", FormatTimer(_recordedClip.DurationSeconds), QuotaService.FormatBytes(_recordedClip.SizeBytes))
                                         </MudText>
                                     </div>
                                     <audio controls src="@_recordedClip.PreviewUrl" style="width: 100%; height: 42px;"></audio>
@@ -291,11 +292,11 @@ else
                                             @if (_busyVoiceUpload)
                                             {
                                                 <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
-                                                <span>Wird gesendet …</span>
+                                                <span>@L["Announce.SendingButton"]</span>
                                             }
                                             else
                                             {
-                                                <span>Sprachnachricht senden</span>
+                                                <span>@L["Announce.SendVoiceButton"]</span>
                                             }
                                         </MudButton>
                                         <MudButton Variant="Variant.Outlined"
@@ -303,14 +304,14 @@ else
                                                    StartIcon="@Icons.Material.Rounded.Mic"
                                                    Disabled="@(!_recorderSupported || _busyVoiceUpload)"
                                                    OnClick="StartRecordingAsync">
-                                            Neu aufnehmen
+                                            @L["Announce.RecordAgainButton"]
                                         </MudButton>
                                         <MudButton Variant="Variant.Text"
                                                    Color="Color.Secondary"
                                                    StartIcon="@Icons.Material.Rounded.DeleteOutline"
                                                    Disabled="_busyVoiceUpload"
                                                    OnClick="DiscardRecordingAsync">
-                                            Verwerfen
+                                            @L["Announce.DiscardVoiceButton"]
                                         </MudButton>
                                     </div>
                                 </MudStack>
@@ -325,7 +326,7 @@ else
                                            StartIcon="@Icons.Material.Rounded.Mic"
                                            Disabled="@(!_recorderSupported || !_selectedDevice.IsOnline || _busyVoiceUpload)"
                                            OnClick="StartRecordingAsync">
-                                    Aufnahme starten
+                                    @L["Announce.StartRecordButton"]
                                 </MudButton>
 
                                 <MudButton Variant="Variant.Outlined"
@@ -337,11 +338,11 @@ else
                                     @if (_busyVoiceUpload)
                                     {
                                         <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
-                                        <span>Wird gesendet …</span>
+                                        <span>@L["Announce.SendingButton"]</span>
                                     }
                                     else
                                     {
-                                        <span>Audiodatei auswählen</span>
+                                        <span>@L["Announce.ChooseAudioFileButton"]</span>
                                     }
                                 </MudButton>
                             </div>
@@ -495,6 +496,26 @@ else
         });
     }
 
+    private string GetLocalizedPresetLabel(AnnouncementPreset preset) => preset.Id switch
+    {
+        "essen" => L["Announce.PresetEssenLabel"],
+        "zaehne" => L["Announce.PresetZaehneLabel"],
+        "schlafen" => L["Announce.PresetSchlafenLabel"],
+        "kommen" => L["Announce.PresetKommenLabel"],
+        "los" => L["Announce.PresetLosLabel"],
+        _ => preset.Label
+    };
+
+    private string GetLocalizedPresetText(AnnouncementPreset preset) => preset.Id switch
+    {
+        "essen" => L["Announce.PresetEssenText"],
+        "zaehne" => L["Announce.PresetZaehneText"],
+        "schlafen" => L["Announce.PresetSchlafenText"],
+        "kommen" => L["Announce.PresetKommenText"],
+        "los" => L["Announce.PresetLosText"],
+        _ => preset.Text
+    };
+
     private async Task SendPresetAsync(AnnouncementPreset preset)
     {
         if (_selectedDevice is null || !HouseholdContext.HouseholdId.HasValue)
@@ -509,7 +530,7 @@ else
             var result = await Announcements.SendTtsAsync(
                 HouseholdContext.HouseholdId.Value,
                 _selectedDevice.Id,
-                preset.Text,
+                GetLocalizedPresetText(preset),
                 preset.Icon,
                 preset.Id,
                 _resumePlayback);
@@ -595,7 +616,7 @@ else
         {
             Snackbar.Add(
                 string.IsNullOrWhiteSpace(startResult.Error)
-                    ? "Sprachaufnahme konnte nicht gestartet werden."
+                    ? L["Announce.RecordingStartError"]
                     : startResult.Error,
                 Severity.Warning);
             return;
@@ -719,7 +740,7 @@ else
         _isRecording = false;
         _recordedClip = null;
         Snackbar.Add(
-            string.IsNullOrWhiteSpace(errorMessage) ? "Fehler bei der Sprachaufnahme." : errorMessage,
+            string.IsNullOrWhiteSpace(errorMessage) ? L["Announce.RecordingGenericError"] : errorMessage,
             Severity.Error);
         return InvokeAsync(StateHasChanged);
     }
@@ -732,12 +753,12 @@ else
         return $"{mins:00}:{secs:00}";
     }
 
-    private static string GetAnnouncementPhaseLabel(string? phase) =>
+    private string GetAnnouncementPhaseLabel(string? phase) =>
         phase switch
         {
-            "playing" => "Wird abgespielt …",
-            "holding" => "Auf Display angezeigt",
-            _ => "Aktiv"
+            "playing" => L["Announce.PhasePlaying"],
+            "holding" => L["Announce.PhaseHolding"],
+            _ => L["Announce.PhaseActive"]
         };
 
     public async ValueTask DisposeAsync()

@@ -1,5 +1,6 @@
+@inject ILocalizer L
 <!DOCTYPE html>
-<html lang="de">
+<html lang="@L.Language">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -21,16 +22,16 @@
 
     <div id="components-reconnect-modal" role="status" aria-live="polite">
         <div class="jb-reconnect-state jb-reconnect-show">
-            Verbindung unterbrochen – wird wiederhergestellt …
+            @L["App.ReconnectShow"]
         </div>
         <div class="jb-reconnect-state jb-reconnect-failed">
-            Verbindung fehlgeschlagen. Bitte prüfe deine Internetverbindung.
+            @L["App.ReconnectFailed"]
         </div>
         <div class="jb-reconnect-state jb-reconnect-rejected">
-            Sitzung abgelaufen. Bitte lade die Seite neu.
+            @L["App.ReconnectRejected"]
         </div>
         <button type="button" class="jb-reconnect-btn" onclick="window.location.reload()">
-            Neu laden
+            @L["App.ReloadButton"]
         </button>
     </div>
 

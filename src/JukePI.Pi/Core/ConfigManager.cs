@@ -19,6 +19,7 @@ public sealed class ConfigManager
     private DeviceConfigDto _config;
 
     public string ConfigPath { get; }
+    public event Action<DeviceConfigDto>? ConfigChanged;
 
     public ConfigManager(string? configPath = null)
     {
@@ -63,16 +64,22 @@ public sealed class ConfigManager
 
     public bool Save(DeviceConfigDto? config = null)
     {
+        DeviceConfigDto savedConfig;
+        bool ok;
         lock (_lock)
         {
             var target = config ?? _config;
             target.Cloud.ServerUrl ??= "https://jukepi.example.com";
             target.ClampAndNormalize();
             _config = target;
+            savedConfig = target;
 
             var json = JsonSerializer.Serialize(target, IndentedSnakeCase) + Environment.NewLine;
-            return PiPaths.WriteTextAtomic(ConfigPath, json);
+            ok = PiPaths.WriteTextAtomic(ConfigPath, json);
         }
+
+        ConfigChanged?.Invoke(savedConfig);
+        return ok;
     }
 
     public DeviceConfigDto Update(JsonObject partialUpdate)

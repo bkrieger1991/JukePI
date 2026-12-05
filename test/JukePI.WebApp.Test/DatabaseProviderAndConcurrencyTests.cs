@@ -176,7 +176,7 @@ public sealed class DatabaseProviderAndConcurrencyTests
                 new DeviceEventBus(NullLogger<DeviceEventBus>.Instance),
                 NullLogger<ProvisioningService>.Instance);
 
-            var created = await provisioning.CreateTokenAsync(householdId, userId, "Kinderzimmer", true, true);
+            var created = await provisioning.CreateTokenAsync(householdId, userId, "Kinderzimmer", true);
             Assert.True(created.Succeeded);
             Assert.NotNull(created.RawToken);
 

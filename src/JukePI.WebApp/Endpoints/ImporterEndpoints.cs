@@ -33,7 +33,7 @@ public static class ImporterEndpoints
             var household = await db.Households
                 .AsNoTracking()
                 .Where(h => h.Id == householdId)
-                .Select(h => new { h.Id, h.Name })
+                .Select(h => new { h.Id, h.Name, h.DefaultLanguage, h.TimeFormat })
                 .FirstOrDefaultAsync(cancellationToken);
 
             if (household is null)
@@ -73,7 +73,9 @@ public static class ImporterEndpoints
                         quota.QuotaBytes,
                         quota.AvailableBytes,
                         Math.Round(quota.UsedPercent, 2)),
-                    devices: deviceDtos),
+                    devices: deviceDtos,
+                    language: household.DefaultLanguage,
+                    timeFormat: household.TimeFormat),
                 statusCode: StatusCodes.Status200OK);
         });
 

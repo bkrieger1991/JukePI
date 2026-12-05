@@ -1,14 +1,15 @@
 @using Microsoft.EntityFrameworkCore
 @inject IHouseholdContext HouseholdContext
+@inject ILocalizer L
 
-<PageTitle>@($"{SectionTitle} – {DeviceSettingsUiStrings.PageHeading} – JukePI")</PageTitle>
+<PageTitle>@($"{SectionTitle} – {L["Settings.PageHeading"]} – JukePI")</PageTitle>
 
 <div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-4">
     <div>
-        <MudText Typo="Typo.h4" Style="font-weight: 700;">@DeviceSettingsUiStrings.PageHeading</MudText>
+        <MudText Typo="Typo.h4" Style="font-weight: 700;">@L["Settings.PageHeading"]</MudText>
         <MudText Typo="Typo.body2" Color="Color.Secondary">
             @(!string.IsNullOrWhiteSpace(ActiveDeviceName)
-                ? $"Aktive Box: {ActiveDeviceName} · Haushalt: {HouseholdContext.HouseholdName}"
+                ? $"{ActiveDeviceName} · {HouseholdContext.HouseholdName}"
                 : HouseholdContext.HouseholdName)
         </MudText>
     </div>
@@ -17,30 +18,30 @@
 <MudGrid Spacing="3">
     <MudItem xs="12" md="3">
         <MudPaper Elevation="1" Style="border: 1px solid #2E374A; background: #161A23;">
-            <MudNavMenu Class="py-2" aria-label="@DeviceSettingsUiStrings.NavAriaLabel">
+            <MudNavMenu Class="py-2" aria-label="@L["Settings.NavAriaLabel"]">
                 <MudNavLink Href="/settings" Match="NavLinkMatch.All" Icon="@Icons.Material.Rounded.Tune">
-                    @DeviceSettingsUiStrings.NavBoxSettings
+                    @L["Settings.NavBoxSettings"]
                 </MudNavLink>
                 <MudNavLink Href="/settings/sleep-trainer" Icon="@Icons.Material.Rounded.Nightlight">
-                    @DeviceSettingsUiStrings.NavSleepTrainer
+                    @L["Settings.NavSleepTrainer"]
                 </MudNavLink>
                 <MudNavLink Href="/settings/spotify" Icon="@Icons.Material.Rounded.MusicNote">
-                    @DeviceSettingsUiStrings.NavSpotify
+                    @L["Settings.NavSpotify"]
                 </MudNavLink>
                 <MudNavLink Href="/settings/backgrounds" Icon="@Icons.Material.Rounded.Wallpaper">
-                    @DeviceSettingsUiStrings.NavBackgrounds
+                    @L["Settings.NavBackgrounds"]
                 </MudNavLink>
                 <MudNavLink Href="/settings/device" Icon="@Icons.Material.Rounded.Speaker">
-                    @DeviceSettingsUiStrings.NavDevice
+                    @L["Settings.NavDevice"]
                 </MudNavLink>
                 <MudNavLink Href="/settings/household" Icon="@Icons.Material.Rounded.People">
-                    @DeviceSettingsUiStrings.NavHousehold
+                    @L["Settings.NavHousehold"]
                 </MudNavLink>
                 <MudNavLink Href="/settings/importer" Icon="@Icons.Material.Rounded.Api">
-                    @DeviceSettingsUiStrings.NavImporter
+                    @L["Settings.NavImporter"]
                 </MudNavLink>
                 <MudNavLink Href="/settings/backup" Icon="@Icons.Material.Rounded.Backup">
-                    @DeviceSettingsUiStrings.NavBackup
+                    @L["Settings.NavBackup"]
                 </MudNavLink>
             </MudNavMenu>
         </MudPaper>

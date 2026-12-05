@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using JukePI.DesktopImporter.Core.Localization;
 using JukePI.DesktopImporter.Core.Models;
 using JukePI.DesktopImporter.Core.Services;
 using JukePI.Shared.Dtos;
@@ -10,6 +11,7 @@ namespace JukePI.DesktopImporter.ViewModels;
 
 public sealed partial class CloudDeviceTargetViewModel : ObservableObject
 {
+    public ImporterTranslationSource L { get; }
     public Guid DeviceId { get; }
     public string DeviceName { get; }
     public bool IsOnline { get; }
@@ -28,16 +30,19 @@ public sealed partial class CloudDeviceTargetViewModel : ObservableObject
     private bool _forceReassignTag;
 
     public bool HasUnknownTag => !string.IsNullOrWhiteSpace(LastUnknownTag);
-    public string StatusBadge => IsOnline ? "Online" : "Offline";
+    public string StatusBadge => IsOnline ? L["Connection.Online"] : L["Connection.Offline"];
 
-    public CloudDeviceTargetViewModel(CloudDeviceDto dto, bool preselect)
+    public CloudDeviceTargetViewModel(CloudDeviceDto dto, bool preselect, ImporterTranslationSource localizer)
     {
+        L = localizer;
         DeviceId = dto.Id;
         DeviceName = dto.Name;
         IsOnline = dto.IsOnline;
         SoftwareVersion = dto.SoftwareVersion;
         _lastUnknownTag = dto.LastUnknownTag;
         _isSelected = preselect;
+
+        L.LanguageChanged += () => OnPropertyChanged(nameof(StatusBadge));
     }
 
     partial void OnLastUnknownTagChanged(string? value)
@@ -61,6 +66,8 @@ public sealed partial class CloudConnectionViewModel : ObservableObject
     private readonly ISecretStore _secretStore;
     private readonly ICloudTransportClient _cloudTransport;
 
+    public ImporterTranslationSource L { get; }
+
     public event Action<string, string>? ToastRequested;
 
     [ObservableProperty]
@@ -76,7 +83,7 @@ public sealed partial class CloudConnectionViewModel : ObservableObject
     private bool _isConnecting;
 
     [ObservableProperty]
-    private string _householdName = "Nicht verbunden";
+    private string _householdName = string.Empty;
 
     [ObservableProperty]
     private string _tokenName = string.Empty;
@@ -102,26 +109,43 @@ public sealed partial class CloudConnectionViewModel : ObservableObject
     public ObservableCollection<CloudDeviceTargetViewModel> Devices { get; } = new();
 
     public string QuotaSummaryText => IsConnected
-        ? $"{ByteSizeFormatter.FormatBytes(QuotaUsedBytes + QuotaReservedBytes)} / {ByteSizeFormatter.FormatBytes(QuotaTotalBytes)} · {ByteSizeFormatter.FormatBytes(QuotaAvailableBytes)} frei"
-        : "Cloud-Speicher (5 GiB) nach Kopplung sichtbar";
+        ? L.Format("Connection.QuotaConnected",
+            ByteSizeFormatter.FormatBytes(QuotaUsedBytes + QuotaReservedBytes),
+            ByteSizeFormatter.FormatBytes(QuotaTotalBytes),
+            ByteSizeFormatter.FormatBytes(QuotaAvailableBytes))
+        : L["Connection.QuotaDisconnected"];
 
     public string DevicesSummaryText
     {
         get
         {
-            if (!IsConnected) return "Keine Kopplung";
-            if (Devices.Count == 0) return "Keine JukePI gekoppelt";
+            if (!IsConnected) return L["Connection.DevicesNonePaired"];
+            if (Devices.Count == 0) return L["Connection.DevicesZeroBoxes"];
             var online = Devices.Count(d => d.IsOnline);
             return Devices.Count == 1
-                ? $"{Devices[0].DeviceName} ({(online == 1 ? "online" : "offline")})"
-                : $"{Devices.Count} Boxen ({online} online)";
+                ? L.Format("Connection.DevicesSingleBox", Devices[0].DeviceName, online == 1 ? L["Connection.OnlineLower"] : L["Connection.OfflineLower"])
+                : L.Format("Connection.DevicesMultiBoxes", Devices.Count, online);
         }
     }
 
-    public CloudConnectionViewModel(ISecretStore secretStore, ICloudTransportClient cloudTransport)
+    public CloudConnectionViewModel(
+        ISecretStore secretStore,
+        ICloudTransportClient cloudTransport,
+        ImporterTranslationSource localizer)
     {
         _secretStore = secretStore;
         _cloudTransport = cloudTransport;
+        L = localizer;
+        _householdName = L["Connection.NotConnected"];
+
+        L.LanguageChanged += () =>
+        {
+            if (!IsConnected)
+            {
+                HouseholdName = L["Connection.NotConnected"];
+            }
+            NotifySummaries();
+        };
 
         var saved = _secretStore.Load();
         _serverUrl = saved.ServerUrl;
@@ -147,7 +171,7 @@ public sealed partial class CloudConnectionViewModel : ObservableObject
 
         if (string.IsNullOrWhiteSpace(ServerUrl) || string.IsNullOrWhiteSpace(ImporterToken))
         {
-            ConnectionError = "Bitte sowohl die Cloud-Server-URL als auch das Importer-Token (jb_imp_…) eingeben.";
+            ConnectionError = L["Connection.MissingUrlOrToken"];
             return false;
         }
 
@@ -160,7 +184,7 @@ public sealed partial class CloudConnectionViewModel : ObservableObject
                 ServerUrl = ServerUrl,
                 ImporterToken = ImporterToken
             });
-            ToastRequested?.Invoke("success", $"Erfolgreich mit „{HouseholdName}“ gekoppelt.");
+            ToastRequested?.Invoke("success", L.Format("Connection.PairedSuccessToast", HouseholdName));
         }
         return ok;
     }
@@ -172,12 +196,12 @@ public sealed partial class CloudConnectionViewModel : ObservableObject
         ImporterToken = string.Empty;
         _cloudTransport.Configure(string.Empty, string.Empty);
         IsConnected = false;
-        HouseholdName = "Nicht verbunden";
+        HouseholdName = L["Connection.NotConnected"];
         TokenName = string.Empty;
         ConnectionError = string.Empty;
         Devices.Clear();
         NotifySummaries();
-        ToastRequested?.Invoke("info", "Cloud-Kopplung wurde lokal entfernt.");
+        ToastRequested?.Invoke("info", L["Connection.DisconnectedToast"]);
     }
 
     [RelayCommand]
@@ -199,6 +223,8 @@ public sealed partial class CloudConnectionViewModel : ObservableObject
             _cloudTransport.Configure(ServerUrl, ImporterToken);
             var me = await _cloudTransport.GetMeAsync();
 
+            L.ApplyHouseholdLocale(me.Language, me.TimeFormat);
+
             IsConnected = true;
             HouseholdName = me.HouseholdName;
             TokenName = me.TokenName;
@@ -216,7 +242,7 @@ public sealed partial class CloudConnectionViewModel : ObservableObject
             {
                 if (previousById.TryGetValue(dev.Id, out var prev))
                 {
-                    var updated = new CloudDeviceTargetViewModel(dev, prev.IsSelected)
+                    var updated = new CloudDeviceTargetViewModel(dev, prev.IsSelected, L)
                     {
                         TagId = prev.TagId,
                         ForceReassignTag = prev.ForceReassignTag
@@ -225,7 +251,7 @@ public sealed partial class CloudConnectionViewModel : ObservableObject
                 }
                 else
                 {
-                    Devices.Add(new CloudDeviceTargetViewModel(dev, preselect: singleBox));
+                    Devices.Add(new CloudDeviceTargetViewModel(dev, preselect: singleBox, L));
                 }
             }
 

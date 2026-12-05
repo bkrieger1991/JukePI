@@ -5,11 +5,12 @@
 @using Microsoft.EntityFrameworkCore
 @inject IDbContextFactory<AppDbContext> DbFactory
 @inject IHouseholdContext HouseholdContext
+@inject ILocalizer L
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 @inject IJSRuntime JS
 
-<SettingsShell SectionTitle="@DeviceSettingsUiStrings.NavBackup" ActiveDeviceName="@_device?.Name">
+<SettingsShell SectionTitle="@L["Settings.NavBackup"]" ActiveDeviceName="@_device?.Name">
     <MudGrid Spacing="3">
         <MudItem xs="12" md="6">
             <MudCard Elevation="0" Style="border: 1px solid #2E374A; height: 100%;">
@@ -18,16 +19,16 @@
                         <MudIcon Icon="@Icons.Material.Rounded.CloudDownload" Color="Color.Primary" />
                     </CardHeaderAvatar>
                     <CardHeaderContent>
-                        <MudText Typo="Typo.h6">Backup exportieren</MudText>
+                        <MudText Typo="Typo.h6">@L["Settings.Backup.ExportTitle"]</MudText>
                         <MudText Typo="Typo.caption" Color="Color.Secondary">
-                            Sichert Einstellungen, Wecker und Mediathek-Infos als ZIP-Datei
+                            @L["Settings.Backup.ExportSubtitle"]
                         </MudText>
                     </CardHeaderContent>
                 </MudCardHeader>
                 <MudCardContent>
                     <MudStack Spacing="3">
                         <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
-                            Enthält Einstellungen, Wecker, Album- und Webradio-Infos, Cover, Kachel-Zuordnungen, Hörbuch-Fortschritte und Hörstatistiken (ohne Audiodateien).
+                            @L["Settings.Backup.ExportInfo"]
                         </MudAlert>
 
                         <MudButton Variant="Variant.Filled"
@@ -36,7 +37,7 @@
                                    StartIcon="@Icons.Material.Rounded.Archive"
                                    Disabled="_exportingBackup"
                                    OnClick="@(() => ExportBackupAsync(null))">
-                            Gesamten Haushalt als ZIP herunterladen
+                            @L["Settings.Backup.ExportHouseholdButton"]
                         </MudButton>
 
                         @if (_device is not null)
@@ -47,7 +48,7 @@
                                        StartIcon="@Icons.Material.Rounded.Speaker"
                                        Disabled="_exportingBackup"
                                        OnClick="@(() => ExportBackupAsync(_device.Id))">
-                                Nur „@_device.Name“ als ZIP herunterladen
+                                @L.Format("Settings.Backup.ExportDeviceButton", _device.Name)
                             </MudButton>
                         }
                     </MudStack>
@@ -62,9 +63,9 @@
                         <MudIcon Icon="@Icons.Material.Rounded.Restore" Color="Color.Warning" />
                     </CardHeaderAvatar>
                     <CardHeaderContent>
-                        <MudText Typo="Typo.h6">Backup wiederherstellen</MudText>
+                        <MudText Typo="Typo.h6">@L["Settings.Backup.RestoreTitle"]</MudText>
                         <MudText Typo="Typo.caption" Color="Color.Secondary">
-                            Vorhandene Backup-Datei einspielen und auf deine Boxen übertragen
+                            @L["Settings.Backup.RestoreSubtitle"]
                         </MudText>
                     </CardHeaderContent>
                 </MudCardHeader>
@@ -73,10 +74,10 @@
                         <div class="pa-3 rounded" style="background: #12151C; border: 1px dashed #3A4660;">
                             <label for="@BackupFileInputId" style="cursor: pointer; display: block;">
                                 <MudText Typo="Typo.body2" Style="font-weight: 600;">
-                                    @(string.IsNullOrEmpty(_selectedBackupFileName) ? "Backup-ZIP auswählen (.zip)" : _selectedBackupFileName)
+                                    @(string.IsNullOrEmpty(_selectedBackupFileName) ? L["Settings.Backup.SelectZipLabel"] : _selectedBackupFileName)
                                 </MudText>
                                 <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                    Maximal 50 MB
+                                    @L["Settings.Backup.MaxSizeHint"]
                                 </MudText>
                             </label>
                             <input id="@BackupFileInputId"
@@ -89,25 +90,25 @@
                         <MudCheckBox @bind-Value="_restoreConfig"
                                      Color="Color.Primary"
                                      Dense="true"
-                                     Label="Box-Einstellungen wiederherstellen" />
+                                     Label="@L["Settings.Backup.RestoreConfigCheck"]" />
                         <MudCheckBox @bind-Value="_restoreAlarms"
                                      Color="Color.Primary"
                                      Dense="true"
-                                     Label="Wecker wiederherstellen (ersetzt bestehende Wecker)" />
+                                     Label="@L["Settings.Backup.RestoreAlarmsCheck"]" />
                         <MudCheckBox @bind-Value="_restoreAlbums"
                                      Color="Color.Primary"
                                      Dense="true"
-                                     Label="Album-Infos, Webradios &amp; Cover wiederherstellen" />
+                                     Label="@L["Settings.Backup.RestoreAlbumsCheck"]" />
                         <MudCheckBox @bind-Value="_restoreStats"
                                      Color="Color.Primary"
                                      Dense="true"
-                                     Label="Kacheln, Hörbuch-Fortschritt &amp; Statistiken wiederherstellen" />
+                                     Label="@L["Settings.Backup.RestoreStatsCheck"]" />
 
                         @if (_device is not null)
                         {
                             <MudSwitch @bind-Value="_mapBackupToActiveDevice"
                                        Color="Color.Secondary"
-                                       Label="@($"Einzel-Backup auf „{_device.Name}“ anwenden (z. B. nach SD-Karten-Tausch)")" />
+                                       Label="@L.Format("Settings.Backup.MapToActiveDeviceSwitch", _device.Name)" />
                         }
 
                         <MudButton Variant="Variant.Filled"
@@ -117,7 +118,7 @@
                                    StartIcon="@Icons.Material.Rounded.UploadFile"
                                    Disabled="@(_importingBackup || string.IsNullOrEmpty(_selectedBackupFileName))"
                                    OnClick="ImportBackupAsync">
-                            @(_importingBackup ? "Wird wiederhergestellt …" : "Backup jetzt wiederherstellen")
+                            @(_importingBackup ? L["Settings.Backup.RestoringButton"] : L["Settings.Backup.RestoreNowButton"])
                         </MudButton>
 
                         @if (_lastBackupImportResult is not null)
@@ -188,11 +189,11 @@
                 ? $"/api/backup/export?deviceId={deviceId.Value:D}"
                 : "/api/backup/export";
             await module.InvokeVoidAsync("triggerDownload", url);
-            Snackbar.Add("Backup-Download wurde gestartet.", Severity.Success);
+            Snackbar.Add(L["Settings.Backup.DownloadStartedToast"], Severity.Success);
         }
         catch
         {
-            Snackbar.Add("Backup-Download konnte nicht gestartet werden.", Severity.Error);
+            Snackbar.Add(L["Settings.Backup.DownloadFailedToast"], Severity.Error);
         }
         finally
         {
@@ -218,21 +219,21 @@
     {
         if (string.IsNullOrEmpty(_selectedBackupFileName))
         {
-            Snackbar.Add("Bitte wähle zuerst eine Backup-ZIP-Datei aus.", Severity.Warning);
+            Snackbar.Add(L["Settings.Backup.SelectZipWarning"], Severity.Warning);
             return;
         }
 
         if (!_restoreConfig && !_restoreAlarms && !_restoreAlbums && !_restoreStats)
         {
-            Snackbar.Add("Bitte wähle mindestens eine Kategorie zum Wiederherstellen aus.", Severity.Warning);
+            Snackbar.Add(L["Settings.Backup.SelectCategoryWarning"], Severity.Warning);
             return;
         }
 
         var confirmed = await DialogService.ShowMessageBoxAsync(
-            "Backup wiederherstellen?",
-            $"Möchtest du die ausgewählten Daten aus „{_selectedBackupFileName}“ wiederherstellen? Bestehende Einstellungen und Wecker werden dabei überschrieben.",
-            yesText: "Wiederherstellen",
-            cancelText: "Abbrechen");
+            L["Settings.Backup.RestoreConfirmTitle"],
+            L.Format("Settings.Backup.RestoreConfirmBody", _selectedBackupFileName),
+            yesText: L["Settings.Backup.RestoreConfirmYes"],
+            cancelText: L["Common.Cancel"]);
         if (confirmed != true) return;
 
         _importingBackup = true;
@@ -273,7 +274,7 @@
         }
         catch
         {
-            Snackbar.Add("Backup konnte nicht hochgeladen werden.", Severity.Error);
+            Snackbar.Add(L["Settings.Backup.UploadFailedToast"], Severity.Error);
         }
         finally
         {

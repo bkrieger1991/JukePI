@@ -45,7 +45,7 @@
                            FontWeight="SemiBold"
                            Foreground="#FFE2A8"
                            HorizontalAlignment="Center" />
-                <TextBlock Text="🔔 Sanfter Weck-Gong aktiv"
+                <TextBlock Text="{Binding L[Alarm.ChimeFallbackNotice]}"
                            IsVisible="{Binding AlarmUsingChimeFallback}"
                            FontSize="15"
                            Foreground="#D2B48C"
@@ -66,7 +66,7 @@
                         Background="#2A9E5C"
                         Foreground="#FFFFFF"
                         FontSize="24"
-                        Content="☀️  Aufstehen / Aus"
+                        Content="{Binding L[Alarm.DismissButton]}"
                         Command="{Binding DismissAlarmCommand}" />
 
                 <Button Classes="touch-btn"

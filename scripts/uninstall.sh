@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# Idempotent uninstaller for JukePI on Raspberry Pi OS (reverts jukepi-install.sh, bootstrap-pi.sh, and setup_piper.sh).
+# Idempotent uninstaller for JukePI on Raspberry Pi OS (reverts jukepi-install.sh and bootstrap-pi.sh).
 set -euo pipefail
 
 APP_DIR="${JUKEPI_APP_DIR:-/opt/jukepi}"
 DATA_DIR="${JUKEPI_DATA_DIR:-/var/lib/jukepi}"
 CLI_USER=""
 KEEP_DATA=0
-KEEP_PIPER=0
 AUTO_REBOOT=0
 
 print_usage() {
@@ -21,7 +20,6 @@ Options:
   --app-dir <path>    Installed app directory (default: /opt/jukepi)
   --data-dir <path>   Data directory (default: /var/lib/jukepi)
   --keep-data         Keep music/ and alarms/ inside the data directory
-  --keep-piper        Keep offline Piper binary in /opt/piper
   --reboot            Automatically reboot when finished
   -h, --help          Show this help message and exit
 USAGE
@@ -46,9 +44,6 @@ while (($# > 0)); do
       ;;
     --keep-data)
       KEEP_DATA=1
-      ;;
-    --keep-piper)
-      KEEP_PIPER=1
       ;;
     --reboot)
       AUTO_REBOOT=1
@@ -191,16 +186,10 @@ if [[ -n "$USER_HOME" && -d "$USER_HOME/.config" ]]; then
 fi
 
 # ---------------------------------------------------------------------------
-# [5/6] Remove CLI symlink, Piper TTS binary, and data directory
+# [5/6] Remove CLI symlink and data directory
 # ---------------------------------------------------------------------------
-echo "==> [5/6] Removing CLI symlink, Piper binary, and data files..."
+echo "==> [5/6] Removing CLI symlink and data files..."
 run_root rm -f /usr/local/bin/jukepi
-
-if [[ "$KEEP_PIPER" -eq 0 ]]; then
-  run_root rm -rf "${JUKEPI_PIPER_INSTALL_DIR:-/opt/piper}"
-else
-  echo "    Keeping Piper binary (--keep-piper)."
-fi
 
 if [[ -n "$DATA_DIR" && "$DATA_DIR" != "/" && -d "$DATA_DIR" ]]; then
   if [[ "$KEEP_DATA" -eq 1 ]]; then

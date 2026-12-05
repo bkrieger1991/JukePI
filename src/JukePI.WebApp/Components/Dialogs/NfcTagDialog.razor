@@ -4,6 +4,7 @@
 @using JukePI.WebApp.Services
 @inject ILibraryService LibraryService
 @inject IDeviceEventBus EventBus
+@inject ILocalizer L
 @inject IJSRuntime JS
 
 <MudDialog>
@@ -11,7 +12,7 @@
         <div class="d-flex align-center gap-2">
             <MudIcon Icon="@Icons.Material.Rounded.Nfc" Color="Color.Primary" />
             <div>
-                <MudText Typo="Typo.h6">NFC-Kachel zuweisen</MudText>
+                <MudText Typo="Typo.h6">@L["Library.DialogNfcTitle"]</MudText>
                 <MudText Typo="Typo.caption" Color="Color.Secondary">@AlbumTitle · @DeviceName</MudText>
             </div>
         </div>
@@ -28,8 +29,8 @@
                 <MudAlert Severity="Severity.Warning" Variant="Variant.Filled">
                     <MudStack Spacing="2">
                         <MudText Typo="Typo.body2">
-                            <strong>Kachel bereits belegt:</strong> Diese NFC-Kachel ist auf „@DeviceName“ aktuell
-                            <strong>„@_conflict.ConflictingAlbumTitle“</strong> zugewiesen.
+                            <strong>@L["Dialogs.NfcConflictTitle"]</strong>
+                            @L.Format("Dialogs.NfcConflictBody", _conflict.ConflictingAlbumTitle ?? string.Empty, DeviceName)
                         </MudText>
                         <div>
                             <MudButton Variant="Variant.Filled"
@@ -37,7 +38,7 @@
                                        Size="Size.Small"
                                        Disabled="_busy"
                                        OnClick="@(() => SaveAsync(forceReassign: true))">
-                                Trotzdem neu zuweisen
+                                @L["Dialogs.NfcForceReassignButton"]
                             </MudButton>
                         </div>
                     </MudStack>
@@ -46,8 +47,8 @@
 
             <MudTextField T="string"
                           @bind-Value="_rawTagId"
-                          Label="Kachel-ID"
-                          Placeholder="z. B. 584191175012"
+                          Label="@L["Dialogs.NfcTagIdLabel"]"
+                          Placeholder="@L["Dialogs.NfcTagIdPlaceholder"]"
                           Variant="Variant.Outlined"
                           Immediate="true"
                           Clearable="true"
@@ -56,7 +57,7 @@
             @if (NfcUtils.IsNfcToolsSerial(_rawTagId))
             {
                 <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
-                    Wird automatisch umgewandelt in:
+                    @L["Dialogs.NfcAutoNormalizedHint"]
                     <strong>@NfcUtils.NormalizeTagId(_rawTagId)</strong>
                 </MudAlert>
             }
@@ -66,11 +67,11 @@
                 <MudStack Spacing="2">
                     <div class="d-flex align-center justify-space-between flex-wrap gap-2">
                         <div>
-                            <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">Mit dem Smartphone scannen</MudText>
+                            <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">@L["Dialogs.NfcPhoneScanTitle"]</MudText>
                             <MudText Typo="Typo.caption" Color="Color.Secondary">
                                 @(_webNfcSupported
-                                    ? "Halte die Kachel an die Rückseite deines Smartphones."
-                                    : "In diesem Browser nicht verfügbar (funktioniert mit Chrome auf Android).")
+                                    ? L["Dialogs.NfcPhoneScanSupported"]
+                                    : L["Dialogs.NfcPhoneScanUnsupported"])
                             </MudText>
                         </div>
                         @if (_webNfcSupported)
@@ -82,7 +83,7 @@
                                            Size="Size.Small"
                                            StartIcon="@Icons.Material.Rounded.Stop"
                                            OnClick="StopWebNfcAsync">
-                                    Scan stoppen
+                                    @L["Dialogs.NfcStopScanButton"]
                                 </MudButton>
                             }
                             else
@@ -92,7 +93,7 @@
                                            Size="Size.Small"
                                            StartIcon="@Icons.Material.Rounded.Sensors"
                                            OnClick="StartWebNfcAsync">
-                                    Mit Handy scannen
+                                    @L["Dialogs.NfcStartScanButton"]
                                 </MudButton>
                             }
                         }
@@ -102,7 +103,7 @@
                         <div class="d-flex align-center gap-2">
                             <MudProgressCircular Size="Size.Small" Indeterminate="true" Color="Color.Primary" />
                             <MudText Typo="Typo.caption" Color="Color.Primary">
-                                Warte auf NFC-Kachel am Smartphone …
+                                @L["Dialogs.NfcWaitingForPhone"]
                             </MudText>
                         </div>
                     }
@@ -114,9 +115,9 @@
                 <MudStack Spacing="2">
                     <div class="d-flex align-center justify-space-between flex-wrap gap-2">
                         <div>
-                            <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">Direkt von der JukePI</MudText>
+                            <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">@L["Dialogs.NfcDirectFromBoxTitle"]</MudText>
                             <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                Lege eine neue Kachel auf „@DeviceName“ – sie erscheint dann sofort hier.
+                                @L.Format("Dialogs.NfcDirectFromBoxSubtitle", DeviceName)
                             </MudText>
                         </div>
                     </div>
@@ -128,13 +129,13 @@
                                    FullWidth="true"
                                    StartIcon="@Icons.Material.Rounded.Bolt"
                                    OnClick="AdoptLastUnknownTag">
-                            Zuletzt erkannte Kachel übernehmen (@_lastUnknownTag)
+                            @L.Format("Dialogs.NfcAdoptLastTagButton", _lastUnknownTag)
                         </MudButton>
                     }
                     else
                     {
                         <MudText Typo="Typo.caption" Color="Color.Secondary">
-                            Aktuell wurde noch keine unbekannte Kachel auf „@DeviceName“ erkannt.
+                            @L.Format("Dialogs.NfcNoUnknownTagYet", DeviceName)
                         </MudText>
                     }
                 </MudStack>
@@ -148,16 +149,16 @@
                        Color="Color.Error"
                        Disabled="_busy"
                        OnClick="ClearTagAsync">
-                Kachel entfernen
+                @L["Dialogs.NfcRemoveTagButton"]
             </MudButton>
         }
         <MudSpacer />
-        <MudButton Variant="Variant.Text" OnClick="Cancel" Disabled="_busy">Abbrechen</MudButton>
+        <MudButton Variant="Variant.Text" OnClick="Cancel" Disabled="_busy">@L["Common.Cancel"]</MudButton>
         <MudButton Variant="Variant.Filled"
                    Color="Color.Primary"
                    Disabled="@(_busy || string.IsNullOrWhiteSpace(_rawTagId))"
                    OnClick="@(() => SaveAsync(forceReassign: false))">
-            Speichern
+            @L["Common.Save"]
         </MudButton>
     </DialogActions>
 </MudDialog>
@@ -246,7 +247,7 @@
         var res = await _jsModule.InvokeAsync<WebNfcStartResult>("startScan", _dotNetRef);
         if (!res.Ok)
         {
-            _error = string.IsNullOrWhiteSpace(res.Error) ? "NFC-Scan fehlgeschlagen." : res.Error;
+            _error = string.IsNullOrWhiteSpace(res.Error) ? L["Dialogs.NfcScanFailedDefault"] : res.Error;
             _isScanningNfc = false;
             return;
         }

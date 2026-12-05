@@ -153,7 +153,9 @@ public sealed class PhaseC6UploadAndRadioTests : IClassFixture<WebAppIntegration
         var provider = new RadioBrowserProvider(factory, NullLogger<RadioBrowserProvider>.Instance);
 
         var presets = provider.GetCuratedKidsPresets();
-        Assert.Equal(5, presets.Count);
+        Assert.Equal(8, presets.Count);
+        Assert.Equal(5, presets.Count(p => p.Language == "de"));
+        Assert.Equal(3, presets.Count(p => p.Language == "en"));
         Assert.Contains(presets, p => p.Name.Contains("Die Maus"));
         Assert.Contains(presets, p => p.Name.Contains("Radio TEDDY"));
 

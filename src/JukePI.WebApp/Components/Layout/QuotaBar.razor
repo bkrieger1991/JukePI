@@ -1,5 +1,6 @@
 @implements IDisposable
 @inject IHouseholdContext HouseholdContext
+@inject ILocalizer L
 @inject IQuotaService Quota
 @inject IDeviceEventBus EventBus
 
@@ -7,7 +8,7 @@
 {
     <div class="@Class">
         <div class="d-flex justify-space-between align-center mb-1">
-            <MudText Typo="Typo.caption" Color="Color.Secondary">Cloud-Speicher</MudText>
+            <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Quota.CloudStorage"]</MudText>
             <MudText Typo="Typo.caption">
                 @QuotaService.FormatBytes(_snapshot.UsedBytes) / @QuotaService.FormatBytes(_snapshot.QuotaBytes)
             </MudText>
@@ -21,7 +22,7 @@
         @if (_snapshot.ReservedBytes > 0)
         {
             <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-1 d-block">
-                +@QuotaService.FormatBytes(_snapshot.ReservedBytes) reserviert
+                @L.Format("Quota.Reserved", QuotaService.FormatBytes(_snapshot.ReservedBytes))
             </MudText>
         }
     </div>
@@ -43,7 +44,7 @@
 
     private string TooltipText => _snapshot is null
         ? string.Empty
-        : $"Belegt: {QuotaService.FormatBytes(_snapshot.UsedBytes)} · Reserviert: {QuotaService.FormatBytes(_snapshot.ReservedBytes)} · Frei: {QuotaService.FormatBytes(_snapshot.AvailableBytes)}";
+        : L.Format("Quota.Tooltip", QuotaService.FormatBytes(_snapshot.UsedBytes), QuotaService.FormatBytes(_snapshot.ReservedBytes), QuotaService.FormatBytes(_snapshot.AvailableBytes));
 
     protected override async Task OnInitializedAsync()
     {

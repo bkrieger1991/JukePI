@@ -72,8 +72,8 @@
                                     Background="{StaticResource BgCanvasBrush}"
                                     Visibility="{Binding TrackCount, Converter={StaticResource NullToVis}}">
                                 <TextBlock FontSize="10.5" Foreground="{StaticResource TextSecondaryBrush}">
-                                    <Run Text="{Binding TrackCount}" />
-                                    <Run Text=" Folgen/Titel" />
+                                    <Run Text="{Binding TrackCount, Mode=OneWay}" />
+                                    <Run Text="{Binding DataContext.L[Discovery.CardTracksSuffix], RelativeSource={RelativeSource AncestorType=UserControl}, Mode=OneWay}" />
                                 </TextBlock>
                             </Border>
                         </StackPanel>
@@ -87,7 +87,7 @@
         <TabControl SelectedIndex="{Binding SelectedTabIndex}">
 
             <!-- ==================== Tab 1: YouTube Music ==================== -->
-            <TabItem Header="🎵 Musik (YT Music)">
+            <TabItem Header="{Binding L[Discovery.TabMusic]}">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -105,7 +105,7 @@
 
                             <TextBox Grid.Column="0"
                                      Text="{Binding MusicQuery, UpdateSourceTrigger=PropertyChanged}"
-                                     Tag="Album, Künstler oder Kinderlieder suchen …"
+                                     Tag="{Binding L[Discovery.MusicSearchPlaceholder]}"
                                      KeyDown="OnMusicSearchKeyDown"
                                      Margin="0,0,10,0" />
 
@@ -117,7 +117,7 @@
 
                             <Button Grid.Column="2"
                                     Style="{StaticResource PrimaryButton}"
-                                    Content="🔍 Suchen"
+                                    Content="{Binding L[Discovery.SearchButton]}"
                                     Command="{Binding SearchMusicCommand}"
                                     IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBool}}" />
                         </Grid>
@@ -176,7 +176,7 @@
             </TabItem>
 
             <!-- ==================== Tab 2: Audiobooks & Podcasts ==================== -->
-            <TabItem Header="🎧 Hörspiele &amp; Podcasts">
+            <TabItem Header="{Binding L[Discovery.TabAudiobooks]}">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -195,7 +195,7 @@
 
                                 <TextBox Grid.Column="0"
                                          Text="{Binding AudioQuery, UpdateSourceTrigger=PropertyChanged}"
-                                         Tag="Hörspiel, Podcast oder Märchen suchen …"
+                                         Tag="{Binding L[Discovery.AudioSearchPlaceholder]}"
                                          KeyDown="OnAudioSearchKeyDown"
                                          Margin="0,0,10,0" />
 
@@ -207,21 +207,21 @@
 
                                 <Button Grid.Column="2"
                                         Style="{StaticResource PrimaryButton}"
-                                        Content="🔍 Suchen"
+                                        Content="{Binding L[Discovery.SearchButton]}"
                                         Command="{Binding SearchAudiobooksCommand}" />
                             </Grid>
 
                             <WrapPanel VerticalAlignment="Center">
-                                <TextBlock Text="Entdecken:"
+                                <TextBlock Text="{Binding L[Discovery.ExploreLabel]}"
                                            FontSize="12"
                                            Foreground="{StaticResource TextSecondaryBrush}"
                                            VerticalAlignment="Center"
                                            Margin="0,0,10,4" />
-                                <Button Style="{StaticResource AccentSubtleButton}" Content="🐭 Die Maus" Command="{Binding LoadCuratedCommand}" CommandParameter="maus" Margin="0,0,8,4" />
-                                <Button Style="{StaticResource AccentSubtleButton}" Content="🎧 Kinderhörspiele" Command="{Binding LoadCuratedCommand}" CommandParameter="hoerspiel" Margin="0,0,8,4" />
-                                <Button Style="{StaticResource AccentSubtleButton}" Content="🌙 Gute Nacht" Command="{Binding LoadCuratedCommand}" CommandParameter="gutenacht" Margin="0,0,8,4" />
-                                <Button Style="{StaticResource AccentSubtleButton}" Content="🧠 Wissen" Command="{Binding LoadCuratedCommand}" CommandParameter="wissen" Margin="0,0,8,4" />
-                                <Button Style="{StaticResource AccentSubtleButton}" Content="📖 Märchen (LibriVox)" Command="{Binding LoadCuratedCommand}" CommandParameter="klassiker" Margin="0,0,8,4" />
+                                <Button Style="{StaticResource AccentSubtleButton}" Content="{Binding L[Discovery.CuratedMaus]}" Command="{Binding LoadCuratedCommand}" CommandParameter="maus" Margin="0,0,8,4" />
+                                <Button Style="{StaticResource AccentSubtleButton}" Content="{Binding L[Discovery.CuratedAudiobooks]}" Command="{Binding LoadCuratedCommand}" CommandParameter="hoerspiel" Margin="0,0,8,4" />
+                                <Button Style="{StaticResource AccentSubtleButton}" Content="{Binding L[Discovery.CuratedBedtime]}" Command="{Binding LoadCuratedCommand}" CommandParameter="gutenacht" Margin="0,0,8,4" />
+                                <Button Style="{StaticResource AccentSubtleButton}" Content="{Binding L[Discovery.CuratedKnowledge]}" Command="{Binding LoadCuratedCommand}" CommandParameter="wissen" Margin="0,0,8,4" />
+                                <Button Style="{StaticResource AccentSubtleButton}" Content="{Binding L[Discovery.CuratedClassics]}" Command="{Binding LoadCuratedCommand}" CommandParameter="klassiker" Margin="0,0,8,4" />
                             </WrapPanel>
                         </StackPanel>
                     </Border>
@@ -254,13 +254,13 @@
             </TabItem>
 
             <!-- ==================== Tab 3: Direct Link / URL ==================== -->
-            <TabItem Header="🔗 Direkt-Link / URL">
+            <TabItem Header="{Binding L[Discovery.TabDirectLink]}">
                 <Border Style="{StaticResource CardBorder}" VerticalAlignment="Top">
                     <StackPanel>
-                        <TextBlock Text="Universal-Link importieren"
+                        <TextBlock Text="{Binding L[Discovery.DirectLinkTitle]}"
                                    FontSize="16"
                                    FontWeight="Bold" />
-                        <TextBlock Text="Füge eine URL von YouTube, YouTube Music, ARD Audiothek, Bandcamp, SoundCloud oder einen Podcast-RSS-Feed ein. Videos mit Kapiteln können automatisch in einzelne Hörbuch-Tracks geteilt werden."
+                        <TextBlock Text="{Binding L[Discovery.DirectLinkDescription]}"
                                    FontSize="12.5"
                                    Foreground="{StaticResource TextSecondaryBrush}"
                                    TextWrapping="Wrap"
@@ -273,13 +273,13 @@
 
                             <TextBox Grid.Column="0"
                                      Text="{Binding DirectLinkUrl, UpdateSourceTrigger=PropertyChanged}"
-                                     Tag="https://music.youtube.com/browse/... oder https://www.youtube.com/watch?v=..."
+                                     Tag="{Binding L[Discovery.DirectLinkPlaceholder]}"
                                      KeyDown="OnLinkKeyDown"
                                      Margin="0,0,10,0" />
 
                             <Button Grid.Column="1"
                                     Style="{StaticResource PrimaryButton}"
-                                    Content="Link laden"
+                                    Content="{Binding L[Discovery.LoadLinkButton]}"
                                     Command="{Binding LoadDirectLinkCommand}" />
                         </Grid>
                     </StackPanel>

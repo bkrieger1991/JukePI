@@ -21,7 +21,7 @@
                     CornerRadius="14"
                     Padding="18,6"
                     HorizontalAlignment="Center">
-                <TextBlock Text="📢 Durchsage von Mama &amp; Papa"
+                <TextBlock Text="{Binding L[Announcement.HeaderBadge]}"
                            FontSize="16"
                            FontWeight="Bold"
                            Foreground="#FFB84D" />
@@ -42,7 +42,7 @@
                        TextTrimming="CharacterEllipsis"
                        HorizontalAlignment="Center" />
 
-            <TextBlock Text="🔊 Durchsage läuft …"
+            <TextBlock Text="{Binding L[Announcement.AudioPlaying]}"
                        IsVisible="{Binding IsAnnouncementAudioPlaying}"
                        FontSize="16"
                        FontWeight="SemiBold"
@@ -50,13 +50,14 @@
                        HorizontalAlignment="Center" />
 
             <Button Classes="touch-btn"
-                    Width="300" Height="64"
+                    MinWidth="240" Height="64"
+                    Padding="28,0"
                     Margin="0,6,0,0"
                     HorizontalAlignment="Center"
                     Background="#26A560"
                     Foreground="#FFFFFF"
                     FontSize="22"
-                    Content="✓  Verstanden"
+                    Content="{Binding L[Announcement.DismissButton]}"
                     Command="{Binding DismissAnnouncementCommand}" />
         </StackPanel>
     </Border>

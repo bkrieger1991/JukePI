@@ -5,8 +5,6 @@ set -euo pipefail
 
 TOKEN=""
 SERVER_URL=""
-INSTALL_PIPER=0
-PIPER_VOICE="thorsten"
 NO_REBOOT=0
 WITH_SPOTIFY=0
 CLI_USER=""
@@ -54,16 +52,13 @@ Usage: bootstrap-pi.sh --token <jb_prov_...> --server <https://...> [OPTIONS]
 
 Installs JukePI (.NET 10 + Avalonia) under /opt/jukepi (and data under /var/lib/jukepi)
 on Raspberry Pi OS (Bookworm with desktop), configures Kiosk Mode, Silent Boot, Plymouth,
-Piper TTS, and automatically pairs the device with your household.
+and automatically pairs the device with your household.
 
 Required:
   --token <token>        One-time provisioning token (jb_prov_...) from JukePI Cloud
   --server <url>         Base URL of your JukePI Cloud instance (http:// or https://)
 
 Options:
-  --with-piper           Install offline Piper TTS voice (~65 MB; chime_only is default)
-  --skip-piper           Skip Piper TTS installation (already the default)
-  --piper-voice <name>   Piper voice to install: thorsten (default), kerstin, or both
   --no-reboot            Do not automatically reboot at the end even if reboot is needed
   --with-spotify         Install optional go-librespot daemon for Spotify streaming tiles
   --user <name>          Target Linux username running the service (auto-detected)
@@ -76,8 +71,6 @@ USAGE
 parse_args() {
   TOKEN=""
   SERVER_URL=""
-  INSTALL_PIPER=0
-  PIPER_VOICE="thorsten"
   NO_REBOOT=0
   WITH_SPOTIFY=0
   CLI_USER=""
@@ -94,17 +87,6 @@ parse_args() {
       --server)
         (($# < 2)) && { log_error "Missing value for --server."; return 1; }
         SERVER_URL="${2%/}"
-        shift
-        ;;
-      --with-piper)
-        INSTALL_PIPER=1
-        ;;
-      --skip-piper)
-        INSTALL_PIPER=0
-        ;;
-      --piper-voice)
-        (($# < 2)) && { log_error "Missing value for --piper-voice."; return 1; }
-        PIPER_VOICE="$2"
         shift
         ;;
       --no-reboot)
@@ -156,13 +138,6 @@ parse_args() {
     log_error "Invalid --server URL '$SERVER_URL': must start with http:// or https://."
     return 1
   fi
-  case "$PIPER_VOICE" in
-    thorsten|kerstin|both) ;;
-    *)
-      log_error "Invalid --piper-voice '$PIPER_VOICE'. Expected 'thorsten', 'kerstin', or 'both'."
-      return 1
-      ;;
-  esac
   return 0
 }
 
@@ -265,7 +240,7 @@ resolve_target_user_and_dirs() {
 }
 
 check_preflight() {
-  log_step "[1/7] Running pre-flight checks..."
+  log_step "[1/6] Running pre-flight checks..."
   resolve_target_user_and_dirs
 
   log_info "Service user: ${TARGET_USER} (group: ${TARGET_GROUP})"
@@ -341,7 +316,7 @@ validate_provisioning_token() {
   local resp_file="$work_dir/validate_response.json"
   local http_code
 
-  log_step "[2/7] Validating provisioning token with ${SERVER_URL}..."
+  log_step "[2/6] Validating provisioning token with ${SERVER_URL}..."
   http_code="$(curl -sS -X POST \
     -H "Authorization: Bearer ${TOKEN}" \
     -H "Accept: application/json" \
@@ -385,7 +360,7 @@ download_and_verify_bundle() {
   local stage_dir="$work_dir/stage"
   local http_code
 
-  log_step "[3/7] Downloading and verifying JukePI Pi application bundle..."
+  log_step "[3/6] Downloading and verifying JukePI Pi application bundle..."
   http_code="$(curl -sS -L \
     -H "Authorization: Bearer ${TOKEN}" \
     -o "$bundle_file" \
@@ -417,7 +392,7 @@ run_system_install() {
   local stage_dir="$work_dir/stage"
   local reboot_marker="$work_dir/needs_reboot"
 
-  log_step "[4/7] Running system, package, app, and kiosk installation (jukepi-install.sh)..."
+  log_step "[4/6] Running system, package, app, and kiosk installation (jukepi-install.sh)..."
   if [[ ! -f "$stage_dir/jukepi-install.sh" ]]; then
     log_error "Extracted bundle does not contain jukepi-install.sh."
     return 1
@@ -455,37 +430,13 @@ run_system_install() {
   return 0
 }
 
-install_piper_tts() {
-  if [[ "$INSTALL_PIPER" -eq 0 ]]; then
-    log_step "[5/7] Skipping Piper TTS installation (not requested; chime_only default active)."
-    return 0
-  fi
-
-  log_step "[5/7] Installing offline Piper TTS (voice: ${PIPER_VOICE})..."
-  local piper_script="${APP_DIR}/scripts/setup_piper.sh"
-  if [[ ! -f "$piper_script" ]]; then
-    log_warn "Piper installer not found at ${piper_script}; continuing with espeak-ng/chime fallback."
-    return 0
-  fi
-
-  local piper_dir="${APP_DIR}/assets/piper"
-  if ! run_root env \
-    JUKEPI_USER="$TARGET_USER" \
-    JUKEPI_PIPER_DIR="$piper_dir" \
-    bash "$piper_script" --voice "$PIPER_VOICE"; then
-    log_warn "Piper TTS installation failed (network or download error). Continuing setup with espeak-ng/chime fallback."
-    log_warn "You can install Piper later with: sudo JUKEPI_USER=${TARGET_USER} JUKEPI_PIPER_DIR=${piper_dir} ${piper_script} --voice ${PIPER_VOICE}"
-  fi
-  return 0
-}
-
 claim_device_token() {
   local work_dir="$1"
   local resp_file="$work_dir/claim_response.json"
   local payload_file="$work_dir/claim_payload.json"
   local http_code
 
-  log_step "[6/7] Detecting hardware ID and claiming device credentials..."
+  log_step "[5/6] Detecting hardware ID and claiming device credentials..."
 
   local hw_id sw_ver="${VALIDATED_BUNDLE_VERSION:-}"
   hw_id="$(get_hardware_id)"
@@ -568,7 +519,7 @@ EOF
 }
 
 finalize_and_reboot() {
-  log_step "[7/7] JukePI setup complete!"
+  log_step "[6/6] JukePI setup complete!"
   echo "    ------------------------------------------------------------"
   echo "    Box Name:     ${CLAIMED_DEVICE_NAME:-$VALIDATED_DEVICE_NAME}"
   echo "    Household:    ${VALIDATED_HOUSEHOLD_NAME:-n/a}"
@@ -615,7 +566,6 @@ main() {
   validate_provisioning_token "$tmp_dir"
   download_and_verify_bundle "$tmp_dir"
   run_system_install "$tmp_dir"
-  install_piper_tts
   claim_device_token "$tmp_dir"
   finalize_and_reboot
 }

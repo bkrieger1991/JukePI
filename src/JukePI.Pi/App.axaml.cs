@@ -129,8 +129,9 @@ public sealed class App : Application
                 normalizationConfig: cfg.AudioNormalization);
 
         var displayManager = new DisplayManager(configManager);
+        var translations = new UI.PiTranslationSource(configManager);
         var alarmManager = new AlarmManager();
-        var announcementManager = new AnnouncementManager();
+        var announcementManager = new AnnouncementManager(localizer: translations);
         var statisticsManager = new StatisticsManager();
         var spotifyProcessManager = new SpotifyProcessManager();
         var spotifyDaemonClient = new GoLibrespotClient();
@@ -149,7 +150,8 @@ public sealed class App : Application
             statisticsManager,
             alarmManager,
             announcementManager,
-            spotifyBackend: spotifyBackend);
+            spotifyBackend: spotifyBackend,
+            translations: translations);
 
         var credentialsStore = new CredentialsStore();
         var commandHandler = new CommandHandler(
@@ -264,6 +266,7 @@ public sealed class App : Application
             RfidService.Stop();
             CloudClient.Stop();
             StateMachine.Shutdown();
+            StateMachine.Translations.Dispose();
             SpotifyBackend.Dispose();
             PlaybackBackend.StopBackend();
             DisplayManager.Dispose();

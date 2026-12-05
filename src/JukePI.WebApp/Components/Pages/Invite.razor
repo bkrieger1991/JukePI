@@ -4,49 +4,53 @@
 @inject IAuthProvider AuthProvider
 @inject IHouseholdInviteService InviteService
 @inject IHouseholdContext HouseholdContext
+@inject ILocalizer L
 @inject NavigationManager Navigation
 @inject ISnackbar Snackbar
 
-<PageTitle>Haushalts-Einladung – JukePI</PageTitle>
+<PageTitle>@L["Invite.PageTitle"]</PageTitle>
 
 <MudContainer MaxWidth="MaxWidth.ExtraSmall" Class="py-12">
     <MudPaper Class="pa-8 text-center" Elevation="3" Style="border: 1px solid #2E374A;">
+        <div class="d-flex justify-end mb-2">
+            <LanguageSelectorPill />
+        </div>
         <img src="/icons/icon-192.png" alt="JukePI Logo" style="width: 64px; height: 64px; border-radius: 14px;" class="mb-4" />
 
         @if (_loading)
         {
             <MudProgressCircular Color="Color.Primary" Indeterminate="true" Class="my-4" />
-            <MudText Typo="Typo.body2" Color="Color.Secondary">Einladung wird geprüft …</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">@L["Invite.Checking"]</MudText>
         }
         else if (_redeemed)
         {
             <MudIcon Icon="@Icons.Material.Rounded.CheckCircle" Size="Size.Large" Color="Color.Success" Class="mb-2" />
-            <MudText Typo="Typo.h5" Class="mb-2">Beitritt erfolgreich</MudText>
+            <MudText Typo="Typo.h5" Class="mb-2">@L["Invite.JoinedTitle"]</MudText>
             <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-6">@_resultMessage</MudText>
             <MudButton Href="/" Variant="Variant.Filled" Color="Color.Primary" FullWidth="true">
-                Zur Übersicht
+                @L["Invite.GoToDashboard"]
             </MudButton>
         }
         else if (_validation is null || _validation.Status == InviteValidationStatus.NotFound)
         {
             <MudIcon Icon="@Icons.Material.Rounded.ErrorOutline" Size="Size.Large" Color="Color.Error" Class="mb-2" />
-            <MudText Typo="Typo.h5" Class="mb-2">Einladung ungültig</MudText>
+            <MudText Typo="Typo.h5" Class="mb-2">@L["Invite.InvalidTitle"]</MudText>
             <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-6">
-                Dieser Einladungslink existiert nicht oder wurde widerrufen.
+                @L["Invite.InvalidMessage"]
             </MudText>
             <MudButton Href="/" Variant="Variant.Outlined" Color="Color.Primary" FullWidth="true">
-                Zur Startseite
+                @L["Invite.GoToHome"]
             </MudButton>
         }
         else if (_validation.Status == InviteValidationStatus.Expired)
         {
             <MudIcon Icon="@Icons.Material.Rounded.Schedule" Size="Size.Large" Color="Color.Warning" Class="mb-2" />
-            <MudText Typo="Typo.h5" Class="mb-2">Einladung abgelaufen</MudText>
+            <MudText Typo="Typo.h5" Class="mb-2">@L["Invite.ExpiredTitle"]</MudText>
             <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-6">
-                Einladungslinks sind 24 Stunden gültig. Bitte lass dir einen neuen Link zusenden.
+                @L["Invite.ExpiredMessage"]
             </MudText>
             <MudButton Href="/" Variant="Variant.Outlined" Color="Color.Primary" FullWidth="true">
-                Zur Startseite
+                @L["Invite.GoToHome"]
             </MudButton>
         }
         else if (_validation.Status == InviteValidationStatus.AlreadyUsed)
@@ -54,31 +58,31 @@
             @if (_alreadyMember)
             {
                 <MudIcon Icon="@Icons.Material.Rounded.CheckCircle" Size="Size.Large" Color="Color.Success" Class="mb-2" />
-                <MudText Typo="Typo.h5" Class="mb-2">Willkommen im Haushalt</MudText>
+                <MudText Typo="Typo.h5" Class="mb-2">@L["Invite.AlreadyMemberTitle"]</MudText>
                 <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-6">
-                    Du bist bereits Mitglied im Haushalt „@_validation.HouseholdName“.
+                    @L.Format("Invite.AlreadyMemberMessage", _validation.HouseholdName ?? string.Empty)
                 </MudText>
                 <MudButton Href="/" Variant="Variant.Filled" Color="Color.Primary" FullWidth="true">
-                    Zur Übersicht
+                    @L["Invite.GoToDashboard"]
                 </MudButton>
             }
             else
             {
                 <MudIcon Icon="@Icons.Material.Rounded.Block" Size="Size.Large" Color="Color.Warning" Class="mb-2" />
-                <MudText Typo="Typo.h5" Class="mb-2">Bereits verwendet</MudText>
+                <MudText Typo="Typo.h5" Class="mb-2">@L["Invite.AlreadyUsedTitle"]</MudText>
                 <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-6">
-                    Dieser Einladungslink wurde bereits eingelöst.
+                    @L["Invite.AlreadyUsedMessage"]
                 </MudText>
                 <MudButton Href="/" Variant="Variant.Outlined" Color="Color.Primary" FullWidth="true">
-                    Zur Startseite
+                    @L["Invite.GoToHome"]
                 </MudButton>
             }
         }
         else
         {
-            <MudText Typo="Typo.h5" Class="mb-2">Haushalts-Einladung</MudText>
+            <MudText Typo="Typo.h5" Class="mb-2">@L["Invite.Heading"]</MudText>
             <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-6">
-                Du wurdest eingeladen, dem Haushalt <strong>„@_validation.HouseholdName“</strong> beizutreten.
+                @L.Format("Invite.InvitedBody", _validation.HouseholdName ?? string.Empty)
             </MudText>
 
             @if (_scope is null)
@@ -92,14 +96,14 @@
                                    FullWidth="true"
                                    Size="Size.Large"
                                    StartIcon="@Icons.Material.Rounded.PersonAdd">
-                            Konto erstellen &amp; beitreten
+                            @L["Invite.RegisterAndJoin"]
                         </MudButton>
                         <MudButton OnClick="LoginAndAccept"
                                    Variant="Variant.Outlined"
                                    Color="Color.Primary"
                                    FullWidth="true"
                                    StartIcon="@Icons.Material.Rounded.Login">
-                            Anmelden mit bestehendem Konto
+                            @L["Invite.LoginExistingAccount"]
                         </MudButton>
                     </MudStack>
                 }
@@ -111,7 +115,7 @@
                                FullWidth="true"
                                Size="Size.Large"
                                StartIcon="@Icons.Material.Rounded.Login">
-                        Anmelden &amp; beitreten
+                        @L["Invite.LoginAndJoin"]
                     </MudButton>
                 }
             }
@@ -124,7 +128,7 @@
                            Size="Size.Large"
                            Disabled="_redeeming"
                            StartIcon="@Icons.Material.Rounded.GroupAdd">
-                    Haushalt beitreten
+                    @L["Invite.JoinHouseholdButton"]
                 </MudButton>
             }
         }

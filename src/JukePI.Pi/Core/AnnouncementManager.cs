@@ -1,10 +1,5 @@
-using System.Diagnostics;
-using System.Globalization;
-using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
-using System.Text.Json.Nodes;
+using JukePI.Shared.Localization;
 
 namespace JukePI.Pi.Core;
 
@@ -15,12 +10,11 @@ public sealed record PreparedAnnouncement(
     string Icon,
     List<string> AudioFiles,
     string Source,
-    string? TtsBackend,
     List<string> CleanupPaths);
 
 /// <summary>
-/// Generates chime audio, synthesizes offline German TTS (Piper -> pico2wave -> espeak-ng),
-/// and stages uploaded voice clips.
+/// Generates chime audio, resolves localized quick-preset text announcements,
+/// and stages uploaded parent voice clips.
 /// </summary>
 public sealed class AnnouncementManager
 {
@@ -35,16 +29,6 @@ public sealed class AnnouncementManager
         ".wav", ".mp3", ".ogg", ".webm", ".m4a"
     };
 
-    public static readonly string[] PreferredPiperModels =
-    [
-        "de_DE-thorsten-medium.onnx",
-        "de_DE-kerstin-low.onnx",
-        "de_DE-thorsten_emotional-medium.onnx",
-        "de_DE-ramona-low.onnx"
-    ];
-
-    private static readonly string[] TtsPriorityOrder = ["piper", "pico2wave", "espeak-ng"];
-
     public static readonly IReadOnlyList<AnnouncementPreset> DefaultPresets =
     [
         new("essen", "🍽️", "Essen ist fertig!", "Essen ist fertig!"),
@@ -54,29 +38,48 @@ public sealed class AnnouncementManager
         new("los", "🧥", "Wir müssen los – bitte Schuhe anziehen!", "Schuhe anziehen")
     ];
 
+    private static readonly Dictionary<string, (string TextKey, string LabelKey)> PresetLocaleKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["essen"] = ("Announcement.Preset.Essen.Text", "Announcement.Preset.Essen.Label"),
+        ["zaehne"] = ("Announcement.Preset.Zaehne.Text", "Announcement.Preset.Zaehne.Label"),
+        ["schlafen"] = ("Announcement.Preset.Schlafen.Text", "Announcement.Preset.Schlafen.Label"),
+        ["kommen"] = ("Announcement.Preset.Kommen.Text", "Announcement.Preset.Kommen.Label"),
+        ["los"] = ("Announcement.Preset.Los.Text", "Announcement.Preset.Los.Label")
+    };
+
     private readonly string _chimePath;
+    private readonly ILocalizer? _localizer;
 
     public string TempDir { get; }
-    public string CacheDir { get; }
-    public string PiperDir { get; }
 
-    public AnnouncementManager(string? tempDir = null, string? piperDir = null)
+    public AnnouncementManager(string? tempDir = null, ILocalizer? localizer = null)
     {
         TempDir = string.IsNullOrWhiteSpace(tempDir)
             ? Path.Combine(Path.GetTempPath(), "jukepi_announce")
             : tempDir;
-        CacheDir = Path.Combine(TempDir, "cache");
-        PiperDir = string.IsNullOrWhiteSpace(piperDir) ? PiPaths.ResolvePiperDir() : piperDir;
+        _localizer = localizer;
         Directory.CreateDirectory(TempDir);
-        Directory.CreateDirectory(CacheDir);
         _chimePath = Path.Combine(TempDir, "chime.wav");
     }
 
-    public static AnnouncementPreset? FindPreset(string? presetId)
+    public static AnnouncementPreset? FindPreset(string? presetId, ILocalizer? localizer = null)
     {
         var clean = (presetId ?? string.Empty).Trim().ToLowerInvariant();
         if (string.IsNullOrEmpty(clean)) return null;
-        return DefaultPresets.FirstOrDefault(p => p.Id == clean);
+        var preset = DefaultPresets.FirstOrDefault(p => p.Id == clean);
+        if (preset is null) return null;
+
+        if (localizer is not null && PresetLocaleKeys.TryGetValue(preset.Id, out var keys))
+        {
+            var text = localizer.Get(keys.TextKey);
+            var label = localizer.Get(keys.LabelKey);
+            if (!text.StartsWith('[') && !label.StartsWith('['))
+            {
+                return preset with { Text = text, Label = label };
+            }
+        }
+
+        return preset;
     }
 
     public string EnsureChimeFile()
@@ -146,315 +149,35 @@ public sealed class AnnouncementManager
         return _chimePath;
     }
 
-    public static string? ResolvePiperBinary()
-    {
-        var envBin = (Environment.GetEnvironmentVariable("JUKEPI_PIPER_BIN") ?? string.Empty).Trim();
-        if (!string.IsNullOrEmpty(envBin) && File.Exists(envBin))
-            return envBin;
-
-        return FindOnPath(RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "piper.exe" : "piper");
-    }
-
-    public string? ResolvePiperModelPath(string? piperModel = null)
-    {
-        var candidate = (piperModel ?? string.Empty).Trim();
-        if (!string.IsNullOrEmpty(candidate))
-        {
-            var full = Path.GetFileName(candidate) == candidate
-                ? Path.Combine(PiperDir, candidate)
-                : candidate;
-            if (File.Exists(full) && new FileInfo(full).Length > 0)
-                return full;
-        }
-
-        var shouldAutoDiscover = string.IsNullOrEmpty(candidate) ||
-                                 candidate == PiPaths.DefaultPiperModelPath ||
-                                 Path.GetFileName(candidate) == Path.GetFileName(PiPaths.DefaultPiperModelPath);
-
-        if (shouldAutoDiscover && Directory.Exists(PiperDir))
-        {
-            foreach (var preferred in PreferredPiperModels)
-            {
-                var p = Path.Combine(PiperDir, preferred);
-                if (File.Exists(p) && new FileInfo(p).Length > 0)
-                    return p;
-            }
-
-            try
-            {
-                var firstOnnx = Directory.EnumerateFiles(PiperDir, "*.onnx")
-                    .OrderBy(p => Path.GetFileName(p), StringComparer.Ordinal)
-                    .FirstOrDefault(p => new FileInfo(p).Length > 0);
-                if (firstOnnx is not null)
-                    return firstOnnx;
-            }
-            catch { }
-        }
-
-        return null;
-    }
-
-    private bool IsBackendAvailable(string backend, string? piperModel)
-    {
-        if (backend == "piper")
-            return ResolvePiperBinary() is not null && ResolvePiperModelPath(piperModel) is not null;
-        if (backend is "pico2wave" or "espeak-ng")
-            return FindOnPath(backend) is not null;
-        return false;
-    }
-
-    public string? DetectTtsBackend(string ttsEngine = "auto", string? piperModel = null)
-    {
-        var engine = (ttsEngine ?? "auto").Trim().ToLowerInvariant();
-        if (!PiPaths.ValidTtsEngines.Contains(engine))
-            engine = "auto";
-        if (engine == "chime_only")
-            return null;
-
-        var candidates = engine == "auto" ? TtsPriorityOrder : [engine];
-        return candidates.FirstOrDefault(c => IsBackendAvailable(c, piperModel));
-    }
-
-    private string? ResolveSanitizedPiperConfig(string modelPath)
-    {
-        var sidecarPath = $"{modelPath}.json";
-        if (!File.Exists(sidecarPath)) return null;
-
-        try
-        {
-            var root = JsonNode.Parse(File.ReadAllText(sidecarPath)) as JsonObject;
-            if (root?["phoneme_id_map"] is not JsonObject phonemeMap)
-                return null;
-
-            var hasMulti = phonemeMap.Any(kvp => kvp.Key.Length != 1);
-            if (!hasMulti) return null;
-
-            var fi = new FileInfo(sidecarPath);
-            var sig = $"{Path.GetFullPath(sidecarPath)}\0{fi.LastWriteTimeUtc.Ticks}\0{fi.Length}";
-            var digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(sig)))[..12];
-            var sanitizedPath = Path.Combine(CacheDir, $"piper_config_{digest}.json");
-            if (File.Exists(sanitizedPath)) return sanitizedPath;
-
-            Directory.CreateDirectory(CacheDir);
-            var filtered = new JsonObject();
-            foreach (var kvp in phonemeMap)
-            {
-                if (kvp.Key.Length == 1)
-                    filtered[kvp.Key] = kvp.Value?.DeepClone();
-            }
-            root["phoneme_id_map"] = filtered;
-            PiPaths.WriteTextAtomic(sanitizedPath, root.ToJsonString());
-            return sanitizedPath;
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    private bool RunBackendSynthesis(
-        string backend,
-        string cleanText,
-        string wavPath,
-        string? piperModel,
-        double piperLengthScale)
-    {
-        var scale = Math.Clamp(piperLengthScale, 0.5, 2.0);
-        var psi = new ProcessStartInfo
-        {
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            RedirectStandardInput = backend == "piper",
-            CreateNoWindow = true
-        };
-
-        int timeoutMs;
-        if (backend == "piper")
-        {
-            var bin = ResolvePiperBinary();
-            var model = ResolvePiperModelPath(piperModel);
-            if (bin is null || model is null) return false;
-            psi.FileName = bin;
-            psi.ArgumentList.Add("--model");
-            psi.ArgumentList.Add(model);
-            var cfg = ResolveSanitizedPiperConfig(model);
-            if (cfg is not null)
-            {
-                psi.ArgumentList.Add("--config");
-                psi.ArgumentList.Add(cfg);
-            }
-            psi.ArgumentList.Add("--length_scale");
-            psi.ArgumentList.Add(scale.ToString("0.00", CultureInfo.InvariantCulture));
-            psi.ArgumentList.Add("--output_file");
-            psi.ArgumentList.Add(wavPath);
-            timeoutMs = 12_000;
-        }
-        else if (backend == "pico2wave")
-        {
-            psi.FileName = "pico2wave";
-            psi.ArgumentList.Add("-l");
-            psi.ArgumentList.Add("de-DE");
-            psi.ArgumentList.Add("-w");
-            psi.ArgumentList.Add(wavPath);
-            psi.ArgumentList.Add(cleanText);
-            timeoutMs = 10_000;
-        }
-        else if (backend == "espeak-ng")
-        {
-            psi.FileName = "espeak-ng";
-            psi.ArgumentList.Add("-v");
-            psi.ArgumentList.Add("de");
-            psi.ArgumentList.Add("-s");
-            psi.ArgumentList.Add("145");
-            psi.ArgumentList.Add("-w");
-            psi.ArgumentList.Add(wavPath);
-            psi.ArgumentList.Add(cleanText);
-            timeoutMs = 10_000;
-        }
-        else
-        {
-            return false;
-        }
-
-        try
-        {
-            using var proc = Process.Start(psi);
-            if (proc is null) return false;
-            if (backend == "piper")
-            {
-                proc.StandardInput.Write(cleanText);
-                proc.StandardInput.Close();
-            }
-            if (!proc.WaitForExit(timeoutMs))
-            {
-                try { proc.Kill(entireProcessTree: true); } catch { }
-                CleanupFiles([wavPath]);
-                return false;
-            }
-            if (proc.ExitCode == 0 && File.Exists(wavPath) && new FileInfo(wavPath).Length > 44)
-                return true;
-        }
-        catch
-        {
-            // Fall through to cleanup
-        }
-
-        CleanupFiles([wavPath]);
-        return false;
-    }
-
-    private string BuildPresetCachePath(
-        string backend,
-        string presetId,
-        string cleanText,
-        string? piperModel,
-        double piperLengthScale)
-    {
-        var safePreset = new string(presetId.Select(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_' ? ch : '_').ToArray());
-        var modelSig = backend == "piper" ? Path.GetFileName(ResolvePiperModelPath(piperModel) ?? string.Empty) : string.Empty;
-        var scaleSig = backend == "piper" ? Math.Clamp(piperLengthScale, 0.5, 2.0).ToString("0.00", CultureInfo.InvariantCulture) : string.Empty;
-        var material = string.Join('\0', backend, modelSig, scaleSig, safePreset, cleanText);
-        var digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(material)))[..12];
-        return Path.Combine(CacheDir, $"preset_{safePreset}_{backend}_{digest}.wav");
-    }
-
-    private (string? WavPath, string? Backend, bool IsCached) SynthesizeWithFallback(
-        string cleanText,
-        string ttsEngine,
-        string? piperModel,
-        double piperLengthScale,
-        string? cachePresetId)
-    {
-        var engine = (ttsEngine ?? "auto").Trim().ToLowerInvariant();
-        if (!PiPaths.ValidTtsEngines.Contains(engine)) engine = "auto";
-        var first = DetectTtsBackend(engine, piperModel);
-        if (first is null) return (null, null, false);
-
-        var candidates = new List<string> { first };
-        if (engine == "auto")
-        {
-            foreach (var c in TtsPriorityOrder)
-            {
-                if (c != first && IsBackendAvailable(c, piperModel))
-                    candidates.Add(c);
-            }
-        }
-
-        Directory.CreateDirectory(TempDir);
-        foreach (var backend in candidates)
-        {
-            if (!string.IsNullOrEmpty(cachePresetId))
-            {
-                Directory.CreateDirectory(CacheDir);
-                var cachePath = BuildPresetCachePath(backend, cachePresetId, cleanText, piperModel, piperLengthScale);
-                if (File.Exists(cachePath) && new FileInfo(cachePath).Length > 44)
-                    return (cachePath, backend, true);
-
-                var tmpWav = Path.Combine(CacheDir, $".tmp_{Guid.NewGuid():N}.wav");
-                if (RunBackendSynthesis(backend, cleanText, tmpWav, piperModel, piperLengthScale))
-                {
-                    try
-                    {
-                        File.Move(tmpWav, cachePath, overwrite: true);
-                        return (cachePath, backend, true);
-                    }
-                    catch
-                    {
-                        CleanupFiles([tmpWav]);
-                    }
-                }
-                continue;
-            }
-
-            var wavPath = Path.Combine(TempDir, $"tts_{Guid.NewGuid():N}.wav");
-            if (RunBackendSynthesis(backend, cleanText, wavPath, piperModel, piperLengthScale))
-                return (wavPath, backend, false);
-        }
-
-        return (null, null, false);
-    }
-
     public PreparedAnnouncement PrepareTtsAnnouncement(
         string? text = "",
         string? icon = DefaultTtsIcon,
         bool chimeEnabled = true,
         string? presetId = null,
-        string ttsEngine = "auto",
-        string? piperModel = null,
-        double piperLengthScale = 1.0)
+        ILocalizer? localizer = null)
     {
-        var preset = !string.IsNullOrWhiteSpace(presetId) ? FindPreset(presetId) : null;
+        var activeLocalizer = localizer ?? _localizer;
+        var preset = !string.IsNullOrWhiteSpace(presetId) ? FindPreset(presetId, activeLocalizer) : null;
         var rawText = !string.IsNullOrWhiteSpace(text) ? text : (preset?.Text ?? string.Empty);
         var cleanText = rawText.Trim();
         if (cleanText.Length > MaxAnnouncementTextLength) cleanText = cleanText[..MaxAnnouncementTextLength];
         if (string.IsNullOrEmpty(cleanText))
-            throw new ArgumentException("Durchsage-Text darf nicht leer sein.");
+            throw new ArgumentException(ResolveMessage(activeLocalizer, "Announcement.Error.EmptyText", "Durchsage-Text darf nicht leer sein."));
 
         var cleanIcon = (icon ?? string.Empty).Trim();
         if (string.IsNullOrEmpty(cleanIcon) || (preset is not null && cleanIcon == DefaultTtsIcon && string.IsNullOrWhiteSpace(text)))
             cleanIcon = preset?.Icon ?? DefaultTtsIcon;
 
         var audioFiles = new List<string>();
-        var cleanupPaths = new List<string>();
         if (chimeEnabled)
             audioFiles.Add(EnsureChimeFile());
-
-        var cachePresetId = preset is not null && cleanText == preset.Text ? preset.Id : null;
-        var (ttsPath, backend, isCached) = SynthesizeWithFallback(cleanText, ttsEngine, piperModel, piperLengthScale, cachePresetId);
-        if (ttsPath is not null)
-        {
-            audioFiles.Add(ttsPath);
-            if (!isCached) cleanupPaths.Add(ttsPath);
-        }
 
         return new PreparedAnnouncement(
             Text: cleanText,
             Icon: cleanIcon,
             AudioFiles: audioFiles,
-            Source: preset is not null ? "preset" : "tts",
-            TtsBackend: backend,
-            CleanupPaths: cleanupPaths);
+            Source: preset is not null ? "preset" : "text",
+            CleanupPaths: []);
     }
 
     public PreparedAnnouncement PrepareAudioAnnouncement(
@@ -462,16 +185,24 @@ public sealed class AnnouncementManager
         byte[] audioBytes,
         string? text = null,
         string? icon = null,
-        bool chimeEnabled = true)
+        bool chimeEnabled = true,
+        ILocalizer? localizer = null)
     {
+        var activeLocalizer = localizer ?? _localizer;
         if (audioBytes is null || audioBytes.Length == 0)
-            throw new ArgumentException("Die hochgeladene Audiodatei ist leer.");
+            throw new ArgumentException(ResolveMessage(activeLocalizer, "Announcement.Error.EmptyAudio", "Die hochgeladene Audiodatei ist leer."));
         if (audioBytes.Length > MaxAudioUploadBytes)
-            throw new ArgumentException("Audiodatei ist zu groß (maximal 10 MB erlaubt).");
+            throw new ArgumentException(ResolveMessage(activeLocalizer, "Announcement.Error.TooLarge", "Audiodatei ist zu groß (maximal 10 MB erlaubt)."));
 
         var ext = Path.GetExtension((filename ?? string.Empty).Trim()).ToLowerInvariant();
         if (!AllowedAudioExtensions.Contains(ext))
-            throw new ArgumentException($"Nicht unterstütztes Audioformat ({(string.IsNullOrEmpty(ext) ? "unbekannt" : ext)}).");
+        {
+            var unknown = ResolveMessage(activeLocalizer, "Common.Unknown", "unbekannt");
+            throw new ArgumentException(
+                activeLocalizer is not null
+                    ? activeLocalizer.Format("Announcement.Error.UnsupportedFormat", string.IsNullOrEmpty(ext) ? unknown : ext)
+                    : $"Nicht unterstütztes Audioformat ({(string.IsNullOrEmpty(ext) ? unknown : ext)}).");
+        }
 
         Directory.CreateDirectory(TempDir);
         var voicePath = Path.Combine(TempDir, $"voice_{Guid.NewGuid():N}{ext}");
@@ -479,7 +210,8 @@ public sealed class AnnouncementManager
 
         var cleanText = (text ?? string.Empty).Trim();
         if (cleanText.Length > MaxAnnouncementTextLength) cleanText = cleanText[..MaxAnnouncementTextLength];
-        if (string.IsNullOrEmpty(cleanText)) cleanText = DefaultVoiceCaption;
+        if (string.IsNullOrEmpty(cleanText))
+            cleanText = ResolveMessage(activeLocalizer, "Announcement.DefaultVoiceCaption", DefaultVoiceCaption);
 
         var cleanIcon = string.IsNullOrWhiteSpace(icon) ? DefaultVoiceIcon : icon.Trim();
         var audioFiles = new List<string>();
@@ -491,14 +223,12 @@ public sealed class AnnouncementManager
             Icon: cleanIcon,
             AudioFiles: audioFiles,
             Source: "audio",
-            TtsBackend: null,
             CleanupPaths: [voicePath]);
     }
 
     public void CleanupFiles(IEnumerable<string> paths)
     {
         var chimeFull = Path.GetFullPath(_chimePath);
-        var cacheFull = Path.GetFullPath(CacheDir);
 
         foreach (var path in paths)
         {
@@ -507,21 +237,16 @@ public sealed class AnnouncementManager
             {
                 var full = Path.GetFullPath(path);
                 if (string.Equals(full, chimeFull, StringComparison.OrdinalIgnoreCase)) continue;
-                if (full.StartsWith(cacheFull + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
                 if (File.Exists(full)) File.Delete(full);
             }
             catch { }
         }
     }
 
-    private static string? FindOnPath(string exeName)
+    private static string ResolveMessage(ILocalizer? localizer, string key, string fallback)
     {
-        var pathEnv = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
-        foreach (var dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
-        {
-            var candidate = Path.Combine(dir.Trim(), exeName);
-            if (File.Exists(candidate)) return candidate;
-        }
-        return null;
+        if (localizer is null) return fallback;
+        var val = localizer.Get(key);
+        return val.StartsWith('[') && val.EndsWith(']') ? fallback : val;
     }
 }

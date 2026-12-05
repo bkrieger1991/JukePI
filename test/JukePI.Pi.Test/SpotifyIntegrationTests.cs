@@ -224,7 +224,7 @@ public sealed class SpotifyIntegrationTests : IDisposable
             lib,
             mpv,
             alarmManager: new AlarmManager(Path.Combine(_tempRoot, "alarms.json"), Path.Combine(_tempRoot, "alarms")),
-            announcementManager: new AnnouncementManager(Path.Combine(_tempRoot, "ann"), Path.Combine(_tempRoot, "piper")),
+            announcementManager: new AnnouncementManager(Path.Combine(_tempRoot, "ann")),
             spotifyBackend: spotify);
 
         return (fsm, cfgMgr, lib, mpv, spotify);

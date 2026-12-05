@@ -1,8 +1,12 @@
+using System.Text.Encodings.Web;
+using System.Text.Unicode;
 using System.Threading.RateLimiting;
+using JukePI.Shared.Localization;
 using JukePI.WebApp.Auth;
 using JukePI.WebApp.Components;
 using JukePI.WebApp.Data;
 using JukePI.WebApp.Endpoints;
+using JukePI.WebApp.Localization;
 using JukePI.WebApp.Media;
 using JukePI.WebApp.Options;
 using JukePI.WebApp.Realtime;
@@ -18,6 +22,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Logging;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
+using MudBlazor;
 using MudBlazor.Services;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -33,6 +38,11 @@ builder.Services.Configure<StorageOptions>(builder.Configuration.GetSection(Stor
 builder.Services.Configure<MediaOptions>(builder.Configuration.GetSection(MediaOptions.SectionName));
 builder.Services.Configure<SetupOptions>(builder.Configuration.GetSection(SetupOptions.SectionName));
 builder.Services.Configure<SpotifyOptions>(builder.Configuration.GetSection(SpotifyOptions.SectionName));
+
+builder.Services.Configure<Microsoft.Extensions.WebEncoders.WebEncoderOptions>(options =>
+{
+    options.TextEncoderSettings = new TextEncoderSettings(UnicodeRanges.BasicLatin, UnicodeRanges.Latin1Supplement);
+});
 
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
@@ -73,6 +83,8 @@ builder.Services.AddSingleton<IDeviceEventBus, DeviceEventBus>();
 builder.Services.AddSingleton<IDeviceConnectionManager, DeviceConnectionManager>();
 builder.Services.AddSingleton<DeviceWebSocketHandler>();
 builder.Services.AddSingleton<IPiBundleProvider, PiBundleProvider>();
+builder.Services.AddScoped<WebAppLocalizer>();
+builder.Services.AddScoped<ILocalizer>(sp => sp.GetRequiredService<WebAppLocalizer>());
 builder.Services.AddScoped<IUserProvisioningService, UserProvisioningService>();
 builder.Services.AddScoped<IHouseholdContext, HouseholdContext>();
 builder.Services.AddScoped<IHouseholdInviteService, HouseholdInviteService>();
@@ -152,6 +164,7 @@ builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
 builder.Services.AddMudServices();
+builder.Services.AddScoped<MudLocalizer, JukePiMudLocalizer>();
 
 var app = builder.Build();
 
@@ -173,6 +186,20 @@ app.UseWebSockets(new WebSocketOptions
 });
 app.UseRateLimiter();
 app.UseAuthentication();
+app.Use(async (context, next) =>
+{
+    if (context.User.Identity?.IsAuthenticated == true &&
+        !context.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase) &&
+        !context.Request.Path.StartsWithSegments("/ws", StringComparison.OrdinalIgnoreCase))
+    {
+        var householdContext = context.RequestServices.GetRequiredService<IHouseholdContext>();
+        await householdContext.ResolveAsync(context.RequestAborted);
+    }
+
+    var localizer = context.RequestServices.GetRequiredService<WebAppLocalizer>();
+    localizer.SyncCurrentCulture();
+    await next();
+});
 app.UseAuthorization();
 app.UseAntiforgery();
 

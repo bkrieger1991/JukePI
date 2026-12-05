@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using JukePI.DesktopImporter.Core.Localization;
 using JukePI.DesktopImporter.Core.Models;
 using JukePI.DesktopImporter.Core.Providers;
 
@@ -11,6 +12,8 @@ public sealed record FilterOption(string Value, string Label);
 public sealed partial class DiscoveryViewModel : ObservableObject
 {
     private readonly MediaDiscoveryService _discoveryService;
+
+    public ImporterTranslationSource L { get; }
 
     public event Action<AlbumDetail>? AlbumOpened;
     public event Action<string, string>? ToastRequested;
@@ -34,12 +37,7 @@ public sealed partial class DiscoveryViewModel : ObservableObject
     [ObservableProperty]
     private string? _selectedArtistBanner;
 
-    public IReadOnlyList<FilterOption> MusicSearchTypes { get; } =
-    [
-        new("album", "Alben"),
-        new("artist", "Künstler"),
-        new("playlist", "Playlists")
-    ];
+    public ObservableCollection<FilterOption> MusicSearchTypes { get; } = new();
 
     public ObservableCollection<AlbumSearchResult> MusicAlbums { get; } = new();
     public ObservableCollection<ArtistSearchResult> MusicArtists { get; } = new();
@@ -54,13 +52,7 @@ public sealed partial class DiscoveryViewModel : ObservableObject
     [ObservableProperty]
     private string _audioWarningsText = string.Empty;
 
-    public IReadOnlyList<FilterOption> AudioSources { get; } =
-    [
-        new("all", "Alle Quellen"),
-        new("ard", "ARD Audiothek"),
-        new("podcast", "Podcasts"),
-        new("librivox", "LibriVox")
-    ];
+    public ObservableCollection<FilterOption> AudioSources { get; } = new();
 
     public ObservableCollection<AlbumSearchResult> AudioResults { get; } = new();
 
@@ -68,11 +60,36 @@ public sealed partial class DiscoveryViewModel : ObservableObject
     [ObservableProperty]
     private string _directLinkUrl = string.Empty;
 
-    public DiscoveryViewModel(MediaDiscoveryService discoveryService)
+    public DiscoveryViewModel(
+        MediaDiscoveryService discoveryService,
+        ImporterTranslationSource localizer)
     {
         _discoveryService = discoveryService;
+        L = localizer;
+
+        RebuildLocalizedOptions();
         _selectedMusicSearchType = MusicSearchTypes[0];
         _selectedAudioSource = AudioSources[0];
+
+        L.LanguageChanged += RebuildLocalizedOptions;
+    }
+
+    private void RebuildLocalizedOptions()
+    {
+        var currentMusicVal = SelectedMusicSearchType?.Value ?? "album";
+        MusicSearchTypes.Clear();
+        MusicSearchTypes.Add(new("album", L["Discovery.FilterAlbums"]));
+        MusicSearchTypes.Add(new("artist", L["Discovery.FilterArtists"]));
+        MusicSearchTypes.Add(new("playlist", L["Discovery.FilterPlaylists"]));
+        SelectedMusicSearchType = MusicSearchTypes.FirstOrDefault(x => x.Value == currentMusicVal) ?? MusicSearchTypes[0];
+
+        var currentAudioVal = SelectedAudioSource?.Value ?? "all";
+        AudioSources.Clear();
+        AudioSources.Add(new("all", L["Discovery.SourceAll"]));
+        AudioSources.Add(new("ard", L["Discovery.SourceArd"]));
+        AudioSources.Add(new("podcast", L["Discovery.SourcePodcasts"]));
+        AudioSources.Add(new("librivox", L["Discovery.SourceLibriVox"]));
+        SelectedAudioSource = AudioSources.FirstOrDefault(x => x.Value == currentAudioVal) ?? AudioSources[0];
     }
 
     [RelayCommand]
@@ -80,7 +97,7 @@ public sealed partial class DiscoveryViewModel : ObservableObject
     {
         if (string.IsNullOrWhiteSpace(MusicQuery)) return;
         IsBusy = true;
-        BusyMessage = "Durchsuche YouTube Music …";
+        BusyMessage = L["Discovery.BusySearchMusic"];
         SelectedArtistBanner = null;
         try
         {
@@ -92,12 +109,12 @@ public sealed partial class DiscoveryViewModel : ObservableObject
 
             if (res.Albums.Count == 0 && res.Artists.Count == 0)
             {
-                ToastRequested?.Invoke("info", "Keine Treffer auf YouTube Music gefunden.");
+                ToastRequested?.Invoke("info", L["Discovery.NoMusicResultsToast"]);
             }
         }
         catch (Exception ex)
         {
-            ToastRequested?.Invoke("error", $"YouTube-Music-Suche fehlgeschlagen: {ex.Message}");
+            ToastRequested?.Invoke("error", L.Format("Discovery.MusicSearchFailedToast", ex.Message));
         }
         finally
         {
@@ -111,17 +128,17 @@ public sealed partial class DiscoveryViewModel : ObservableObject
     {
         if (artist is null) return;
         IsBusy = true;
-        BusyMessage = $"Lade Diskografie von {artist.Name} …";
+        BusyMessage = L.Format("Discovery.BusyLoadArtist", artist.Name);
         try
         {
             var albums = await _discoveryService.GetArtistAlbumsAsync(artist.ArtistId, includeSingles: true);
             MusicAlbums.Clear();
             foreach (var alb in albums) MusicAlbums.Add(alb);
-            SelectedArtistBanner = $"Diskografie: {artist.Name} ({albums.Count} Veröffentlichungen)";
+            SelectedArtistBanner = L.Format("Discovery.ArtistDiscographyBanner", artist.Name, albums.Count);
         }
         catch (Exception ex)
         {
-            ToastRequested?.Invoke("error", $"Künstler konnte nicht geladen werden: {ex.Message}");
+            ToastRequested?.Invoke("error", L.Format("Discovery.ArtistLoadFailedToast", ex.Message));
         }
         finally
         {
@@ -135,7 +152,7 @@ public sealed partial class DiscoveryViewModel : ObservableObject
     {
         if (string.IsNullOrWhiteSpace(AudioQuery)) return;
         IsBusy = true;
-        BusyMessage = "Durchsuche Hörspiele & Podcasts …";
+        BusyMessage = L["Discovery.BusySearchAudio"];
         AudioWarningsText = string.Empty;
         try
         {
@@ -146,12 +163,12 @@ public sealed partial class DiscoveryViewModel : ObservableObject
 
             if (res.Results.Count == 0 && res.Warnings.Count == 0)
             {
-                ToastRequested?.Invoke("info", "Keine Hörspiele oder Podcasts für diese Suche gefunden.");
+                ToastRequested?.Invoke("info", L["Discovery.NoAudioResultsToast"]);
             }
         }
         catch (Exception ex)
         {
-            ToastRequested?.Invoke("error", $"Hörspiel-Suche fehlgeschlagen: {ex.Message}");
+            ToastRequested?.Invoke("error", L.Format("Discovery.AudioSearchFailedToast", ex.Message));
         }
         finally
         {
@@ -165,7 +182,7 @@ public sealed partial class DiscoveryViewModel : ObservableObject
     {
         if (string.IsNullOrWhiteSpace(sectionId)) return;
         IsBusy = true;
-        BusyMessage = "Lade Empfehlungen …";
+        BusyMessage = L["Discovery.BusyLoadCurated"];
         AudioWarningsText = string.Empty;
         try
         {
@@ -175,7 +192,7 @@ public sealed partial class DiscoveryViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            ToastRequested?.Invoke("error", $"Empfehlungen konnten nicht geladen werden: {ex.Message}");
+            ToastRequested?.Invoke("error", L.Format("Discovery.CuratedLoadFailedToast", ex.Message));
         }
         finally
         {
@@ -189,7 +206,7 @@ public sealed partial class DiscoveryViewModel : ObservableObject
     {
         if (result is null) return;
         IsBusy = true;
-        BusyMessage = $"Lade Titel von „{result.Title}“ …";
+        BusyMessage = L.Format("Discovery.BusyLoadAlbum", result.Title);
         try
         {
             var detail = await _discoveryService.GetAlbumDetailAsync(result.ProviderId, result.ItemId);
@@ -201,7 +218,7 @@ public sealed partial class DiscoveryViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            ToastRequested?.Invoke("error", $"Album konnte nicht geladen werden: {ex.Message}");
+            ToastRequested?.Invoke("error", L.Format("Discovery.AlbumLoadFailedToast", ex.Message));
         }
         finally
         {
@@ -215,7 +232,7 @@ public sealed partial class DiscoveryViewModel : ObservableObject
     {
         if (string.IsNullOrWhiteSpace(DirectLinkUrl)) return;
         IsBusy = true;
-        BusyMessage = "Analysiere Link …";
+        BusyMessage = L["Discovery.BusyAnalyzeLink"];
         try
         {
             var detail = await _discoveryService.LoadFromLinkAsync(DirectLinkUrl);
@@ -223,7 +240,7 @@ public sealed partial class DiscoveryViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            ToastRequested?.Invoke("error", $"Link konnte nicht geladen werden: {ex.Message}");
+            ToastRequested?.Invoke("error", L.Format("Discovery.LinkLoadFailedToast", ex.Message));
         }
         finally
         {

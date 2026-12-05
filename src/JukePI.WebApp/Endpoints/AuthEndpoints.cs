@@ -1,4 +1,6 @@
+using JukePI.Shared.Localization;
 using JukePI.WebApp.Auth;
+using JukePI.WebApp.Localization;
 using JukePI.WebApp.Options;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
@@ -19,6 +21,42 @@ public static class AuthEndpoints
             status = "ok",
             timestamp = DateTimeOffset.UtcNow
         })).AllowAnonymous();
+
+        endpoints.MapGet("/account/set-language", async (
+            HttpContext httpContext,
+            IHouseholdContext householdContext,
+            string? lang,
+            string? returnUrl,
+            CancellationToken cancellationToken) =>
+        {
+            var normalized = SupportedLanguages.NormalizeOrFallback(lang, SupportedLanguages.DefaultLanguage);
+            httpContext.Response.Cookies.Append(
+                WebAppLocaleConstants.LanguageCookieName,
+                normalized,
+                new CookieOptions
+                {
+                    Path = "/",
+                    HttpOnly = false,
+                    IsEssential = true,
+                    SameSite = SameSiteMode.Lax,
+                    Secure = httpContext.Request.IsHttps,
+                    MaxAge = TimeSpan.FromDays(365)
+                });
+
+            if (httpContext.User.Identity?.IsAuthenticated == true)
+            {
+                var scope = await householdContext.ResolveAsync(cancellationToken);
+                if (scope is not null)
+                {
+                    await householdContext.UpdateUserPreferencesAsync(
+                        normalized,
+                        scope.UserPreferredTimeFormat,
+                        cancellationToken);
+                }
+            }
+
+            return Results.Redirect(SanitizeReturnUrl(returnUrl));
+        }).AllowAnonymous();
 
         endpoints.MapGet("/account/login", async (
             HttpContext httpContext,
@@ -54,6 +92,10 @@ public static class AuthEndpoints
             var householdName = form["householdName"].ToString();
             var password = form["password"].ToString();
             var confirmPassword = form["confirmPassword"].ToString();
+            var formLang = form["language"].ToString();
+            var initialLanguage = !string.IsNullOrWhiteSpace(formLang)
+                ? SupportedLanguages.NormalizeOrFallback(formLang, SupportedLanguages.DefaultLanguage)
+                : WebAppLocalizer.ResolveFromHttpContext(httpContext);
 
             if (!string.Equals(password, confirmPassword, StringComparison.Ordinal))
             {
@@ -65,12 +107,26 @@ public static class AuthEndpoints
                 displayName,
                 householdName,
                 password,
-                cancellationToken);
+                cancellationToken,
+                initialLanguage: initialLanguage);
 
             if (!result.Succeeded || result.Principal is null)
             {
                 return RedirectWithError("/setup", result.ErrorMessage ?? AuthUiStrings.SetupAlreadyCompleted, safeReturnUrl);
             }
+
+            httpContext.Response.Cookies.Append(
+                WebAppLocaleConstants.LanguageCookieName,
+                initialLanguage,
+                new CookieOptions
+                {
+                    Path = "/",
+                    HttpOnly = false,
+                    IsEssential = true,
+                    SameSite = SameSiteMode.Lax,
+                    Secure = httpContext.Request.IsHttps,
+                    MaxAge = TimeSpan.FromDays(365)
+                });
 
             await httpContext.SignInAsync(
                 CookieAuthenticationDefaults.AuthenticationScheme,

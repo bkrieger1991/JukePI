@@ -50,7 +50,6 @@ public sealed class PhaseS2SetupEndpointsTests
             household.Id,
             user.Id,
             deviceName,
-            installPiper: true,
             autoReboot: true);
         Assert.True(created.Succeeded);
         return (household.Id, user.Id, created.RawToken!);

@@ -5,13 +5,14 @@
 @using Microsoft.EntityFrameworkCore
 @inject IDbContextFactory<AppDbContext> DbFactory
 @inject IHouseholdContext HouseholdContext
+@inject ILocalizer L
 @inject IAuthProvider AuthProvider
 @inject ILocalAuthService LocalAuthService
 @inject IHouseholdInviteService InviteService
 @inject ISnackbar Snackbar
 @inject IJSRuntime JS
 
-<SettingsShell SectionTitle="@DeviceSettingsUiStrings.NavHousehold">
+<SettingsShell SectionTitle="@L["Settings.NavHousehold"]">
     <MudGrid Spacing="3">
         <MudItem xs="12" md="6">
             <MudCard Elevation="0" Style="border: 1px solid #2E374A; height: 100%;">
@@ -20,7 +21,7 @@
                         <MudIcon Icon="@Icons.Material.Rounded.People" Color="Color.Primary" />
                     </CardHeaderAvatar>
                     <CardHeaderContent>
-                        <MudText Typo="Typo.h6">Haushalt &amp; Mitglieder</MudText>
+                        <MudText Typo="Typo.h6">@L["Settings.Household.MembersCardTitle"]</MudText>
                         <MudText Typo="Typo.caption" Color="Color.Secondary">@HouseholdContext.HouseholdName</MudText>
                     </CardHeaderContent>
                 </MudCardHeader>
@@ -34,7 +35,7 @@
                                     <MudText Typo="Typo.caption" Color="Color.Secondary">@member.Email</MudText>
                                 </div>
                                 <MudChip T="string" Size="Size.Small" Color="@(member.Role == HouseholdRole.Owner ? Color.Primary : Color.Default)" Variant="Variant.Outlined">
-                                    @(member.Role == HouseholdRole.Owner ? "Eigentümer" : "Mitglied")
+                                    @(member.Role == HouseholdRole.Owner ? L["Common.Owner"] : L["Common.Member"])
                                 </MudChip>
                             </div>
                         }
@@ -43,9 +44,9 @@
                     @if (HouseholdContext.Role == HouseholdRole.Owner)
                     {
                         <MudDivider Class="my-3" />
-                        <MudText Typo="Typo.subtitle2" Class="mb-2">Zweites Elternteil einladen</MudText>
+                        <MudText Typo="Typo.subtitle2" Class="mb-2">@L["Settings.Household.InviteParentHeading"]</MudText>
                         <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mb-3 d-block">
-                            Erstelle einen einmaligen Einladungslink (24 Stunden gültig), damit ein weiteres Elternteil diesem Haushalt beitreten kann.
+                            @L["Settings.Household.InviteParentHint"]
                         </MudText>
 
                         <MudButton Variant="Variant.Filled"
@@ -53,14 +54,14 @@
                                    StartIcon="@Icons.Material.Rounded.PersonAdd"
                                    Disabled="_creatingInvite"
                                    OnClick="CreateInviteAsync">
-                            Einladungslink erstellen
+                            @L["Settings.Household.CreateInviteButton"]
                         </MudButton>
 
                         @if (!string.IsNullOrEmpty(_createdInviteUrl))
                         {
                             <MudAlert Severity="Severity.Success" Variant="Variant.Outlined" Class="mt-3">
                                 <MudText Typo="Typo.body2" Class="mb-1">
-                                    <strong>Einmaliger Link erstellt:</strong>
+                                    <strong>@L["Settings.Household.OneTimeLinkCreated"]</strong>
                                 </MudText>
                                 <MudText Typo="Typo.caption" Style="word-break: break-all;">@_createdInviteUrl</MudText>
                                 <div class="mt-2">
@@ -69,7 +70,7 @@
                                                Color="Color.Success"
                                                StartIcon="@Icons.Material.Rounded.ContentCopy"
                                                OnClick="CopyInviteUrlAsync">
-                                        Link kopieren
+                                        @L["Settings.Household.CopyLinkButton"]
                                     </MudButton>
                                 </div>
                             </MudAlert>
@@ -78,19 +79,19 @@
                         @if (_activeInvites.Count > 0)
                         {
                             <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-4 mb-1 d-block">
-                                Offene Einladungen (@_activeInvites.Count)
+                                @L.Format("Settings.Household.OpenInvitesCount", _activeInvites.Count)
                             </MudText>
                             <MudStack Spacing="1">
                                 @foreach (var invite in _activeInvites)
                                 {
                                     <div class="d-flex align-center justify-space-between pa-2 rounded" style="background: #12151C;">
                                         <MudText Typo="Typo.caption">
-                                            Gültig bis @invite.ExpiresAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")
+                                            @L.Format("Settings.Household.ValidUntil", LocaleTimeFormatter.FormatDateTime(invite.ExpiresAt.ToLocalTime(), HouseholdContext.TimeFormat, L.Culture))
                                         </MudText>
                                         <MudIconButton Icon="@Icons.Material.Rounded.DeleteOutline"
                                                        Size="Size.Small"
                                                        Color="Color.Error"
-                                                       aria-label="Einladung widerrufen"
+                                                       aria-label="@L["Settings.Household.RevokeInviteAria"]"
                                                        OnClick="@(() => RevokeInviteAsync(invite.Id))" />
                                     </div>
                                 }
@@ -108,12 +109,119 @@
                         <MudIcon Icon="@Icons.Material.Rounded.Storage" Color="Color.Info" />
                     </CardHeaderAvatar>
                     <CardHeaderContent>
-                        <MudText Typo="Typo.h6">Cloud-Speicher</MudText>
-                        <MudText Typo="Typo.caption" Color="Color.Secondary">Speicherplatz für deinen Haushalt</MudText>
+                        <MudText Typo="Typo.h6">@L["Settings.Household.CloudStorageTitle"]</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Settings.Household.CloudStorageSubtitle"]</MudText>
                     </CardHeaderContent>
                 </MudCardHeader>
                 <MudCardContent>
                     <QuotaBar />
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        @* Household Default Language & Time Format *@
+        <MudItem xs="12" md="6">
+            <MudCard Elevation="0" Style="border: 1px solid #2E374A; height: 100%;">
+                <MudCardHeader>
+                    <CardHeaderAvatar>
+                        <MudIcon Icon="@Icons.Material.Rounded.Language" Color="Color.Primary" />
+                    </CardHeaderAvatar>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">@L["Settings.Household.LocaleCardTitle"]</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Settings.Household.LocaleCardSubtitle"]</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <MudStack Spacing="3">
+                        <MudSelect T="string"
+                                   @bind-Value="_householdDefaultLanguage"
+                                   Label="@L["Settings.Household.DefaultLanguageLabel"]"
+                                   Variant="Variant.Outlined"
+                                   Disabled="@(HouseholdContext.Role != HouseholdRole.Owner)">
+                            @foreach (var lang in SupportedLanguages.All)
+                            {
+                                <MudSelectItem T="string" Value="@lang.Code">@lang.NativeName (@lang.Code.ToUpperInvariant())</MudSelectItem>
+                            }
+                        </MudSelect>
+
+                        <MudSelect T="string"
+                                   @bind-Value="_householdTimeFormat"
+                                   Label="@L["Settings.Household.DefaultTimeFormatLabel"]"
+                                   Variant="Variant.Outlined"
+                                   Disabled="@(HouseholdContext.Role != HouseholdRole.Owner)">
+                            <MudSelectItem T="string" Value="@TimeFormatMode.Hour24">@L["Common.TimeFormat24h"]</MudSelectItem>
+                            <MudSelectItem T="string" Value="@TimeFormatMode.Hour12">@L["Common.TimeFormat12h"]</MudSelectItem>
+                        </MudSelect>
+
+                        @if (HouseholdContext.Role == HouseholdRole.Owner)
+                        {
+                            <div>
+                                <MudButton Variant="Variant.Filled"
+                                           Color="Color.Primary"
+                                           Disabled="_savingHouseholdLocale"
+                                           StartIcon="@Icons.Material.Rounded.Save"
+                                           OnClick="SaveHouseholdLocaleAsync">
+                                    @(_savingHouseholdLocale ? L["Common.Saving"] : L["Settings.Household.SaveLocaleButton"])
+                                </MudButton>
+                            </div>
+                        }
+                        else
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Settings.Household.OwnerOnlyHint"]</MudText>
+                        }
+                    </MudStack>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        @* Personal User Language & Time Format *@
+        <MudItem xs="12" md="6">
+            <MudCard Elevation="0" Style="border: 1px solid #2E374A; height: 100%;">
+                <MudCardHeader>
+                    <CardHeaderAvatar>
+                        <MudIcon Icon="@Icons.Material.Rounded.Person" Color="Color.Secondary" />
+                    </CardHeaderAvatar>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">@L["Settings.Household.PersonalPrefsTitle"]</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Settings.Household.PersonalPrefsSubtitle"]</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <MudStack Spacing="3">
+                        <MudSelect T="string"
+                                   @bind-Value="_userPreferredLanguage"
+                                   Label="@L["Settings.Household.PersonalLanguageLabel"]"
+                                   Variant="Variant.Outlined">
+                            <MudSelectItem T="string" Value="@string.Empty">
+                                @L.Format("Common.FollowHousehold", SupportedLanguages.Get(_householdDefaultLanguage).NativeName)
+                            </MudSelectItem>
+                            @foreach (var lang in SupportedLanguages.All)
+                            {
+                                <MudSelectItem T="string" Value="@lang.Code">@lang.NativeName (@lang.Code.ToUpperInvariant())</MudSelectItem>
+                            }
+                        </MudSelect>
+
+                        <MudSelect T="string"
+                                   @bind-Value="_userPreferredTimeFormat"
+                                   Label="@L["Settings.Household.PersonalTimeFormatLabel"]"
+                                   Variant="Variant.Outlined">
+                            <MudSelectItem T="string" Value="@string.Empty">
+                                @L.Format("Common.FollowHousehold", _householdTimeFormat == TimeFormatMode.Hour12 ? L["Common.TimeFormat12h"] : L["Common.TimeFormat24h"])
+                            </MudSelectItem>
+                            <MudSelectItem T="string" Value="@TimeFormatMode.Hour24">@L["Common.TimeFormat24h"]</MudSelectItem>
+                            <MudSelectItem T="string" Value="@TimeFormatMode.Hour12">@L["Common.TimeFormat12h"]</MudSelectItem>
+                        </MudSelect>
+
+                        <div>
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Primary"
+                                       Disabled="_savingPersonalPrefs"
+                                       StartIcon="@Icons.Material.Rounded.Save"
+                                       OnClick="SavePersonalPrefsAsync">
+                                @(_savingPersonalPrefs ? L["Common.Saving"] : L["Settings.Household.SavePersonalPrefsButton"])
+                            </MudButton>
+                        </div>
+                    </MudStack>
                 </MudCardContent>
             </MudCard>
         </MudItem>
@@ -127,25 +235,25 @@
                             <MudIcon Icon="@Icons.Material.Rounded.LockReset" Color="Color.Warning" />
                         </CardHeaderAvatar>
                         <CardHeaderContent>
-                            <MudText Typo="Typo.h6">Passwort &amp; Konten</MudText>
-                            <MudText Typo="Typo.caption" Color="Color.Secondary">Eigenes Passwort ändern oder Mitglieder-Passwort zurücksetzen</MudText>
+                            <MudText Typo="Typo.h6">@L["Settings.Household.PasswordCardTitle"]</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Settings.Household.PasswordCardSubtitle"]</MudText>
                         </CardHeaderContent>
                     </MudCardHeader>
                     <MudCardContent>
                         <MudGrid Spacing="3">
                             <MudItem xs="12" md="6">
                                 <MudStack Spacing="2">
-                                    <MudText Typo="Typo.subtitle2">Eigenes Passwort ändern</MudText>
+                                    <MudText Typo="Typo.subtitle2">@L["Settings.Household.ChangeOwnPasswordHeading"]</MudText>
                                     <MudTextField @bind-Value="_currentPassword"
-                                                  Label="Aktuelles Passwort"
+                                                  Label="@L["Settings.Household.CurrentPasswordLabel"]"
                                                   InputType="InputType.Password"
                                                   Variant="Variant.Outlined" />
                                     <MudTextField @bind-Value="_newPassword"
-                                                  Label="Neues Passwort"
+                                                  Label="@L["Settings.Household.NewPasswordLabel"]"
                                                   InputType="InputType.Password"
                                                   Variant="Variant.Outlined" />
                                     <MudTextField @bind-Value="_confirmNewPassword"
-                                                  Label="Neues Passwort bestätigen"
+                                                  Label="@L["Settings.Household.ConfirmNewPasswordLabel"]"
                                                   InputType="InputType.Password"
                                                   Variant="Variant.Outlined" />
                                     <div>
@@ -153,7 +261,7 @@
                                                    Color="Color.Primary"
                                                    Disabled="_changingPassword"
                                                    OnClick="ChangeOwnPasswordAsync">
-                                            Passwort ändern
+                                            @L["Settings.Household.ChangePasswordButton"]
                                         </MudButton>
                                     </div>
                                 </MudStack>
@@ -163,15 +271,15 @@
                             {
                                 <MudItem xs="12" md="6">
                                     <MudStack Spacing="2">
-                                        <MudText Typo="Typo.subtitle2">Mitglieder-Passwort zurücksetzen</MudText>
-                                        <MudSelect T="Guid?" @bind-Value="_resetTargetUserId" Label="Mitglied auswählen" Variant="Variant.Outlined">
+                                        <MudText Typo="Typo.subtitle2">@L["Settings.Household.ResetMemberPasswordHeading"]</MudText>
+                                        <MudSelect T="Guid?" @bind-Value="_resetTargetUserId" Label="@L["Settings.Household.SelectMemberLabel"]" Variant="Variant.Outlined">
                                             @foreach (var member in _members.Where(m => m.IsLocalAccount && m.UserId != HouseholdContext.UserId))
                                             {
                                                 <MudSelectItem T="Guid?" Value="@((Guid?)member.UserId)">@member.DisplayName (@member.Email)</MudSelectItem>
                                             }
                                         </MudSelect>
                                         <MudTextField @bind-Value="_resetTargetPassword"
-                                                      Label="Neues Passwort für Mitglied"
+                                                      Label="@L["Settings.Household.NewMemberPasswordLabel"]"
                                                       InputType="InputType.Password"
                                                       Variant="Variant.Outlined" />
                                         <div>
@@ -179,7 +287,7 @@
                                                        Color="Color.Warning"
                                                        Disabled="_resettingMemberPassword || !_resetTargetUserId.HasValue"
                                                        OnClick="ResetMemberPasswordAsync">
-                                                Passwort zurücksetzen
+                                                @L["Settings.Household.ResetPasswordButton"]
                                             </MudButton>
                                         </div>
                                     </MudStack>
@@ -205,6 +313,12 @@
     private Guid? _resetTargetUserId;
     private string _resetTargetPassword = string.Empty;
     private bool _resettingMemberPassword;
+    private string _householdDefaultLanguage = SupportedLanguages.LegacyDefaultLanguage;
+    private string _householdTimeFormat = TimeFormatMode.Default;
+    private string _userPreferredLanguage = string.Empty;
+    private string _userPreferredTimeFormat = string.Empty;
+    private bool _savingHouseholdLocale;
+    private bool _savingPersonalPrefs;
 
     protected override async Task OnInitializedAsync()
     {
@@ -216,6 +330,11 @@
     {
         var scope = await HouseholdContext.ResolveAsync();
         if (scope is null) return;
+
+        _householdDefaultLanguage = scope.HouseholdDefaultLanguage;
+        _householdTimeFormat = scope.HouseholdTimeFormat;
+        _userPreferredLanguage = scope.UserPreferredLanguage ?? string.Empty;
+        _userPreferredTimeFormat = scope.UserPreferredTimeFormat ?? string.Empty;
 
         await using var db = await DbFactory.CreateDbContextAsync();
         _members = await db.HouseholdMembers
@@ -244,11 +363,11 @@
             var result = await InviteService.CreateInviteAsync(scope.HouseholdId, scope.UserId);
             _createdInviteUrl = result.InviteUrl;
             _activeInvites = await InviteService.GetActiveInvitesAsync(scope.HouseholdId);
-            Snackbar.Add("Einladungslink wurde erstellt.", Severity.Success);
+            Snackbar.Add(L["Settings.Household.InviteCreatedToast"], Severity.Success);
         }
         catch (UnauthorizedAccessException)
         {
-            Snackbar.Add("Nur Eigentümer eines Haushalts dürfen Einladungen erstellen.", Severity.Error);
+            Snackbar.Add(L["Settings.Household.InviteOwnerOnlyToast"], Severity.Error);
         }
         finally
         {
@@ -263,11 +382,11 @@
         try
         {
             await JS.InvokeVoidAsync("navigator.clipboard.writeText", _createdInviteUrl);
-            Snackbar.Add("Einladungslink in die Zwischenablage kopiert.", Severity.Success);
+            Snackbar.Add(L["Settings.Household.InviteCopiedToast"], Severity.Success);
         }
         catch
         {
-            Snackbar.Add("Bitte kopiere den Link manuell.", Severity.Warning);
+            Snackbar.Add(L["Settings.Household.InviteCopyManualToast"], Severity.Warning);
         }
     }
 
@@ -280,7 +399,7 @@
         if (revoked)
         {
             _activeInvites = await InviteService.GetActiveInvitesAsync(scope.HouseholdId);
-            Snackbar.Add("Einladung widerrufen.", Severity.Info);
+            Snackbar.Add(L["Settings.Household.InviteRevokedToast"], Severity.Info);
         }
     }
 
@@ -291,7 +410,7 @@
 
         if (!string.Equals(_newPassword, _confirmNewPassword, StringComparison.Ordinal))
         {
-            Snackbar.Add(AuthUiStrings.PasswordMismatch, Severity.Error);
+            Snackbar.Add(L["Auth.PasswordMismatch"], Severity.Error);
             return;
         }
 
@@ -304,11 +423,11 @@
                 _currentPassword = string.Empty;
                 _newPassword = string.Empty;
                 _confirmNewPassword = string.Empty;
-                Snackbar.Add(AuthUiStrings.PasswordChangedSuccess, Severity.Success);
+                Snackbar.Add(L["Auth.PasswordChangedSuccess"], Severity.Success);
             }
             else
             {
-                Snackbar.Add(result.ErrorMessage ?? AuthUiStrings.CurrentPasswordInvalid, Severity.Error);
+                Snackbar.Add(result.ErrorMessage ?? L["Auth.CurrentPasswordInvalid"], Severity.Error);
             }
         }
         finally
@@ -332,16 +451,49 @@
             if (result.Succeeded)
             {
                 _resetTargetPassword = string.Empty;
-                Snackbar.Add(AuthUiStrings.AdminResetSuccess, Severity.Success);
+                Snackbar.Add(L["Auth.AdminResetSuccess"], Severity.Success);
             }
             else
             {
-                Snackbar.Add(result.ErrorMessage ?? AuthUiStrings.AdminResetForbidden, Severity.Error);
+                Snackbar.Add(result.ErrorMessage ?? L["Auth.AdminResetForbidden"], Severity.Error);
             }
         }
         finally
         {
             _resettingMemberPassword = false;
+        }
+    }
+
+    private async Task SaveHouseholdLocaleAsync()
+    {
+        _savingHouseholdLocale = true;
+        try
+        {
+            var ok = await HouseholdContext.UpdateHouseholdLocaleAsync(_householdDefaultLanguage, _householdTimeFormat);
+            if (ok)
+            {
+                Snackbar.Add(L["Settings.Household.LocaleSaved"], Severity.Success);
+            }
+        }
+        finally
+        {
+            _savingHouseholdLocale = false;
+        }
+    }
+
+    private async Task SavePersonalPrefsAsync()
+    {
+        _savingPersonalPrefs = true;
+        try
+        {
+            await HouseholdContext.UpdateUserPreferencesAsync(
+                string.IsNullOrWhiteSpace(_userPreferredLanguage) ? null : _userPreferredLanguage,
+                string.IsNullOrWhiteSpace(_userPreferredTimeFormat) ? null : _userPreferredTimeFormat);
+            Snackbar.Add(L["Settings.Household.PersonalPrefsSaved"], Severity.Success);
+        }
+        finally
+        {
+            _savingPersonalPrefs = false;
         }
     }
 

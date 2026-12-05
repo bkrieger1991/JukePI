@@ -1,0 +1,176 @@
+{
+  "Common": {
+    "Unknown": "unbekannt",
+    "UnknownArtist": "Unbekannt",
+    "Back": "✕  Zurück",
+    "Close": "Schließen",
+    "Cancel": "Abbrechen"
+  },
+  "Idle": {
+    "Caption": "Lege ein Album auf die Box...",
+    "FallbackTitle": "JukePI bereit!",
+    "BedtimeCaption": "Gute Nacht! Zeit zum Schlafen.",
+    "BedtimeTitle": "Schlafenszeit"
+  },
+  "Player": {
+    "WebradioLabel": "WEBRADIO",
+    "NoCover": "Kein Cover",
+    "BrowserBackButton": "←  Mediathek",
+    "RetryRadio": "↻  Nochmal versuchen",
+    "SubtitleMultiStation": "Sender {0} von {1} • {2}",
+    "SubtitleWebradio": "Webradio: {0}",
+    "SubtitleSpotify": "Spotify: {0}",
+    "SubtitleAlbum": "Album: {0}",
+    "KindStation": "Sender",
+    "KindChapter": "Kapitel",
+    "KindTrack": "Titel",
+    "TrackListButton": "≡ {0} ({1} / {2})",
+    "TrackListButtonDefault": "≡ Titel",
+    "VolumeLabel": "Vol: {0}%",
+    "StatusPaused": "❚❚ PAUSIERT",
+    "StatusPlaying": "● WIEDERGABE",
+    "StatusGrace": "❚❚ PAUSIERT (Kachel fehlt - {0}s)",
+    "StatusRadioLive": "● LIVE",
+    "StatusRadioConnecting": "◌ VERBINDE…",
+    "StatusRadioError": "⚠ KEINE VERBINDUNG",
+    "TrackFallbackTitle": "Titel {0}"
+  },
+  "Browser": {
+    "Title": "Mediathek",
+    "FilterAll": "Alle",
+    "FilterAlbums": "Alben",
+    "FilterAudiobooks": "Hörbücher",
+    "FilterRadio": "Radio",
+    "FilterSpotify": "Spotify",
+    "EmptyLibrary": "Noch keine Inhalte auf der Box.",
+    "EmptyFilter": "Keine Inhalte in dieser Kategorie.",
+    "BadgeAlbum": "Album",
+    "BadgeAudiobook": "Hörbuch",
+    "BadgeRadio": "Radio",
+    "BadgeSpotify": "Spotify"
+  },
+  "Pairing": {
+    "Title": "JukePI koppeln",
+    "Instruction": "QR-Code scannen oder Code in der App eingeben:",
+    "QrLoading": "QR wird geladen …",
+    "NewCodeButton": "↻  Neuen Code",
+    "StatusConnecting": "Verbinde mit Cloud-Server …",
+    "StatusWaiting": "Warte auf Bestätigung in der App …",
+    "StatusExpired": "Code abgelaufen. Tippe auf 'Neuen Code'.",
+    "StatusError": "Cloud nicht erreichbar. Neuer Versuch läuft …",
+    "StatusClaimed": "Gerät gekoppelt! Verbinde …"
+  },
+  "UnknownTag": {
+    "Title": "Neuer NFC-Chip!",
+    "Instruction": "Kopiere diese ID in deine album.json:"
+  },
+  "Error": {
+    "Title": "Hoppla! Etwas stimmt nicht.",
+    "DefaultDetail": "Bitte frage Mama oder Papa.",
+    "RadioDisabled": "Webradio ist gerade ausgeschaltet.",
+    "RadioNoStream": "Kein gültiger Livestream hinterlegt.",
+    "RadioInvalidUrl": "Ungültige Stream-Adresse.",
+    "RadioOffline": "Sender schläft gerade oder kein WLAN.",
+    "SpotifyDisabled": "Spotify ist in den Einstellungen ausgeschaltet.",
+    "SpotifyNotLinked": "Spotify ist noch nicht mit einem Konto verbunden. Bitte in der App verbinden.",
+    "SpotifyOffline": "Spotify konnte nicht gestartet werden. Besteht eine Internetverbindung?"
+  },
+  "Alarm": {
+    "DefaultBadge": "⏰ Wecker",
+    "ChimeFallbackNotice": "🔔 Sanfter Weck-Gong aktiv",
+    "DismissButton": "☀️  Aufstehen / Aus",
+    "SnoozeButton": "💤 Noch {0} Min",
+    "SnoozedSubtitle": "💤 Schlummern ({0}/{1}) – klingelt um {2}",
+    "SnoozedSoon": "gleich",
+    "RingingSubtitle": "☀️ Guten Morgen! Zeit zum Aufstehen."
+  },
+  "Announcement": {
+    "HeaderBadge": "📢 Durchsage von Mama & Papa",
+    "AudioPlaying": "🔊 Durchsage läuft …",
+    "DismissButton": "✓  Verstanden",
+    "DefaultVoiceCaption": "Sprachnachricht von Mama & Papa",
+    "Error": {
+      "EmptyText": "Durchsage-Text darf nicht leer sein.",
+      "EmptyAudio": "Die hochgeladene Audiodatei ist leer.",
+      "TooLarge": "Audiodatei ist zu groß (maximal 10 MB erlaubt).",
+      "UnsupportedFormat": "Nicht unterstütztes Audioformat ({0})."
+    },
+    "Preset": {
+      "Essen": {
+        "Text": "Essen ist fertig!",
+        "Label": "Essen ist fertig!"
+      },
+      "Zaehne": {
+        "Text": "Zeit zum Zähneputzen!",
+        "Label": "Zähneputzen"
+      },
+      "Schlafen": {
+        "Text": "Gleich ist Schlafenszeit!",
+        "Label": "Schlafenszeit"
+      },
+      "Kommen": {
+        "Text": "Komm bitte kurz zu Mama & Papa!",
+        "Label": "Kurz kommen"
+      },
+      "Los": {
+        "Text": "Wir müssen los – bitte Schuhe anziehen!",
+        "Label": "Schuhe anziehen"
+      }
+    }
+  },
+  "SleepTimer": {
+    "Title": "Schlummer-Timer",
+    "Subtitle": "Wiedergabe wird sanft ausgeblendet und pausiert",
+    "InactiveStatus": "Kein Timer aktiv",
+    "Extend15Label": "+15 Min",
+    "CancelLabel": "Timer aus",
+    "PresetFormat": "{0} Min",
+    "OverlayCountdown": "Noch {0} aktiv"
+  },
+  "Spotify": {
+    "LinkingTitle": "Mit Spotify verbinden",
+    "LinkingInstruction": "Öffne die Spotify-App auf deinem Smartphone, spiele etwas ab und wähle bei „Geräte“ die Box „{0}“ aus.",
+    "LinkingCountdown": "Verbindungsmodus noch {0} aktiv"
+  },
+  "SleepTrainer": {
+    "NightTitle": "Schlafenszeit",
+    "NightSubtitle": "Schlaf gut! Es ist noch Nacht.",
+    "PreWakeTitle": "Gleich ist es soweit",
+    "PreWakeSubtitle": "Noch kurz liegen bleiben – bald darfst du aufstehen.",
+    "WakeTitle": "Guten Morgen!",
+    "WakeSubtitle": "Du darfst jetzt aufstehen.",
+    "PreviewBadge": "Vorschau",
+    "DismissPreviewButton": "Vorschau beenden",
+    "OpenBrowserButton": "Mediathek öffnen"
+  },
+  "Simulator": {
+    "WindowTitle": "JukePI RFID & Dev Simulator",
+    "Header": "RFID-Leser Simulation",
+    "InstantModeCheckbox": "Sofortmodus (ohne 1,2s Hardware-Debounce)",
+    "RemoveCardButton": "⏏ Karte abnehmen",
+    "FlickerButton": "⚡ RF-Wackler (0,5s)",
+    "RescanTooltip": "Bibliothek neu scannen",
+    "EmptyCards": "Keine Alben mit NFC-Tag gefunden.",
+    "MusicDirLabel": "Musikordner: {0}",
+    "EmptyHint": "Setze JUKEPI_MUSIC_DIR oder teste unten beliebige / zufällige UIDs.",
+    "CustomTagLabel": "Beliebige / unbekannte NFC-UID auflegen:",
+    "CustomTagWatermark": "z.B. 584193028194",
+    "ScanButton": "Scannen",
+    "RandomTooltip": "Zufällige unbekannte UID erzeugen & auflegen",
+    "RandomButton": "🎲 Neu",
+    "TestAnnouncementButton": "📢 Test-Durchsage",
+    "TestAlarmButton": "⏰ Test-Wecker",
+    "HotkeysHint": "Hotkeys im Player-Fenster: 1–9 = Karte • 0 / Entf = Abnehmen • F12 = Simulator",
+    "NoTagPlaced": "Kein Tag aufgelegt",
+    "ActiveTagDetected": "Aktiv: {0} (erkannt)",
+    "ActiveTagReading": "Aktiv: {0} (wird gelesen …)",
+    "DebounceRunning": "Debounce läuft ({0}) …",
+    "BackendActive": "{0} aktiv",
+    "BackendNotStarted": "{0} nicht gestartet (UI-Testmodus)",
+    "ReaderModeSimulated": "SimulatedRfidReader (1,2s Debounce aktiv)",
+    "ReaderModeDirect": "Direktmodus (ohne Debounce)",
+    "SampleAnnouncementText": "Essen ist fertig! (Dev-Simulation)",
+    "SampleAlarmLabel": "Dev Testwecker",
+    "BadgeWebradio": "Webradio"
+  }
+}

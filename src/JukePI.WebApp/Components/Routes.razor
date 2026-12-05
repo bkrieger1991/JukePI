@@ -1,3 +1,5 @@
+@inject ILocalizer L
+
 <CascadingAuthenticationState>
     <Router AppAssembly="typeof(Program).Assembly">
         <Found Context="routeData">
@@ -14,17 +16,17 @@
             <FocusOnNavigate RouteData="routeData" Selector="h1" />
         </Found>
         <NotFound>
-            <PageTitle>Seite nicht gefunden – JukePI</PageTitle>
+            <PageTitle>@L["NotFound.PageTitle"]</PageTitle>
             <LayoutView Layout="typeof(Layout.MainLayout)">
                 <MudContainer MaxWidth="MaxWidth.Small" Class="py-12">
                     <MudPaper Class="pa-8 text-center" Elevation="2">
                         <MudIcon Icon="@Icons.Material.Rounded.SearchOff" Size="Size.Large" Color="Color.Warning" Class="mb-3" />
-                        <MudText Typo="Typo.h5" Class="mb-2">Seite nicht gefunden</MudText>
+                        <MudText Typo="Typo.h5" Class="mb-2">@L["NotFound.Heading"]</MudText>
                         <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-6">
-                            Diese Seite gibt es leider nicht.
+                            @L["NotFound.Message"]
                         </MudText>
                         <MudButton Href="/" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Rounded.Home">
-                            Zur Übersicht
+                            @L["Pair.GoToDashboard"]
                         </MudButton>
                     </MudPaper>
                 </MudContainer>

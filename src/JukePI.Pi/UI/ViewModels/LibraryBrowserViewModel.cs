@@ -43,13 +43,16 @@ public sealed partial class LibraryBrowserViewModel : ObservableObject, IDisposa
     private readonly Dictionary<string, Bitmap> _coverCache = new(StringComparer.Ordinal);
     private IReadOnlyList<Album> _lastEntries = [];
     private string _lastSignature = string.Empty;
+    private string _lastLanguage = string.Empty;
     private LibraryBrowserFilter _lastAppliedFilter = (LibraryBrowserFilter)(-1);
     private bool _lastSpotifyEnabled;
+
+    public PiTranslationSource L { get; }
 
     [ObservableProperty] private LibraryBrowserFilter _selectedFilter = LibraryBrowserFilter.All;
     [ObservableProperty] private bool _isSpotifyEnabled;
     [ObservableProperty] private bool _hasItems;
-    [ObservableProperty] private string _emptyStateText = PiUiStrings.BrowserEmptyLibrary;
+    [ObservableProperty] private string _emptyStateText = string.Empty;
     [ObservableProperty] private IBrush _allFilterBrush = ActiveFilterBrush;
     [ObservableProperty] private IBrush _albumFilterBrush = InactiveFilterBrush;
     [ObservableProperty] private IBrush _audiobookFilterBrush = InactiveFilterBrush;
@@ -63,10 +66,21 @@ public sealed partial class LibraryBrowserViewModel : ObservableObject, IDisposa
 
     public ObservableCollection<LibraryBrowserItemViewModel> Items { get; } = [];
 
-    public LibraryBrowserViewModel(Action<Album> onItemSelected, Action? onUserActivity = null)
+    public LibraryBrowserViewModel(
+        Action<Album> onItemSelected,
+        Action? onUserActivity = null,
+        PiTranslationSource? translations = null)
     {
         _onItemSelected = onItemSelected;
         _onUserActivity = onUserActivity ?? (() => { });
+        L = translations ?? PiTranslationSource.Default;
+        EmptyStateText = L["Browser.EmptyLibrary"];
+        L.LocaleChanged += OnLocaleChanged;
+    }
+
+    private void OnLocaleChanged()
+    {
+        Refresh(_lastEntries, IsSpotifyEnabled);
     }
 
     public void Refresh(IReadOnlyList<Album> entries, bool spotifyEnabled = false)
@@ -77,7 +91,9 @@ public sealed partial class LibraryBrowserViewModel : ObservableObject, IDisposa
             SelectedFilter = LibraryBrowserFilter.All;
 
         var signature = BuildSignature(entries);
+        var currentLang = L.Language;
         if (string.Equals(signature, _lastSignature, StringComparison.Ordinal) &&
+            string.Equals(currentLang, _lastLanguage, StringComparison.Ordinal) &&
             _lastAppliedFilter == SelectedFilter &&
             _lastSpotifyEnabled == spotifyEnabled)
         {
@@ -85,6 +101,7 @@ public sealed partial class LibraryBrowserViewModel : ObservableObject, IDisposa
         }
 
         _lastSignature = signature;
+        _lastLanguage = currentLang;
         _lastAppliedFilter = SelectedFilter;
         _lastSpotifyEnabled = spotifyEnabled;
 
@@ -92,10 +109,11 @@ public sealed partial class LibraryBrowserViewModel : ObservableObject, IDisposa
             ? entries
             : entries.Where(a => !a.IsSpotify).ToList();
 
+        var comparer = StringComparer.Create(L.Culture, ignoreCase: true);
         var filtered = visibleEntries
             .Where(MatchesFilter)
-            .OrderBy(a => a.Titel, StringComparer.CurrentCultureIgnoreCase)
-            .ThenBy(a => a.Interpret, StringComparer.CurrentCultureIgnoreCase)
+            .OrderBy(a => a.Titel, comparer)
+            .ThenBy(a => a.Interpret, comparer)
             .ToList();
 
         Items.Clear();
@@ -103,10 +121,10 @@ public sealed partial class LibraryBrowserViewModel : ObservableObject, IDisposa
         {
             var cover = GetOrLoadCover(album.Cover);
             var badge = album.IsSpotify
-                ? PiUiStrings.BrowserBadgeSpotify
+                ? L["Browser.BadgeSpotify"]
                 : album.IsRadio
-                    ? PiUiStrings.BrowserBadgeRadio
-                    : (album.Audiobook ? PiUiStrings.BrowserBadgeAudiobook : PiUiStrings.BrowserBadgeAlbum);
+                    ? L["Browser.BadgeRadio"]
+                    : (album.Audiobook ? L["Browser.BadgeAudiobook"] : L["Browser.BadgeAlbum"]);
             var icon = album.IsSpotify ? "🎵" : (album.IsRadio ? "📻" : (album.Audiobook ? "🎧" : "💿"));
 
             Items.Add(new LibraryBrowserItemViewModel
@@ -123,8 +141,8 @@ public sealed partial class LibraryBrowserViewModel : ObservableObject, IDisposa
 
         HasItems = Items.Count > 0;
         EmptyStateText = visibleEntries.Count == 0
-            ? PiUiStrings.BrowserEmptyLibrary
-            : PiUiStrings.BrowserEmptyFilter;
+            ? L["Browser.EmptyLibrary"]
+            : L["Browser.EmptyFilter"];
 
         UpdateFilterBrushes();
     }
@@ -213,6 +231,7 @@ public sealed partial class LibraryBrowserViewModel : ObservableObject, IDisposa
 
     public void Dispose()
     {
+        L.LocaleChanged -= OnLocaleChanged;
         foreach (var bmp in _coverCache.Values)
             bmp.Dispose();
         _coverCache.Clear();

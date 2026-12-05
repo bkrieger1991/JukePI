@@ -13,6 +13,7 @@ public partial class ConnectionDialog : Window
         InitializeComponent();
         WindowDarkModeHelper.ApplyDarkTitleBar(this);
         _connection = connection;
+        DataContext = connection;
 
         ServerUrlBox.Text = connection.ServerUrl;
         TokenBox.Password = connection.ImporterToken;
@@ -25,7 +26,7 @@ public partial class ConnectionDialog : Window
     {
         ErrorBanner.Visibility = Visibility.Collapsed;
         ConnectButton.IsEnabled = false;
-        ConnectButton.Content = "Verbinde …";
+        ConnectButton.Content = _connection.L["Connection.ConnectingButton"];
 
         try
         {
@@ -38,7 +39,7 @@ public partial class ConnectionDialog : Window
             else
             {
                 ErrorText.Text = string.IsNullOrWhiteSpace(_connection.ConnectionError)
-                    ? "Verbindung fehlgeschlagen."
+                    ? _connection.L["Connection.ConnectFailedFallback"]
                     : _connection.ConnectionError;
                 ErrorBanner.Visibility = Visibility.Visible;
             }
@@ -46,7 +47,7 @@ public partial class ConnectionDialog : Window
         finally
         {
             ConnectButton.IsEnabled = true;
-            ConnectButton.Content = "Verbinden & speichern";
+            ConnectButton.Content = _connection.L["Connection.ConnectSaveButton"];
         }
     }
 

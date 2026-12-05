@@ -2,6 +2,7 @@
 @using Microsoft.EntityFrameworkCore
 @inject IDbContextFactory<AppDbContext> DbFactory
 @inject IHouseholdContext HouseholdContext
+@inject ILocalizer L
 @inject IDeviceEventBus EventBus
 
 @if (_devices.Count == 0)
@@ -11,7 +12,7 @@
                Color="Color.Primary"
                Size="Size.Small"
                StartIcon="@Icons.Material.Rounded.AddLink">
-        Box koppeln
+        @L["Nav.PairNewBox"]
     </MudButton>
 }
 else
@@ -29,7 +30,7 @@ else
                          Color="@(SelectedDevice?.IsOnline == true ? Color.Success : Color.Default)"
                          Class="mr-2"
                          Style="font-size: 10px;" />
-                <span>@(SelectedDevice?.Name ?? "Box wählen")</span>
+                <span>@(SelectedDevice?.Name ?? L["Nav.SelectBox"])</span>
             </MudButton>
         </ActivatorContent>
         <ChildContent>
@@ -43,14 +44,14 @@ else
                                  Style="font-size: 10px;" />
                         <MudText Typo="Typo.body2">@device.Name</MudText>
                         <MudText Typo="Typo.caption" Color="Color.Secondary">
-                            @(device.IsOnline ? "Online" : "Offline")
+                            @(device.IsOnline ? L["Common.Online"] : L["Common.Offline"])
                         </MudText>
                     </div>
                 </MudMenuItem>
             }
             <MudDivider />
             <MudMenuItem Href="/pair" Icon="@Icons.Material.Rounded.AddLink">
-                Weitere Box koppeln
+                @L["Pair.PairAnotherBox"]
             </MudMenuItem>
         </ChildContent>
     </MudMenu>

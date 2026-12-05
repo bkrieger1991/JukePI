@@ -108,7 +108,7 @@ public sealed class CloudAndSyncTests : IDisposable
             lib,
             new NoopPlaybackBackend(),
             alarmManager: new AlarmManager(Path.Combine(_tempRoot, "alarms.json"), Path.Combine(_tempRoot, "alarms")),
-            announcementManager: new AnnouncementManager(Path.Combine(_tempRoot, "ann"), Path.Combine(_tempRoot, "piper")));
+            announcementManager: new AnnouncementManager(Path.Combine(_tempRoot, "ann")));
 
         var executedCmds = new List<string[]>();
         var handler = new CommandHandler(

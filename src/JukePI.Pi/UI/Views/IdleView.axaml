@@ -92,12 +92,12 @@
                         <TextBlock Text="🌙  ✨"
                                    FontSize="64"
                                    HorizontalAlignment="Center" />
-                        <TextBlock Text="Schlafenszeit"
+                        <TextBlock Text="{Binding L[Idle.BedtimeTitle]}"
                                    FontSize="36"
                                    FontWeight="Bold"
                                    Foreground="#FFD76E"
                                    HorizontalAlignment="Center" />
-                        <TextBlock Text="Gute Nacht! Zeit zum Schlafen."
+                        <TextBlock Text="{Binding L[Idle.BedtimeCaption]}"
                                    FontSize="22"
                                    FontWeight="SemiBold"
                                    Foreground="#B9C5DC"

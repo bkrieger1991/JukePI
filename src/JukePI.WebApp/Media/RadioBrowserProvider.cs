@@ -15,7 +15,8 @@ public sealed record RadioStationPreset(
     int Bitrate,
     string Favicon,
     int Votes,
-    string Homepage);
+    string Homepage,
+    string Language = "de");
 
 public sealed record StreamCheckResult(
     bool Ok,
@@ -108,7 +109,44 @@ public sealed partial class RadioBrowserProvider : IRadioBrowserProvider
             Bitrate: 128,
             Favicon: string.Empty,
             Votes: 800,
-            Homepage: string.Empty)
+            Homepage: string.Empty,
+            Language: "de"),
+        new(
+            StationUuid: "curated-funkids-uk",
+            Name: "Fun Kids UK",
+            StreamUrl: "https://stream-mz.planetradio.co.uk/funkids.mp3",
+            Country: "GB",
+            Tags: "Kids Radio, Stories & Pop",
+            Codec: "MP3",
+            Bitrate: 128,
+            Favicon: string.Empty,
+            Votes: 950,
+            Homepage: "https://www.funkidslive.com/",
+            Language: "en"),
+        new(
+            StationUuid: "curated-funkids-junior",
+            Name: "Fun Kids Junior",
+            StreamUrl: "https://stream-mz.planetradio.co.uk/funkidsjunior.mp3",
+            Country: "GB",
+            Tags: "Nursery Rhymes & Preschool",
+            Codec: "MP3",
+            Bitrate: 128,
+            Favicon: string.Empty,
+            Votes: 900,
+            Homepage: "https://www.funkidslive.com/",
+            Language: "en"),
+        new(
+            StationUuid: "curated-abc-kids-listen",
+            Name: "ABC Kids listen",
+            StreamUrl: "https://live-radio01.mediahubaustralia.com/XTDW/mp3/",
+            Country: "AU",
+            Tags: "Stories, Lullabies & Play",
+            Codec: "MP3",
+            Bitrate: 128,
+            Favicon: string.Empty,
+            Votes: 880,
+            Homepage: "https://www.abc.net.au/kidslisten",
+            Language: "en")
     ];
 
     private readonly IHttpClientFactory _httpClientFactory;

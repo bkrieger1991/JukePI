@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="en">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#161A23" />
-    <title>JukePI – Keine Internetverbindung</title>
+    <title id="offline-title">JukePI – Offline</title>
     <style>
         :root { color-scheme: dark; }
         body {
@@ -59,12 +59,25 @@
 <body>
     <main class="card">
         <img class="icon" src="/icons/icon-192.png" alt="JukePI Logo" />
-        <h1>Du bist momentan offline</h1>
-        <p>
-            Für diese App wird eine Internetverbindung benötigt.
-            Deine JukePI zu Hause spielt bereits geladene Alben natürlich auch ohne Internet weiter ab.
+        <h1 id="offline-heading">You are currently offline</h1>
+        <p id="offline-body">
+            An internet connection is required for this app.
+            Your JukePI at home will continue playing already synced albums even without internet.
         </p>
-        <button type="button" onclick="window.location.reload()">Erneut versuchen</button>
+        <button id="offline-retry" type="button" onclick="window.location.reload()">Try again</button>
     </main>
+    <script>
+        (function () {
+            var lang = (navigator.language || "en").toLowerCase();
+            if (lang.startsWith("de")) {
+                document.documentElement.lang = "de";
+                document.title = "JukePI – Keine Internetverbindung";
+                document.getElementById("offline-heading").textContent = "Du bist momentan offline";
+                document.getElementById("offline-body").textContent =
+                    "Für diese App wird eine Internetverbindung benötigt. Deine JukePI zu Hause spielt bereits geladene Alben natürlich auch ohne Internet weiter ab.";
+                document.getElementById("offline-retry").textContent = "Erneut versuchen";
+            }
+        })();
+    </script>
 </body>
 </html>

@@ -422,11 +422,11 @@ public sealed class PhaseC4AnnouncementAndCleanupTests : IClassFixture<WebAppInt
         var pageResp = await client.GetAsync("/announce");
         Assert.Equal(HttpStatusCode.OK, pageResp.StatusCode);
         var html = WebUtility.HtmlDecode(await pageResp.Content.ReadAsStringAsync());
-        Assert.Contains("Eltern-Durchsagen", html);
-        Assert.Contains("Schnell-Durchsagen", html);
+        Assert.Contains("Durchsagen", html);
+        Assert.Contains("Schnellvorlagen", html);
         Assert.Contains("Essen ist fertig!", html);
         Assert.Contains("Zähneputzen", html);
-        Assert.Contains("Freitext vorlesen", html);
+        Assert.Contains("Nachricht & Schnellvorlagen", html);
         Assert.Contains("Persönliche Sprachnachricht", html);
         Assert.Contains("Aktive Durchsage auf Kinderzimmer Box", html);
         Assert.Contains("Durchsage beenden", html);

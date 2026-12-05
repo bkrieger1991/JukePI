@@ -1,11 +1,13 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using JukePI.DesktopImporter.Core.Localization;
 using JukePI.DesktopImporter.Core.Services;
 
 namespace JukePI.DesktopImporter.ViewModels;
 
 public sealed partial class MainViewModel : ObservableObject
 {
+    public ImporterTranslationSource L { get; }
     public CloudConnectionViewModel Connection { get; }
     public DiscoveryViewModel Discovery { get; }
     public AlbumDetailViewModel Detail { get; }
@@ -23,21 +25,23 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty]
     private bool _hasToast;
 
-    public string FfmpegStatusText { get; }
     public bool HasFfmpeg { get; }
-    public string YtdlpStatusText { get; }
     public bool HasYtdlp { get; }
+    public string FfmpegStatusText => HasFfmpeg ? L["App.FfmpegReady"] : L["App.FfmpegMissing"];
+    public string YtdlpStatusText => HasYtdlp ? L["App.YtdlpReady"] : L["App.YtdlpMissing"];
 
     public bool IsDiscoveryActive => ActivePage == "discovery";
     public bool IsDetailActive => ActivePage == "detail";
     public bool IsQueueActive => ActivePage == "queue";
 
     public MainViewModel(
+        ImporterTranslationSource localizer,
         CloudConnectionViewModel connection,
         DiscoveryViewModel discovery,
         AlbumDetailViewModel detail,
         QueueViewModel queue)
     {
+        L = localizer;
         Connection = connection;
         Discovery = discovery;
         Detail = detail;
@@ -46,8 +50,12 @@ public sealed partial class MainViewModel : ObservableObject
         var bins = BinaryLocator.ProbeAll();
         HasFfmpeg = bins.HasFfmpeg;
         HasYtdlp = bins.HasYtdlp;
-        FfmpegStatusText = bins.HasFfmpeg ? "FFmpeg bereit" : "FFmpeg fehlt";
-        YtdlpStatusText = bins.HasYtdlp ? "yt-dlp bereit" : "yt-dlp fehlt";
+
+        L.LanguageChanged += () =>
+        {
+            OnPropertyChanged(nameof(FfmpegStatusText));
+            OnPropertyChanged(nameof(YtdlpStatusText));
+        };
 
         Connection.ToastRequested += ShowToast;
         Discovery.ToastRequested += ShowToast;
@@ -81,6 +89,15 @@ public sealed partial class MainViewModel : ObservableObject
     {
         await Connection.InitializeAsync();
         Queue.RefreshList();
+    }
+
+    [RelayCommand]
+    private void SwitchLanguage(string? languageCode)
+    {
+        if (!string.IsNullOrWhiteSpace(languageCode))
+        {
+            L.SetExplicitLanguage(languageCode);
+        }
     }
 
     [RelayCommand]

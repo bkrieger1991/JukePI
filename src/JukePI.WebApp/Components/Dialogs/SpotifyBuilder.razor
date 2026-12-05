@@ -4,6 +4,7 @@
 @using JukePI.WebApp.Services
 @inject ISpotifyMetadataService SpotifyMetadata
 @inject IMediaPackagerService MediaPackager
+@inject ILocalizer L
 @inject NavigationManager Navigation
 @inject ISnackbar Snackbar
 
@@ -14,8 +15,8 @@
                 <MudIcon Icon="@Icons.Material.Rounded.MusicNote" Color="Color.Success" />
             </CardHeaderAvatar>
             <CardHeaderContent>
-                <MudText Typo="Typo.h6">@SpotifyUiStrings.BuilderCardTitle</MudText>
-                <MudText Typo="Typo.caption" Color="Color.Secondary">@SpotifyUiStrings.BuilderCardSubtitle</MudText>
+                <MudText Typo="Typo.h6">@L["Spotify.BuilderCardTitle"]</MudText>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Spotify.BuilderCardSubtitle"]</MudText>
             </CardHeaderContent>
         </MudCardHeader>
         <MudCardContent>
@@ -23,8 +24,8 @@
                 <div class="d-flex flex-wrap gap-2 align-center">
                     <MudTextField T="string"
                                   @bind-Value="_spotifyInput"
-                                  Label="@SpotifyUiStrings.LinkFieldLabel"
-                                  Placeholder="@SpotifyUiStrings.LinkFieldPlaceholder"
+                                  Label="@L["Spotify.LinkFieldLabel"]"
+                                  Placeholder="@L["Spotify.LinkFieldPlaceholder"]"
                                   Variant="Variant.Outlined"
                                   Margin="Margin.Dense"
                                   Class="flex-grow-1" />
@@ -33,7 +34,7 @@
                                StartIcon="@Icons.Material.Rounded.Search"
                                Disabled="@(_loadingPreview || string.IsNullOrWhiteSpace(_spotifyInput))"
                                OnClick="LoadPreviewAsync">
-                        @(_loadingPreview ? SpotifyUiStrings.LoadingPreviewButton : SpotifyUiStrings.LoadPreviewButton)
+                        @(_loadingPreview ? L["Spotify.LoadingPreviewButton"] : L["Spotify.LoadPreviewButton"])
                     </MudButton>
                 </div>
 
@@ -56,7 +57,7 @@
                                         <MudStack AlignItems="AlignItems.Center" Spacing="1">
                                             <MudIcon Icon="@Icons.Material.Rounded.MusicNote" Size="Size.Large" Color="Color.Success" />
                                             <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                                @(_customCoverBytes is not null ? "Eigenes Cover gewählt ✓" : "Standard-Cover")
+                                                @(_customCoverBytes is not null ? L["Upload.CustomCoverSelected"] : L["Dialogs.DefaultCoverLabel"])
                                             </MudText>
                                         </MudStack>
                                     }
@@ -72,7 +73,7 @@
                                            Variant="Variant.Outlined"
                                            Color="Color.Primary"
                                            StartIcon="@Icons.Material.Rounded.Image">
-                                    Eigenes Cover wählen
+                                    @L["Radio.ChooseCustomCover"]
                                 </MudButton>
                             </MudStack>
                         </MudPaper>
@@ -82,14 +83,14 @@
                         <MudStack Spacing="2">
                             <MudTextField T="string"
                                           @bind-Value="_title"
-                                          Label="@SpotifyUiStrings.TitleLabel"
+                                          Label="@L["Spotify.TitleLabel"]"
                                           Variant="Variant.Outlined"
                                           Required="true"
                                           MaxLength="300" />
 
                             <MudTextField T="string"
                                           @bind-Value="_artist"
-                                          Label="@SpotifyUiStrings.ArtistLabel"
+                                          Label="@L["Spotify.ArtistLabel"]"
                                           Variant="Variant.Outlined"
                                           MaxLength="300" />
 
@@ -103,7 +104,7 @@
                             @if (Devices.Count > 0)
                             {
                                 <MudDivider Class="my-2" />
-                                <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">Auf Box übertragen &amp; Kachel zuweisen</MudText>
+                                <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">@L["Upload.AssignAndTagHeading"]</MudText>
                                 @foreach (var dev in Devices)
                                 {
                                     var isSelected = _selectedDeviceIds.Contains(dev.Id);
@@ -112,14 +113,14 @@
                                                      Value="@isSelected"
                                                      ValueChanged="@(val => ToggleDeviceSelection(dev.Id, val))"
                                                      Color="Color.Primary"
-                                                     Label="@($"Auf „{dev.Name}“ übertragen")" />
+                                                     Label="@L.Format("Upload.SendToNamedBox", dev.Name)" />
                                         @if (isSelected)
                                         {
                                             <MudTextField T="string"
                                                           Value="@GetTagForDevice(dev.Id)"
                                                           ValueChanged="@(val => SetTagForDevice(dev.Id, val))"
-                                                          Label="Kachel-ID (optional)"
-                                                          Placeholder="z. B. 584193293077"
+                                                          Label="@L["Upload.TileIdOptionalLabel"]"
+                                                          Placeholder="@L["Upload.TileIdPlaceholder"]"
                                                           Variant="Variant.Outlined"
                                                           Margin="Margin.Dense"
                                                           Style="max-width: 240px;" />
@@ -138,7 +139,7 @@
                                StartIcon="@Icons.Material.Rounded.Save"
                                Disabled="@(_saving || string.IsNullOrWhiteSpace(_title) || string.IsNullOrWhiteSpace(_spotifyInput))"
                                OnClick="SaveSpotifyAlbumAsync">
-                        @(_saving ? SpotifyUiStrings.SavingTileButton : SpotifyUiStrings.SaveTileButton)
+                        @(_saving ? L["Spotify.SavingTileButton"] : L["Spotify.SaveTileButton"])
                     </MudButton>
                 </div>
             </MudStack>
@@ -222,11 +223,11 @@
             using var ms = new MemoryStream();
             await stream.CopyToAsync(ms);
             _customCoverBytes = ms.ToArray();
-            Snackbar.Add("Eigenes Cover übernommen.", Severity.Success);
+            Snackbar.Add(L["Upload.CustomCoverLoaded"], Severity.Success);
         }
         catch (IOException)
         {
-            Snackbar.Add("Die Cover-Datei ist zu groß (maximal 10 MB).", Severity.Error);
+            Snackbar.Add(L["Upload.CoverTooLarge"], Severity.Error);
         }
     }
 

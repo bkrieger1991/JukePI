@@ -23,7 +23,7 @@
             </Border>
 
             <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="12,0,12,0" Spacing="2">
-                <TextBlock Text="{x:Static ui:PiUiStrings.SleepTimerTitle}"
+                <TextBlock Text="{Binding L[SleepTimer.Title]}"
                            FontSize="24"
                            FontWeight="Bold"
                            Foreground="#FFFFFF" />
@@ -34,19 +34,20 @@
 
             <Button Grid.Column="2"
                     Classes="touch-btn"
-                    Width="136" Height="60"
+                    MinWidth="128" Height="60"
+                    Padding="18,0"
                     Background="#252D3D"
                     BorderBrush="#3C4962"
                     BorderThickness="1.5"
                     Foreground="#FFFFFF"
                     FontSize="18"
-                    Content="{x:Static ui:PiUiStrings.SleepTimerBackButton}"
+                    Content="{Binding L[Common.Back]}"
                     Command="{Binding CloseSleepTimerCommand}" />
         </Grid>
 
         <!-- Presets grid (>= 60px touch targets) -->
         <StackPanel Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="16">
-            <TextBlock Text="{x:Static ui:PiUiStrings.SleepTimerSubtitle}"
+            <TextBlock Text="{Binding L[SleepTimer.Subtitle]}"
                        FontSize="16"
                        Foreground="#B6C3D9"
                        HorizontalAlignment="Center" />
@@ -85,14 +86,15 @@
                     Spacing="18"
                     IsVisible="{Binding IsSleepTimerActive}">
             <Button Classes="touch-btn"
-                    Width="210" Height="64"
+                    MinWidth="190" Height="64"
+                    Padding="24,0"
                     CornerRadius="16"
                     Background="#1F3B5C"
                     BorderBrush="#3E76B5"
                     BorderThickness="1.5"
                     Foreground="#FFFFFF"
                     FontSize="20"
-                    Content="{x:Static ui:PiUiStrings.SleepTimerExtend15Label}"
+                    Content="{Binding L[SleepTimer.Extend15Label]}"
                     Command="{Binding ExtendSleepTimerCommand}">
                 <Button.CommandParameter>
                     <x:Int32>15</x:Int32>
@@ -100,14 +102,15 @@
             </Button>
 
             <Button Classes="touch-btn"
-                    Width="220" Height="64"
+                    MinWidth="200" Height="64"
+                    Padding="24,0"
                     CornerRadius="16"
                     Background="#3D2129"
                     BorderBrush="#A64657"
                     BorderThickness="1.5"
                     Foreground="#FFDCE2"
                     FontSize="20"
-                    Content="{x:Static ui:PiUiStrings.SleepTimerCancelLabel}"
+                    Content="{Binding L[SleepTimer.CancelLabel]}"
                     Command="{Binding CancelSleepTimerCommand}" />
         </StackPanel>
     </Grid>

@@ -241,9 +241,9 @@ public sealed partial class LocalAuthAndOidcTests
             }));
             Assert.Equal(HttpStatusCode.BadRequest, csrfFail.StatusCode);
 
-            // 3. GET /setup renders German form with AntiforgeryToken; valid POST signs user in.
+            // 3. GET /setup renders setup form (defaults to English without Accept-Language) with AntiforgeryToken; valid POST signs user in.
             var setupHtml = await client.GetStringAsync("/setup");
-            Assert.Contains("JukePI einrichten", setupHtml);
+            Assert.Contains("Set up JukePI", setupHtml);
             var setupToken = ExtractAntiforgeryToken(setupHtml);
 
             var setupResp = await client.PostAsync("/account/setup", new FormUrlEncodedContent(new Dictionary<string, string>
@@ -293,7 +293,7 @@ public sealed partial class LocalAuthAndOidcTests
 
             // 5. Login via /login form restores session.
             var loginHtml = await client.GetStringAsync("/login");
-            Assert.Contains("Anmelden", loginHtml);
+            Assert.Contains("Sign in", loginHtml);
             var loginToken = ExtractAntiforgeryToken(loginHtml);
 
             var loginPost = await client.PostAsync("/account/login", new FormUrlEncodedContent(new Dictionary<string, string>

@@ -105,7 +105,7 @@
                         MaxWidth="420">
                     <StackPanel>
                         <Grid Margin="0,0,0,5">
-                            <TextBlock Text="Cloud-Speicher"
+                            <TextBlock Text="{Binding L[Header.CloudStorage]}"
                                        FontSize="11"
                                        FontWeight="SemiBold"
                                        Foreground="{StaticResource TextSecondaryBrush}" />
@@ -121,14 +121,60 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Right: Queue, Refresh, Cloud Pairing -->
+                <!-- Right: Language Selector, Queue, Refresh, Cloud Pairing -->
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <!-- Compact DE / EN Language Selector -->
+                    <Border Margin="0,0,8,0"
+                            CornerRadius="8"
+                            Padding="2"
+                            Background="{StaticResource BgCanvasBrush}"
+                            BorderBrush="{StaticResource BorderDefaultBrush}"
+                            BorderThickness="1"
+                            ToolTip="{Binding L[Header.LanguageTooltip]}">
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="DE"
+                                    Command="{Binding SwitchLanguageCommand}"
+                                    CommandParameter="de"
+                                    Padding="8,5"
+                                    FontSize="11"
+                                    FontWeight="Bold">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding L.IsGerman}" Value="True">
+                                                <Setter Property="Background" Value="{StaticResource PrimarySubtleBrush}" />
+                                                <Setter Property="Foreground" Value="{StaticResource PrimaryHoverBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                            <Button Content="EN"
+                                    Command="{Binding SwitchLanguageCommand}"
+                                    CommandParameter="en"
+                                    Padding="8,5"
+                                    FontSize="11"
+                                    FontWeight="Bold">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding L.IsEnglish}" Value="True">
+                                                <Setter Property="Background" Value="{StaticResource PrimarySubtleBrush}" />
+                                                <Setter Property="Foreground" Value="{StaticResource PrimaryHoverBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                        </StackPanel>
+                    </Border>
+
                     <Button Style="{StaticResource SecondaryButton}"
                             Command="{Binding OpenQueueCommand}"
                             Margin="0,0,8,0"
-                            ToolTip="Lokal vorbereitete Alben anzeigen">
+                            ToolTip="{Binding L[Header.PreparedTooltip]}">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="📦 Vorbereitet" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding L[Header.PreparedButton]}" VerticalAlignment="Center" />
                             <Border Margin="6,0,0,0"
                                     Padding="6,1"
                                     CornerRadius="8"
@@ -147,7 +193,7 @@
                             IsEnabled="{Binding Connection.IsConnected}"
                             Margin="0,0,8,0"
                             Padding="10,8"
-                            ToolTip="Cloud-Quota &amp; Box-Status aktualisieren">
+                            ToolTip="{Binding L[Header.RefreshTooltip]}">
                         <TextBlock Text="↻" FontSize="14" FontWeight="Bold" />
                     </Button>
 
@@ -156,10 +202,10 @@
                         <TextBlock>
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">
-                                    <Setter Property="Text" Value="☁ Cloud koppeln" />
+                                    <Setter Property="Text" Value="{Binding L[Header.PairCloudButton]}" />
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding Connection.IsConnected}" Value="True">
-                                            <Setter Property="Text" Value="☁ Kopplung" />
+                                            <Setter Property="Text" Value="{Binding L[Header.PairedCloudButton]}" />
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
@@ -218,7 +264,7 @@
                 Padding="20,7">
             <Grid>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="Online-Medien lokal laden &amp; normalisieren → direkt in deine JukePI Cloud"
+                    <TextBlock Text="{Binding L[App.FooterSubtitle]}"
                                FontSize="11.5"
                                Foreground="{StaticResource TextMutedBrush}" />
                 </StackPanel>

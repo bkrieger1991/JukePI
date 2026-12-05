@@ -4,6 +4,7 @@
 @using Microsoft.EntityFrameworkCore
 @inject IDbContextFactory<AppDbContext> DbFactory
 @inject IHouseholdContext HouseholdContext
+@inject ILocalizer L
 @inject IDeviceCommandService CommandService
 @inject IDeviceOtaService OtaService
 @inject IPairingService PairingService
@@ -12,12 +13,12 @@
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 
-<SettingsShell SectionTitle="@DeviceSettingsUiStrings.NavDevice" ActiveDeviceName="@_device?.Name">
+<SettingsShell SectionTitle="@L["Settings.NavDevice"]" ActiveDeviceName="@_device?.Name">
     @if (_device is null)
     {
         <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
-            Noch keine JukePI gekoppelt.
-            <MudLink Href="/pair" Class="ml-1">Jetzt koppeln</MudLink>
+            @L["Settings.NoDeviceBeforeLink"]
+            <MudLink Href="/pair" Class="ml-1">@L["Settings.Device.PairNowLink"]</MudLink>
         </MudAlert>
     }
     else
@@ -34,9 +35,9 @@
                         <CardHeaderContent>
                             <div class="d-flex flex-wrap align-center justify-space-between gap-2">
                                 <div>
-                                    <MudText Typo="Typo.h6">Software-Update</MudText>
+                                    <MudText Typo="Typo.h6">@L["Settings.Device.OtaTitle"]</MudText>
                                     <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                        Halte „@_device.Name“ auf dem neuesten Stand. Alben, Einstellungen und Kacheln bleiben dabei erhalten.
+                                        @L.Format("Settings.Device.OtaSubtitle", _device.Name)
                                     </MudText>
                                 </div>
                                 @if (_otaStatus is not null)
@@ -44,31 +45,31 @@
                                     @if (_otaStatus.ActiveJobStatus == SyncJobStatus.InProgress)
                                     {
                                         <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Filled">
-                                            Update läuft … @(GetEffectiveOtaPercent()) %
+                                            @L.Format("Settings.Device.OtaRunningChip", GetEffectiveOtaPercent())
                                         </MudChip>
                                     }
                                     else if (_otaStatus.ActiveJobStatus == SyncJobStatus.Pending)
                                     {
                                         <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Filled">
-                                            Update vorgemerkt
+                                            @L["Settings.Device.OtaPendingChip"]
                                         </MudChip>
                                     }
                                     else if (!_otaStatus.BundleAvailable)
                                     {
                                         <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined">
-                                            Kein Update verfügbar
+                                            @L["Settings.Device.OtaUnavailableChip"]
                                         </MudChip>
                                     }
                                     else if (_otaStatus.UpdateAvailable)
                                     {
                                         <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Filled">
-                                            @(_otaStatus.IsNewerBuildSameVersion ? "Aktualisierung verfügbar" : $"Update auf v{_otaStatus.TargetVersion} verfügbar")
+                                            @(_otaStatus.IsNewerBuildSameVersion ? L["Settings.Device.OtaSameVersionChip"] : L.Format("Settings.Device.OtaAvailableChip", _otaStatus.TargetVersion ?? string.Empty))
                                         </MudChip>
                                     }
                                     else
                                     {
                                         <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined">
-                                            Aktuell (v@_otaStatus.TargetVersion)
+                                            @L.Format("Settings.Device.OtaUpToDateChip", _otaStatus.TargetVersion ?? string.Empty)
                                         </MudChip>
                                     }
                                 }
@@ -82,15 +83,15 @@
                                 <MudGrid Spacing="2">
                                     <MudItem xs="12" sm="6">
                                         <div class="pa-3 rounded" style="background: #12151C; border: 1px solid #232A38;">
-                                            <MudText Typo="Typo.caption" Color="Color.Secondary">Installiert auf „@_device.Name“</MudText>
+                                            <MudText Typo="Typo.caption" Color="Color.Secondary">@L.Format("Settings.Device.InstalledOnBox", _device.Name)</MudText>
                                             <MudText Typo="Typo.subtitle1" Style="font-weight: 700;">
-                                                @(string.IsNullOrWhiteSpace(_otaStatus.CurrentVersion) ? "Unbekannt" : $"v{_otaStatus.CurrentVersion}")
+                                                @(string.IsNullOrWhiteSpace(_otaStatus.CurrentVersion) ? L["Common.Unknown"] : $"v{_otaStatus.CurrentVersion}")
                                             </MudText>
                                         </div>
                                     </MudItem>
                                     <MudItem xs="12" sm="6">
                                         <div class="pa-3 rounded" style="background: #12151C; border: 1px solid #232A38;">
-                                            <MudText Typo="Typo.caption" Color="Color.Secondary">Verfügbare Version</MudText>
+                                            <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Settings.Device.AvailableVersion"]</MudText>
                                             @if (_otaStatus.BundleAvailable)
                                             {
                                                 <MudText Typo="Typo.subtitle1" Style="font-weight: 700;">
@@ -102,14 +103,14 @@
                                                 @if (_otaStatus.BundleBuiltAtUtc.HasValue)
                                                 {
                                                     <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                                        @_otaStatus.BundleBuiltAtUtc.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm")
+                                                        @LocaleTimeFormatter.FormatDateTime(_otaStatus.BundleBuiltAtUtc.Value.ToLocalTime(), HouseholdContext.TimeFormat, L.Culture)
                                                     </MudText>
                                                 }
                                             }
                                             else
                                             {
                                                 <MudText Typo="Typo.body2" Color="Color.Warning">
-                                                    Aktuell ist kein Update verfügbar.
+                                                    @L["Settings.Device.NoUpdateCurrently"]
                                                 </MudText>
                                             }
                                         </div>
@@ -131,7 +132,7 @@
                                                            Color="Color.Warning"
                                                            Disabled="_busyOta"
                                                            OnClick="@(() => CancelPendingOtaAsync(_otaStatus.ActiveJobId.Value))">
-                                                    Abbrechen
+                                                    @L["Common.Cancel"]
                                                 </MudButton>
                                             }
                                         </div>
@@ -146,13 +147,13 @@
                                 @if (!string.IsNullOrWhiteSpace(_otaStatus.LastError) && _otaStatus.ActiveJobStatus is null)
                                 {
                                     <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true">
-                                        <strong>Letztes Update fehlgeschlagen:</strong> @_otaStatus.LastError
+                                        <strong>@L["Settings.Device.LastUpdateFailed"]</strong> @_otaStatus.LastError
                                     </MudAlert>
                                 }
                                 else if (_otaStatus.LastCompletedAt.HasValue && _otaStatus.ActiveJobStatus is null)
                                 {
                                     <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                        Zuletzt aktualisiert: @_otaStatus.LastCompletedAt.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm")
+                                        @L.Format("Settings.Device.LastUpdatedAt", LocaleTimeFormatter.FormatDateTime(_otaStatus.LastCompletedAt.Value.ToLocalTime(), HouseholdContext.TimeFormat, L.Culture))
                                     </MudText>
                                 }
 
@@ -167,8 +168,8 @@
                                                        Disabled="@(_busyOta || _otaStatus.ActiveJobStatus == SyncJobStatus.InProgress)"
                                                        OnClick="@(() => StartOtaUpdateAsync(force: false))">
                                                 @(_device.IsOnline
-                                                    ? $"Jetzt auf v{_otaStatus.TargetVersion} aktualisieren"
-                                                    : $"Update auf v{_otaStatus.TargetVersion} vormerken")
+                                                    ? L.Format("Settings.Device.UpdateNowButton", _otaStatus.TargetVersion ?? string.Empty)
+                                                    : L.Format("Settings.Device.ScheduleUpdateButton", _otaStatus.TargetVersion ?? string.Empty))
                                             </MudButton>
                                         }
                                         else
@@ -178,7 +179,7 @@
                                                        StartIcon="@Icons.Material.Rounded.Refresh"
                                                        Disabled="@(_busyOta || _otaStatus.ActiveJobStatus == SyncJobStatus.InProgress)"
                                                        OnClick="@(() => StartOtaUpdateAsync(force: true))">
-                                                Version v@_otaStatus.TargetVersion erneut installieren
+                                                @L.Format("Settings.Device.ReinstallButton", _otaStatus.TargetVersion ?? string.Empty)
                                             </MudButton>
                                         }
 
@@ -189,7 +190,7 @@
                                                        StartIcon="@Icons.Material.Rounded.DoneAll"
                                                        Disabled="_busyOta"
                                                        OnClick="StartOtaForAllOutdatedAsync">
-                                                Alle veralteten Boxen aktualisieren (@_otaStatus.OutdatedDeviceCountInHousehold)
+                                                @L.Format("Settings.Device.UpdateAllOutdatedButton", _otaStatus.OutdatedDeviceCountInHousehold)
                                             </MudButton>
                                         }
                                     </div>
@@ -207,16 +208,16 @@
                             <MudIcon Icon="@Icons.Material.Rounded.Edit" Color="Color.Primary" />
                         </CardHeaderAvatar>
                         <CardHeaderContent>
-                            <MudText Typo="Typo.h6">JukePI umbenennen</MudText>
+                            <MudText Typo="Typo.h6">@L["Settings.Device.RenameCardTitle"]</MudText>
                             <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                Version: @(string.IsNullOrWhiteSpace(_device.SoftwareVersion) ? "–" : $"v{_device.SoftwareVersion}")
+                                @L.Format("Settings.Device.VersionLabel", string.IsNullOrWhiteSpace(_device.SoftwareVersion) ? "–" : $"v{_device.SoftwareVersion}")
                             </MudText>
                         </CardHeaderContent>
                     </MudCardHeader>
                     <MudCardContent>
                         <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
                             <MudTextField @bind-Value="_renameInput"
-                                          Label="Name der JukePI"
+                                          Label="@L["Settings.Device.BoxNameLabel"]"
                                           Variant="Variant.Outlined"
                                           MaxLength="200"
                                           FullWidth="true" />
@@ -224,14 +225,14 @@
                                        Color="Color.Primary"
                                        Disabled="_busyDeviceAction"
                                        OnClick="RenameDeviceAsync">
-                                Umbenennen
+                                @L["Settings.Device.RenameButton"]
                             </MudButton>
                         </MudStack>
 
                         @if (_pendingSyncCount > 0)
                         {
                             <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" Class="mt-3">
-                                @(_pendingSyncCount == 1 ? "1 offene Änderung wartet auf Übertragung." : $"{_pendingSyncCount} offene Änderungen warten auf Übertragung.")
+                                @L.Plural("Settings.Device.PendingSync", _pendingSyncCount, _pendingSyncCount)
                             </MudAlert>
                         }
                     </MudCardContent>
@@ -245,9 +246,9 @@
                             <MudIcon Icon="@Icons.Material.Rounded.PowerSettingsNew" Color="Color.Warning" />
                         </CardHeaderAvatar>
                         <CardHeaderContent>
-                            <MudText Typo="Typo.h6">Steuerung</MudText>
+                            <MudText Typo="Typo.h6">@L["Settings.Device.ControlsCardTitle"]</MudText>
                             <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                Status: @(_device.IsOnline ? "Online" : "Offline")
+                                @L.Format("Settings.Device.StatusLabel", _device.IsOnline ? L["Common.Online"] : L["Common.Offline"])
                             </MudText>
                         </CardHeaderContent>
                     </MudCardHeader>
@@ -259,7 +260,7 @@
                                        StartIcon="@Icons.Material.Rounded.Refresh"
                                        Disabled="@(!_device.IsOnline || _busyDeviceAction)"
                                        OnClick="RescanLibraryAsync">
-                                Medien auf der Box neu einlesen
+                                @L["Settings.Device.RescanLibraryButton"]
                             </MudButton>
                             <MudButton Variant="Variant.Outlined"
                                        Color="Color.Warning"
@@ -267,7 +268,7 @@
                                        StartIcon="@Icons.Material.Rounded.RestartAlt"
                                        Disabled="@(!_device.IsOnline || _busyDeviceAction)"
                                        OnClick="RestartPlayerAsync">
-                                Player neu starten
+                                @L["Settings.Device.RestartPlayerButton"]
                             </MudButton>
                             <MudButton Variant="Variant.Outlined"
                                        Color="Color.Warning"
@@ -275,7 +276,7 @@
                                        StartIcon="@Icons.Material.Rounded.Power"
                                        Disabled="@(!_device.IsOnline || _busyDeviceAction)"
                                        OnClick="RebootDeviceAsync">
-                                Box neu starten
+                                @L["Settings.Device.RebootBoxButton"]
                             </MudButton>
                             <MudButton Variant="Variant.Outlined"
                                        Color="Color.Error"
@@ -283,7 +284,7 @@
                                        StartIcon="@Icons.Material.Rounded.PowerOff"
                                        Disabled="@(!_device.IsOnline || _busyDeviceAction)"
                                        OnClick="ShutdownDeviceAsync">
-                                Box herunterfahren
+                                @L["Settings.Device.ShutdownBoxButton"]
                             </MudButton>
                             <MudDivider Class="my-2" />
                             <MudButton Variant="Variant.Filled"
@@ -292,7 +293,7 @@
                                        StartIcon="@Icons.Material.Rounded.LinkOff"
                                        Disabled="_busyDeviceAction"
                                        OnClick="UnpairDeviceAsync">
-                                Box entkoppeln
+                                @L["Settings.Device.UnpairBoxButton"]
                             </MudButton>
                         </MudStack>
                     </MudCardContent>
@@ -383,16 +384,16 @@
         var scope = await HouseholdContext.ResolveAsync();
         if (scope is null) return;
 
-        var title = force ? "Software erneut installieren?" : $"Auf Version {_otaStatus.TargetVersion} aktualisieren?";
+        var title = force ? L["Settings.Device.OtaReinstallTitle"] : L.Format("Settings.Device.OtaUpdateTitle", _otaStatus.TargetVersion ?? string.Empty);
         var body = _device.IsOnline
-            ? $"Soll das Update auf Version {_otaStatus.TargetVersion} ({QuotaService.FormatBytes(_otaStatus.BundleSizeBytes)}) jetzt auf „{_device.Name}“ installiert werden? Die Box startet danach kurz neu. Alben, Einstellungen und Kacheln bleiben erhalten."
-            : $"„{_device.Name}“ ist aktuell offline. Soll das Update auf Version {_otaStatus.TargetVersion} vorgemerkt werden? Es wird automatisch installiert, sobald die Box wieder online ist.";
+            ? L.Format("Settings.Device.OtaOnlineBody", _otaStatus.TargetVersion ?? string.Empty, QuotaService.FormatBytes(_otaStatus.BundleSizeBytes), _device.Name)
+            : L.Format("Settings.Device.OtaOfflineBody", _device.Name, _otaStatus.TargetVersion ?? string.Empty);
 
         var confirmed = await DialogService.ShowMessageBoxAsync(
             title,
             body,
-            yesText: _device.IsOnline ? "Update starten" : "Update vormerken",
-            cancelText: "Abbrechen");
+            yesText: _device.IsOnline ? L["Settings.Device.OtaStartYes"] : L["Settings.Device.OtaScheduleYes"],
+            cancelText: L["Common.Cancel"]);
         if (confirmed != true) return;
 
         _busyOta = true;
@@ -415,10 +416,10 @@
         if (scope is null) return;
 
         var confirmed = await DialogService.ShowMessageBoxAsync(
-            "Alle veralteten Boxen aktualisieren?",
-            $"Soll das Update auf Version {_otaStatus.TargetVersion} für alle {_otaStatus.OutdatedDeviceCountInHousehold} Boxen gestartet werden?",
-            yesText: "Alle aktualisieren",
-            cancelText: "Abbrechen");
+            L["Settings.Device.OtaAllTitle"],
+            L.Format("Settings.Device.OtaAllBody", _otaStatus.TargetVersion ?? string.Empty, _otaStatus.OutdatedDeviceCountInHousehold),
+            yesText: L["Settings.Device.OtaAllYes"],
+            cancelText: L["Common.Cancel"]);
         if (confirmed != true) return;
 
         _busyOta = true;
@@ -446,7 +447,7 @@
             var cancelled = await OtaService.CancelPendingOtaUpdateAsync(scope.HouseholdId, _device.Id, jobId);
             if (cancelled)
             {
-                Snackbar.Add("Vorgemerktes Update wurde abgebrochen.", Severity.Info);
+                Snackbar.Add(L["Settings.Device.OtaCancelledToast"], Severity.Info);
                 await LoadDataAsync(reloadName: false);
             }
         }
@@ -465,18 +466,18 @@
         {
             return _liveOtaProgress.Stage switch
             {
-                "downloading" => $"Update wird heruntergeladen … {_liveOtaProgress.Percent} %",
-                "extracting" => "Update wird vorbereitet …",
-                "verifying" => "Update wird geprüft …",
-                "installing" => "Update wird installiert …",
-                "restarting" => "Fertig – Box startet neu …",
-                _ => $"Update läuft … {_liveOtaProgress.Percent} %"
+                "downloading" => L.Format("Dashboard.OtaStageDownloading", _liveOtaProgress.Percent),
+                "extracting" => L["Dashboard.OtaStageExtracting"],
+                "verifying" => L["Dashboard.OtaStageVerifying"],
+                "installing" => L["Dashboard.OtaStageInstalling"],
+                "restarting" => L["Dashboard.OtaStageRestarting"],
+                _ => L.Format("Dashboard.OtaStageRunning", _liveOtaProgress.Percent)
             };
         }
 
         return _otaStatus?.ActiveJobStatus == SyncJobStatus.Pending
-            ? (_device?.IsOnline == true ? "Update wird gestartet …" : "Wartet auf Verbindung zur Box …")
-            : $"Update läuft … {_otaStatus?.ActiveJobProgressPercent ?? 0} %";
+            ? (_device?.IsOnline == true ? L["Dashboard.OtaStageStarting"] : L["Dashboard.OtaStageWaiting"])
+            : L.Format("Dashboard.OtaStageRunning", _otaStatus?.ActiveJobProgressPercent ?? 0);
     }
 
     private async Task RescanLibraryAsync()
@@ -504,10 +505,10 @@
         if (scope is null) return;
 
         var confirmed = await DialogService.ShowMessageBoxAsync(
-            "Player neu starten?",
-            $"Soll der JukePI-Player auf „{_device.Name}“ neu gestartet werden? Eine laufende Wiedergabe wird kurz unterbrochen.",
-            yesText: "Neu starten",
-            cancelText: "Abbrechen");
+            L["Settings.Device.RestartPlayerTitle"],
+            L.Format("Settings.Device.RestartPlayerBody", _device.Name),
+            yesText: L["Settings.Device.RestartYes"],
+            cancelText: L["Common.Cancel"]);
         if (confirmed != true) return;
 
         _busyDeviceAction = true;
@@ -529,10 +530,10 @@
         if (scope is null) return;
 
         var confirmed = await DialogService.ShowMessageBoxAsync(
-            "JukePI neu starten?",
-            $"Möchtest du „{_device.Name}“ jetzt neu starten?",
-            yesText: "Neu starten",
-            cancelText: "Abbrechen");
+            L["Settings.Device.RebootTitle"],
+            L.Format("Settings.Device.RebootBody", _device.Name),
+            yesText: L["Settings.Device.RestartYes"],
+            cancelText: L["Common.Cancel"]);
         if (confirmed != true) return;
 
         _busyDeviceAction = true;
@@ -554,10 +555,10 @@
         if (scope is null) return;
 
         var confirmed = await DialogService.ShowMessageBoxAsync(
-            "JukePI herunterfahren?",
-            $"Möchtest du „{_device.Name}“ herunterfahren? Zum erneuten Einschalten muss die Box danach kurz vom Strom getrennt werden.",
-            yesText: "Herunterfahren",
-            cancelText: "Abbrechen");
+            L["Settings.Device.ShutdownTitle"],
+            L.Format("Settings.Device.ShutdownBody", _device.Name),
+            yesText: L["Settings.Device.ShutdownYes"],
+            cancelText: L["Common.Cancel"]);
         if (confirmed != true) return;
 
         _busyDeviceAction = true;
@@ -579,10 +580,10 @@
         if (scope is null) return;
 
         var confirmed = await DialogService.ShowMessageBoxAsync(
-            "JukePI entkoppeln?",
-            $"Möchtest du „{_device.Name}“ wirklich entkoppeln? Die Box trennt sofort die Verbindung und zeigt wieder den Kopplungsbildschirm an.",
-            yesText: "Entkoppeln",
-            cancelText: "Abbrechen");
+            L["Settings.Device.UnpairTitle"],
+            L.Format("Settings.Device.UnpairBody", _device.Name),
+            yesText: L["Settings.Device.UnpairYes"],
+            cancelText: L["Common.Cancel"]);
         if (confirmed != true) return;
 
         _busyDeviceAction = true;
@@ -594,7 +595,7 @@
             {
                 HouseholdContext.NotifyStateChanged();
                 await LoadDataAsync(reloadName: true);
-                Snackbar.Add($"JukePI „{name}“ wurde entkoppelt.", Severity.Info);
+                Snackbar.Add(L.Format("Settings.Device.UnpairedToast", name), Severity.Info);
             }
         }
         finally

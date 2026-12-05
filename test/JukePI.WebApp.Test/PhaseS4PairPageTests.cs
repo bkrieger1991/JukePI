@@ -30,7 +30,6 @@ public sealed class PhaseS4PairPageTests
         var defaultCmd = Pair.BuildInstallCommand(
             "https://jukepi.home.tld/",
             "jb_prov_secret123",
-            installPiper: false,
             autoReboot: true);
         Assert.Equal(
             "curl -fsSL https://jukepi.home.tld/api/setup/bootstrap.sh | bash -s -- --token jb_prov_secret123 --server https://jukepi.home.tld",
@@ -39,16 +38,14 @@ public sealed class PhaseS4PairPageTests
         var customCmd = Pair.BuildInstallCommand(
             "https://jukepi.home.tld",
             "jb_prov_secret123",
-            installPiper: true,
             autoReboot: false);
         Assert.Equal(
-            "curl -fsSL https://jukepi.home.tld/api/setup/bootstrap.sh | bash -s -- --token jb_prov_secret123 --server https://jukepi.home.tld --with-piper --no-reboot",
+            "curl -fsSL https://jukepi.home.tld/api/setup/bootstrap.sh | bash -s -- --token jb_prov_secret123 --server https://jukepi.home.tld --no-reboot",
             customCmd);
 
         var spotifyCmd = Pair.BuildInstallCommand(
             "https://jukepi.home.tld",
             "jb_prov_secret123",
-            installPiper: false,
             autoReboot: true,
             installSpotify: true);
         Assert.Equal(
@@ -73,7 +70,7 @@ public sealed class PhaseS4PairPageTests
             db.HouseholdMembers.Add(new HouseholdMember { Household = hh, User = user, Role = HouseholdRole.Owner });
             await db.SaveChangesAsync();
 
-            var created = await provisioning.CreateTokenAsync(hh.Id, user.Id, "Kinderzimmer S4", true, true);
+            var created = await provisioning.CreateTokenAsync(hh.Id, user.Id, "Kinderzimmer S4", true);
             Assert.True(created.Succeeded);
         }
 
@@ -88,7 +85,7 @@ public sealed class PhaseS4PairPageTests
         Assert.Contains("Neue Box einrichten", html);
         Assert.Contains("Vorhandene Box koppeln (Code / QR)", html);
         Assert.Contains("Installations-Befehl erstellen", html);
-        Assert.Contains("Sprachausgabe für Durchsagen mitinstallieren", html);
+        Assert.DoesNotContain("Sprachausgabe für Durchsagen mitinstallieren", html);
         Assert.Contains("Nach Einrichtung automatisch neu starten", html);
         Assert.Contains("Spotify-Unterstützung mitinstallieren (go-librespot)", html);
         Assert.Contains("Offene Installations-Befehle (1)", html);

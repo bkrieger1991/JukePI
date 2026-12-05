@@ -44,13 +44,14 @@
 
             <Button Grid.Column="2"
                     Classes="touch-btn"
-                    Width="136" Height="58"
+                    MinWidth="128" Height="60"
+                    Padding="18,0"
                     Background="#252D3D"
                     BorderBrush="#3C4962"
                     BorderThickness="1.5"
                     Foreground="#FFFFFF"
                     FontSize="18"
-                    Content="✕  Zurück"
+                    Content="{Binding L[Common.Back]}"
                     Command="{Binding CloseTrackListCommand}" />
         </Grid>
 

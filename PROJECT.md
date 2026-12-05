@@ -286,10 +286,7 @@ JukePI/                                    # Solution: JukePI.slnx (product name
     "enabled": true,
     "min_volume": 60,
     "chime_enabled": true,
-    "display_hold_seconds": 6,
-    "tts_engine": "chime_only",
-    "piper_model": "/opt/jukepi/assets/piper/de_DE-thorsten-medium.onnx",
-    "piper_length_scale": 1.0
+    "display_hold_seconds": 6
   },
   "audio_normalization": {
     "enabled": true,
@@ -302,7 +299,9 @@ JukePI/                                    # Solution: JukePI.slnx (product name
     "prevent_clipping": true
   },
   "ui": {
-    "tiles_enabled": true
+    "tiles_enabled": true,
+    "language": "de",
+    "time_format": "24h"
   },
   "sleep_trainer": {
     "enabled": false,
@@ -388,13 +387,13 @@ For web radio tiles (`"media_type": "radio"`), `tracks` is omitted and `"station
 * **Alarms (`AlarmManager`, `/opt/jukepi/alarms.json`):** Arbitrary number of alarms (`id`, `label`, `enabled`, `time` `HH:MM`, `weekdays` `0=Mon..6=Sun` or `[]` one-shot, `sound` basename from `/var/lib/jukepi/alarms/*.mp3`, `target_volume`, `fade_in_seconds`, `snooze_minutes`, `max_snooze_count`, `auto_stop_minutes`, `bypass_bedtime`). Polled with `(alarm_id, YYYY-MM-DD HH:MM)` deduplication. Loops the local `.mp3` with linear volume fade-in (`5%` → `target_volume`, capped at `max_hardware_limit`), falls back to synthesized chime if `.mp3` missing, and renders fullscreen `AlarmOverlayView` (`☀️ Aufstehen / Aus`, `💤 Noch X Min`).
 * **Sleep Timer (`SleepTimerService`):** In-memory wall-clock countdown (keeps ticking even when playback is paused; reset on reboot) configured with presets (`playback.sleep_timer_presets_minutes`, default `[15, 30, 45, 60]`) and fade duration (`playback.sleep_timer_fade_out_seconds`, default `30 s`). Ramps virtual volume linearly to zero (always passed through `VolumeScaler`), pauses playback, persists audiobook checkpoints, restores the user's virtual volume, and suppresses "same tag present" auto-resume until the tile is lifted and re-placed or Play is tapped. Alarms and parent announcements take precedence over the sleep timer; remaining seconds are exposed via `STATUS_SNAPSHOT.sleep_timer_remaining_seconds`.
 * **Announcements (`AnnouncementManager`):**
-  * **TTS Modes & Fallback Chain (`chime_only` default):** Defaults to `chime_only` (gong only, zero TTS downloads required). Selecting `tts_engine: "piper"` triggers automatic on-demand installation of Piper neural German TTS; `tts_engine: "auto"` walks Piper (`de_DE-thorsten-medium.onnx` and configured fallbacks in `/opt/jukepi/assets/piper/`, configurable `piper_length_scale`) → `pico2wave -l de-DE` → `espeak-ng -v de` → synthesized two-tone WAV chime (`C5 → G5`). Pre-caches preset WAVs in `<Temp>/jukepi_announce/cache/` for instant playback.
-  * **Voice Clips:** Downloads ephemeral audio blob from Cloud to `<Temp>/jukepi_announce/` and cleans up after playback.
-  * **Interrupt & Resume Lifecycle:** Snapshots active playback `(tag_id, track_index, time_pos / radio_station_index)` and volume → wakes display → boosts volume to `max(current, announcement.min_volume)` (capped by `max_hardware_limit`) → plays optional chime + audio → holds fullscreen `AnnouncementOverlayView` for `display_hold_seconds` (or until **`✓ Verstanden`** tap / remote dismiss) → restores volume and resumes interrupted playback.
+  * **Chime + Visual Text (`ANNOUNCE_TTS`, language-agnostic):** Plays the synthesized two-tone WAV chime (`C5 → G5`, when `chime_enabled = true`) and displays the large emoji + localized message text on the `800×480` `AnnouncementOverlayView` for `display_hold_seconds` (no synthetic offline TTS binaries or voice models required).
+  * **Voice Clips (`ANNOUNCE_AUDIO`):** Downloads ephemeral parent voice recordings from Cloud to `<Temp>/jukepi_announce/` and cleans up after playback.
+  * **Interrupt & Resume Lifecycle:** Snapshots active playback `(tag_id, track_index, time_pos / radio_station_index)` and volume → wakes display → boosts volume to `max(current, announcement.min_volume)` (capped by `max_hardware_limit`) → plays optional chime + audio → holds fullscreen `AnnouncementOverlayView` for `display_hold_seconds` (or until dismiss tap / remote dismiss) → restores volume and resumes interrupted playback.
 
 ### 4.6 Avalonia Touch UI (`src/JukePI.Pi/UI/`)
 
-* Built with **Avalonia 11.2.5**, `CommunityToolkit.Mvvm`, and `QRCoder`, `800×480` fullscreen on Linux (or `800×480` desktop preview window on Windows or with `--windowed`), minimum touch target `60×60 px` (alarm buttons `≥ 80 px`), all UI copy strictly in German.
+* Built with **Avalonia 11.2.5**, `CommunityToolkit.Mvvm`, and `QRCoder`, `800×480` fullscreen on Linux (or `800×480` desktop preview window on Windows or with `--windowed`), minimum touch target `60×60 px` (alarm buttons `≥ 80 px`). All UI copy is localized via `PiTranslationSource` (`Locales/de.json`, `Locales/en.json`) with live language and `24h`/`12h` clock-format switching via `LocaleTimeFormatter`.
 * **Views (`UI/Views/`):**
   * `MainWindow`: Hosts active view and overlays; supports keyboard shortcuts and `F12` / `--sim` to open `RfidSimulatorWindow` during desktop testing.
   * `PairingView`: QR code (`QRCoder`), formatted 6-digit code `XXX-XXX`, `↻ Neuen Code` button, WiFi status.
@@ -470,9 +469,9 @@ dotnet ef migrations add <Name> --context SqliteAppDbContext --output-dir Data/M
 
 | Entity (`DbSet`) | Primary Key | Key Columns & JSONB Fields | Critical Indexes & Constraints |
 |---|---|---|---|
-| `Users` | `Id` (Guid) | `AuthProvider` (`local`\|`oidc`), `AuthSubject`, `Email`, `DisplayName`, `IsAdmin` | `UNIQUE(AuthProvider, AuthSubject)` |
+| `Users` | `Id` (Guid) | `AuthProvider` (`local`\|`oidc`), `AuthSubject`, `Email`, `DisplayName`, `IsAdmin`, `PreferredLanguage` (`string?`), `PreferredTimeFormat` (`string?`) | `UNIQUE(AuthProvider, AuthSubject)` |
 | `LocalCredentials` | `UserId` (Guid, PK/FK) | `NormalizedUsername`, `PasswordHash` (PBKDF2), `FailedLoginAttempts`, `LockoutEnd`, `UpdatedAt` | `UNIQUE(NormalizedUsername)`, Cascade delete from `Users` |
-| `Households` | `Id` (Guid) | `Name`, `StorageQuotaBytes` (default `5 GiB`) | — |
+| `Households` | `Id` (Guid) | `Name`, `StorageQuotaBytes` (default `5 GiB`), `DefaultLanguage` (default `"de"`), `TimeFormat` (default `"24h"`) | — |
 | `HouseholdMembers` | `(HouseholdId, UserId)` | `Role` (`Owner` \| `Member`) | Cascade delete from Household/User |
 | `HouseholdInvites` | `Id` (Guid) | `HouseholdId`, `TokenHash`, `ExpiresAt` (24h), `UsedByUserId` | `UNIQUE(TokenHash)`, `INDEX(ExpiresAt)` |
 | `Devices` | `Id` (Guid) | `HouseholdId`, `Name`, `HardwareId`, `TokenHash`, `SoftwareVersion`, `InstalledBundleSha256`, `DesiredConfigJson` (`jsonb`), `ReportedStatusJson` (`jsonb`), `AlarmSoundsJson` (`jsonb`), `ReportedLibraryJson` (`jsonb`), `LastSeenAt` | `UNIQUE(TokenHash)`, `INDEX(HouseholdId)` |
@@ -626,9 +625,9 @@ docker build -t jukepi-cloud:local .
 
 ## 8. AI Agent Engineering Rules & Invariants
 
-1. **Strict Language Separation:**
+1. **Strict Language & Localization Rules:**
    * **English only:** Source code, identifiers, docstrings, XML docs, comments, logs, test names, commit messages, config keys, and technical documentation (`PROJECT.md`, `INSTALL.md`, `docs/*`).
-   * **German only:** Every user-facing string (Pi 800×480 UI, Cloud Blazor WebApp, Desktop Importer WPF UI, TTS announcements, user-visible error messages).
+   * **Localized UI (`Locales/<lang>.json`):** All user-facing strings (Pi `800×480` UI, Cloud Blazor WebApp, Desktop Importer WPF UI) must be localized via embedded `Locales/<lang>.json` catalogs (`de` and `en` required with 1:1 key & placeholder parity verified by `LocaleCatalogValidator`; technical fallback `en`); never hardcode inline UI copy. Time-of-day strings remain strictly 24-hour `HH:mm` on disk/DB/wire and are formatted to `24h` / `12h` exclusively at the UI layer via `LocaleTimeFormatter`.
 2. **Pi Hardware & Runtime Invariants:**
    * Every playback path (music, audiobook, radio, alarm, announcement, **and Spotify**) **must** pass through `VolumeScaler.VirtualToRealVolume(..., maxHardwareLimit)`.
    * Never open listening TCP/UDP ports reachable from the network on the Raspberry Pi, except for the documented optional Spotify (`spotify.enabled = true`) exceptions: loopback-only (`127.0.0.1:3678`) `go-librespot` control API and temporary LAN-only Zeroconf (`UDP 5353` + `TCP 5354`) while explicit linking mode is active (auto-timeout).

@@ -11,14 +11,14 @@
 
         <Grid Grid.Row="0" Margin="0,0,0,14">
             <StackPanel>
-                <TextBlock Text="Lokal vorbereitete Alben" FontSize="18" FontWeight="Bold" />
-                <TextBlock Text="Diese Alben sind bereits fertig heruntergeladen, normalisiert (ReplayGain 2.0) und können jederzeit in die JukePI Cloud hochgeladen werden."
+                <TextBlock Text="{Binding L[Queue.Heading]}" FontSize="18" FontWeight="Bold" />
+                <TextBlock Text="{Binding L[Queue.Subtitle]}"
                            FontSize="12.5"
                            Foreground="{StaticResource TextSecondaryBrush}"
                            Margin="0,3,0,0" />
             </StackPanel>
             <Button Style="{StaticResource GhostButton}"
-                    Content="← Zurück zur Suche"
+                    Content="{Binding L[Detail.BackToSearch]}"
                     HorizontalAlignment="Right"
                     VerticalAlignment="Top"
                     Command="{Binding GoBackCommand}" />
@@ -45,7 +45,7 @@
                 Style="{StaticResource CardBorder}"
                 VerticalAlignment="Top"
                 Visibility="{Binding HasItems, Converter={StaticResource BoolToVis}, ConverterParameter=invert}">
-            <TextBlock Text="Aktuell sind keine lokal vorbereiteten Alben in der Warteschlange."
+            <TextBlock Text="{Binding L[Queue.EmptyMessage]}"
                        Foreground="{StaticResource TextSecondaryBrush}"
                        HorizontalAlignment="Center"
                        Margin="0,16" />
@@ -81,20 +81,20 @@
                                     <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" />
                                     <TextBlock Text="{Binding Artist}" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2,0,4" />
                                     <TextBlock FontSize="11.5" Foreground="{StaticResource TextMutedBrush}">
-                                        <Run Text="{Binding TrackCount}" />
-                                        <Run Text=" Titel · " />
-                                        <Run Text="{Binding TotalBytes, Converter={StaticResource BytesFmt}}" />
+                                        <Run Text="{Binding TrackCount, Mode=OneWay}" />
+                                        <Run Text="{Binding DataContext.L[Queue.TracksSeparator], RelativeSource={RelativeSource AncestorType=UserControl}, Mode=OneWay}" />
+                                        <Run Text="{Binding TotalBytes, Converter={StaticResource BytesFmt}, Mode=OneWay}" />
                                     </TextBlock>
                                 </StackPanel>
 
                                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                                     <Button Style="{StaticResource PrimaryButton}"
-                                            Content="☁ In Cloud hochladen"
+                                            Content="{Binding DataContext.L[Queue.UploadButton], RelativeSource={RelativeSource AncestorType=UserControl}}"
                                             Margin="0,0,8,0"
                                             Command="{Binding DataContext.UploadItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                             CommandParameter="{Binding}" />
                                     <Button Style="{StaticResource DangerButton}"
-                                            Content="Löschen"
+                                            Content="{Binding DataContext.L[Queue.DeleteButton], RelativeSource={RelativeSource AncestorType=UserControl}}"
                                             Command="{Binding DataContext.DeleteItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                             CommandParameter="{Binding}" />
                                 </StackPanel>

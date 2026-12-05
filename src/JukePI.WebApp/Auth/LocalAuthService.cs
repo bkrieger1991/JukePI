@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using JukePI.Shared.Localization;
 using JukePI.WebApp.Data;
 using JukePI.WebApp.Data.Entities;
 using JukePI.WebApp.Options;
@@ -25,7 +26,9 @@ public interface ILocalAuthService
         string displayName,
         string householdName,
         string password,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        string? initialLanguage = null,
+        string? initialTimeFormat = null);
 
     Task<LocalAuthResult> AuthenticateAsync(
         string username,
@@ -94,7 +97,9 @@ public sealed class LocalAuthService : ILocalAuthService
         string displayName,
         string householdName,
         string password,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? initialLanguage = null,
+        string? initialTimeFormat = null)
     {
         var normalized = NormalizeUsername(username);
         if (string.IsNullOrEmpty(normalized))
@@ -137,6 +142,12 @@ public sealed class LocalAuthService : ILocalAuthService
             }
 
             var email = normalized.Contains('@', StringComparison.Ordinal) ? normalized : string.Empty;
+            var resolvedLanguage = SupportedLanguages.NormalizeOrFallback(
+                initialLanguage,
+                SupportedLanguages.DefaultLanguage);
+            var resolvedTimeFormat = LocaleTimeFormatter.NormalizeTimeFormat(
+                initialTimeFormat,
+                TimeFormatMode.Default);
 
             var user = new User
             {
@@ -146,6 +157,7 @@ public sealed class LocalAuthService : ILocalAuthService
                 Email = email,
                 DisplayName = cleanDisplay,
                 IsAdmin = true,
+                PreferredLanguage = resolvedLanguage,
                 CreatedAt = now
             };
 
@@ -159,7 +171,7 @@ public sealed class LocalAuthService : ILocalAuthService
             credential.PasswordHash = _passwordHasher.HashPassword(credential, password);
 
             var cleanHouseholdName = string.IsNullOrWhiteSpace(householdName)
-                ? $"Haushalt von {cleanDisplay}"
+                ? (resolvedLanguage == "en" ? $"{cleanDisplay}'s Household" : $"Haushalt von {cleanDisplay}")
                 : householdName.Trim();
             if (cleanHouseholdName.Length > 200)
             {
@@ -174,6 +186,8 @@ public sealed class LocalAuthService : ILocalAuthService
             {
                 Name = cleanHouseholdName,
                 StorageQuotaBytes = quotaBytes,
+                DefaultLanguage = resolvedLanguage,
+                TimeFormat = resolvedTimeFormat,
                 CreatedAt = now
             };
 

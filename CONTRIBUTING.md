@@ -33,9 +33,9 @@ dotnet test test/JukePI.WebApp.Test/JukePI.WebApp.Test.csproj -c Release --filte
 
 ## Coding Rules & Conventions
 
-1. **Language Split:**
+1. **Language & Localization:**
    - **English:** All C# code, identifiers, comments, logs, shell scripts, commit messages, and technical documentation (`README.md`, `PROJECT.md`, `INSTALL.md`, etc.).
-   - **German:** All user-facing UI strings (`src/JukePI.WebApp`, `src/JukePI.Pi/UI`, `src/JukePI.DesktopImporter`), user alerts, and error messages shown on screen.
+   - **Localized UI (`Locales/<lang>.json`):** All user-facing UI strings (`src/JukePI.WebApp`, `src/JukePI.Pi/UI`, `src/JukePI.DesktopImporter`) must use the embedded JSON catalogs (`de` and `en` required, technical fallback `en`). Never hardcode inline UI copy.
 2. **Commits:** Use [Conventional Commits](https://www.conventionalcommits.org/) (`feat(pi): ...`, `fix(webapp): ...`, `docs: ...`, `chore(ci): ...`). Keep each commit focused on a single concern.
 3. **Shell Scripts:** All `.sh` files (`jukepi-install.sh`, `scripts/*.sh`, `scripts/ota-migrations/*.sh`) must use **LF (`\n`)** line endings — never CRLF.
 4. **Architecture & Safety Invariants:**
@@ -43,6 +43,17 @@ dotnet test test/JukePI.WebApp.Test/JukePI.WebApp.Test.csproj -c Release --filte
    - Always enforce `VolumeScaler.VirtualToRealVolume` (`max_hardware_limit`) on every playback backend (`mpv`, Spotify, Windows).
    - Never store plaintext device/provisioning/importer tokens or Spotify credentials in the Cloud database or logs.
    - Keep `PROJECT.md` and `INSTALL.md` in sync whenever behavior, routes, configuration keys, or test counts change.
+
+## Adding a New Language
+
+JukePI uses lightweight per-app embedded UTF-8 JSON catalogs with automated key/placeholder parity checks (`LocaleCatalogValidator`). To contribute a new language (e.g. French `fr`):
+
+1. Register the language metadata (code, native name, culture) in `src/JukePI.Shared/Localization/SupportedLanguages.cs`.
+2. Copy the English reference catalog `en.json` to `<code>.json` in all three apps and translate every value (preserving `{0}`, `{1}`, ... placeholders and `.one`/`.other` plural keys):
+   - `src/JukePI.Pi/Locales/<code>.json`
+   - `src/JukePI.WebApp/Locales/<code>.json`
+   - `src/JukePI.DesktopImporter/Locales/<code>.json`
+3. Run the full solution test suite (`dotnet test JukePI.slnx`) to verify 1:1 key and placeholder parity across all three projects.
 
 ## Pull Request Process
 

@@ -24,7 +24,7 @@ A freshly flashed 64-bit Raspberry Pi 3B can be provisioned completely with **a 
 ### 1.2 Generate the Install Command in the Cloud WebApp
 1. Open your JukePI Cloud WebApp in a browser and navigate to **Box koppeln** (`/pair`).
 2. Select the **„Neue Box einrichten“** tab.
-3. Enter a device name (e.g., *„Kinderzimmer“*), leave **Automatischer Neustart** enabled if desired, and optionally toggle **Sprachausgabe für Durchsagen mitinstallieren** (`--with-piper`, off by default; default announcement mode is `chime_only`) and/or **Spotify-Unterstützung mitinstallieren (`go-librespot`)** (`--with-spotify`, off by default), then click **„Installations-Befehl erstellen“**.
+3. Enter a device name (e.g., *Kids Room* / *Kinderzimmer*), leave **Reboot automatically** enabled if desired, and optionally toggle **Spotify support (`go-librespot`)** (`--with-spotify`, off by default), then click **Generate setup command**.
 4. Copy the generated one-liner:
    ```bash
    curl -fsSL https://jukepi.example.com/api/setup/bootstrap.sh | bash -s -- --token jb_prov_XXXX --server https://jukepi.example.com
@@ -37,11 +37,11 @@ A freshly flashed 64-bit Raspberry Pi 3B can be provisioned completely with **a 
    - Preflight check & fail-fast token validation (`POST /api/setup/validate`)
    - Download & SHA-256 verification of the Pi bundle directly from your Cloud server (`GET /api/setup/bundle.tar.gz`)
    - Idempotent system, hardware (SPI/audio), silent boot, Plymouth, kiosk, and `systemd` setup (`jukepi-install.sh`) into `/opt/jukepi` (application & config) and `/var/lib/jukepi` (media & alarms)
-   - Optional installation of Piper TTS (`--with-piper`, default off; `chime_only` announcement mode active by default and installed automatically on-demand when `tts_engine = "piper"` is enabled in WebApp settings) and/or `go-librespot` (`--with-spotify`, also auto-installed on-demand when enabled later)
-   - Automatic pairing (`POST /api/setup/claim`) and storage of `/opt/jukepi/device_credentials.json` (`chmod 0600`)
+   - Optional installation of `go-librespot` (`--with-spotify`, off by default and also auto-installed on-demand when Spotify is enabled later in WebApp settings)
+   - Automatic pairing (`POST /api/setup/claim`) and storage of `/opt/jukepi/device_credentials.json` (`chmod 0600`), seeding `ui.language` and `ui.time_format` from the household defaults
    - 10-second countdown (cancellable via `Ctrl+C`) and automatic reboot directly into kiosk mode
-3. The WebApp `/pair` page shows live progress (*Gekoppelt* → **● Online**). An already installed or unpaired box can be re-paired anytime via Tab 2 (**„Vorhandene Box koppeln (Code / QR)“**) or QR scan (`/pair?code=...`).
-4. To cleanly remove JukePI from the Raspberry Pi later and restore stock OS boot/desktop behavior, run `sudo /opt/jukepi/uninstall.sh` (supports `--keep-data`, `--keep-piper`, and `--reboot`).
+3. The WebApp `/pair` page shows live progress (*Paired* → **● Online**). An already installed or unpaired box can be re-paired anytime via Tab 2 (**Pair existing box (Code / QR)**) or QR scan (`/pair?code=...`).
+4. To cleanly remove JukePI from the Raspberry Pi later and restore stock OS boot/desktop behavior, run `sudo /opt/jukepi/uninstall.sh` (supports `--keep-data` and `--reboot`).
 
 ---
 
@@ -296,17 +296,11 @@ Spotify album/playlist tiles are completely optional and **disabled by default**
    - Cloud metadata resolution uses Spotify's public oEmbed endpoint without API keys; hosters may optionally set `Spotify__ClientId` and `Spotify__ClientSecret` in `.env` for artist/owner enrichment.
    - **Legal / ToS:** For private personal use only with an active Spotify Premium subscription. No audio files are downloaded or redistributed. JukePI is an independent open-source project and is not affiliated with Spotify AB.
 
-### 3.6 Natural Offline Voice Announcements with Piper TTS
-Parent TTS announcements synthesize offline on the Pi using **Piper TTS** with automatic fallback (`piper` → `pico2wave` → `espeak-ng` → chime-only visual banner) and WAV preset caching in `/tmp/jukepi_announce/cache/`:
-
-```bash
-# Installs Piper binary (aarch64 or armv7l) into /opt/piper + de_DE-thorsten-medium.onnx into /opt/jukepi/assets/piper/:
-sudo /opt/jukepi/scripts/setup_piper.sh
-
-# Optional: faster low-footprint voice for Raspberry Pi 3B, or install both:
-sudo /opt/jukepi/scripts/setup_piper.sh --voice kerstin
-sudo /opt/jukepi/scripts/setup_piper.sh --voice both
-```
+### 3.6 Multi-Language (`de` / `en`), Time Format (`24h` / `12h`) & Announcements
+- **Languages & Time Format:** JukePI ships with built-in **English (`en`)** and **German (`de`)** UI catalogs across the Cloud WebApp, Raspberry Pi kiosk UI, and Windows Desktop Importer, plus configurable **24-hour (`14:30`)** and **12-hour (`2:30 PM`)** clock display:
+  - Configure household defaults and personal overrides in the WebApp under **Settings → Household & Storage** (`/settings/household`), or switch quickly via the account menu.
+  - Configure per-box display language (`ui.language`) and clock format (`ui.time_format`) under **Settings → Box Settings** (`/settings/box`); changes apply live on the Pi without rebooting.
+- **Announcements:** Text & quick-preset announcements play a synthesized two-tone chime (`announcement.chime_enabled = true`) and display the message with a large icon on the Pi screen (no external TTS binaries or voice models required). Personal parent voice recordings are captured directly in the WebApp via browser microphone (`MediaRecorder`) and played ephemerally on the Pi.
 
 ### 3.7 Appliance Polish, Silent Boot & Kiosk Mode
 All kiosk appliance steps are automated idempotently by `./jukepi-install.sh` (or remotely via `.\deploy.ps1 -Provision -KioskOnly`):
@@ -346,9 +340,9 @@ sudo reboot
 ```
 
 ### 3.8 Automatic OTA Post-Update Migrations (`scripts/ota-migrations/`) & On-Demand Component Provisioning
-OTA update bundles (`jukepi-pi-bundle.tar.gz`) can include idempotent migration scripts under `scripts/ota-migrations/NNN_<name>.sh` (for example, `001_ensure_spotify_if_enabled.sh` and `002_ensure_piper_if_enabled.sh`) to roll out package installations, system tweaks, or third-party components without bundling third-party binaries inside the OTA archive itself:
+OTA update bundles (`jukepi-pi-bundle.tar.gz`) can include idempotent migration scripts under `scripts/ota-migrations/NNN_<name>.sh` (for example, `001_ensure_spotify_if_enabled.sh`) to roll out package installations, system tweaks, or third-party components without bundling third-party binaries inside the OTA archive itself:
 - **Execution & Idempotency:** After swapping `bin/`, `OtaMigrationRunner` executes pending scripts in ordinal filename order (`NNN_<slug>.sh`) and persists applied script SHA-256 hashes in `/opt/jukepi/.applied_ota_migrations.json` (preserved across OTA updates). Unchanged scripts run at most once; exit code `75` marks a migration as **deferred** (precondition not yet enabled, retried on future OTAs), and failed or timed-out scripts are not marked applied so they retry automatically on the next update.
-- **On-Demand Activation from WebApp Settings:** When optional features are enabled later in the WebApp (`spotify.enabled = true` or `announcement.tts_engine = "piper"`), `CommandHandler.ApplyConfigPayload` automatically runs the matching migration script in the background via the root helper so `go-librespot` or Piper TTS installs without SSH access.
+- **On-Demand Activation from WebApp Settings:** When optional features are enabled later in the WebApp (such as `spotify.enabled = true`), `CommandHandler.ApplyConfigPayload` automatically runs the matching migration script in the background via the root helper so `go-librespot` installs without SSH access.
 - **Directives & Environment:** Add optional header comments within the first 20 lines:
   - `# jukepi-migration: requires-root` — delegates execution to the root-owned helper `/usr/local/sbin/jukepi-run-ota-migration` (configured in `/etc/sudoers.d/jukepi` by `jukepi-install.sh`).
   - `# jukepi-migration: timeout=<seconds>` — custom execution timeout clamped to `10–600` seconds (default `180`).

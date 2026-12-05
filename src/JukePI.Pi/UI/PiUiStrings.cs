@@ -1,56 +1,67 @@
+using JukePI.Shared.Localization;
+
 namespace JukePI.Pi.UI;
 
 /// <summary>
-/// Centralized German user-facing UI strings for the Pi touchscreen interface.
+/// Backwards-compatible facade over <see cref="PiTranslationSource"/> for localized Pi UI strings.
+/// New code should bind to <c>L[key]</c> or inject <see cref="ILocalizer"/> directly.
 /// </summary>
 public static class PiUiStrings
 {
     public const string MoonIcon = "🌙";
-    public const string SleepTimerTitle = "Schlummer-Timer";
-    public const string SleepTimerSubtitle = "Wiedergabe wird sanft ausgeblendet und pausiert";
-    public const string SleepTimerInactiveStatus = "Kein Timer aktiv";
-    public const string SleepTimerBackButton = "✕  Zurück";
-    public const string SleepTimerExtend15Label = "+15 Min";
-    public const string SleepTimerCancelLabel = "Timer aus";
 
-    public static string FormatSleepTimerPreset(int minutes) => $"{minutes} Min";
-    public static string FormatSleepTimerButtonCountdown(string formattedRemaining) => $"{MoonIcon} {formattedRemaining}";
-    public static string FormatSleepTimerOverlayCountdown(string formattedRemaining) => $"Noch {formattedRemaining} aktiv";
+    private static ILocalizer Default => PiTranslationSource.Default;
 
-    public const string BrowserTitle = "Mediathek";
-    public const string BrowserFilterAll = "Alle";
-    public const string BrowserFilterAlbums = "Alben";
-    public const string BrowserFilterAudiobooks = "Hörbücher";
-    public const string BrowserFilterRadio = "Radio";
-    public const string BrowserFilterSpotify = "Spotify";
-    public const string BrowserEmptyLibrary = "Noch keine Inhalte auf der Box.";
-    public const string BrowserEmptyFilter = "Keine Inhalte in dieser Kategorie.";
-    public const string BrowserBackButton = "←  Mediathek";
-    public const string BrowserBadgeAlbum = "Album";
-    public const string BrowserBadgeAudiobook = "Hörbuch";
-    public const string BrowserBadgeRadio = "Radio";
-    public const string BrowserBadgeSpotify = "Spotify";
+    public static string SleepTimerTitle => Default["SleepTimer.Title"];
+    public static string SleepTimerSubtitle => Default["SleepTimer.Subtitle"];
+    public static string SleepTimerInactiveStatus => Default["SleepTimer.InactiveStatus"];
+    public static string SleepTimerBackButton => Default["Common.Back"];
+    public static string SleepTimerExtend15Label => Default["SleepTimer.Extend15Label"];
+    public static string SleepTimerCancelLabel => Default["SleepTimer.CancelLabel"];
 
-    public const string SpotifyDisabledError = "Spotify ist in den Einstellungen ausgeschaltet.";
-    public const string SpotifyNotLinkedError = "Spotify ist noch nicht mit einem Konto verbunden. Bitte in der App verbinden.";
-    public const string SpotifyOfflineError = "Spotify konnte nicht gestartet werden. Besteht eine Internetverbindung?";
-    public const string SpotifyLinkingTitle = "Mit Spotify verbinden";
-    public const string SpotifyLinkingCancelButton = "Abbrechen";
+    public static string FormatSleepTimerPreset(int minutes, ILocalizer? localizer = null)
+        => (localizer ?? Default).Format("SleepTimer.PresetFormat", minutes);
 
-    public static string FormatSpotifyLinkingInstruction(string deviceName)
-        => $"Öffne die Spotify-App auf deinem Smartphone, spiele etwas ab und wähle bei „Geräte“ die Box „{deviceName}“ aus.";
+    public static string FormatSleepTimerButtonCountdown(string formattedRemaining)
+        => $"{MoonIcon} {formattedRemaining}";
 
-    public static string FormatSpotifyLinkingCountdown(string formattedRemaining)
-        => $"Verbindungsmodus noch {formattedRemaining} aktiv";
+    public static string FormatSleepTimerOverlayCountdown(string formattedRemaining, ILocalizer? localizer = null)
+        => (localizer ?? Default).Format("SleepTimer.OverlayCountdown", formattedRemaining);
 
-    public const string SleepTrainerNightTitle = "Schlafenszeit";
-    public const string SleepTrainerNightSubtitle = "Schlaf gut! Es ist noch Nacht.";
-    public const string SleepTrainerPreWakeTitle = "Gleich ist es soweit";
-    public const string SleepTrainerPreWakeSubtitle = "Noch kurz liegen bleiben – bald darfst du aufstehen.";
-    public const string SleepTrainerWakeTitle = "Guten Morgen!";
-    public const string SleepTrainerWakeSubtitle = "Du darfst jetzt aufstehen.";
-    public const string SleepTrainerPreviewBadge = "Vorschau";
-    public const string SleepTrainerDismissPreviewButton = "Vorschau beenden";
-    public const string SleepTrainerOpenBrowserButton = "Mediathek öffnen";
-    public const string ErrorCloseButton = "Schließen";
+    public static string BrowserTitle => Default["Browser.Title"];
+    public static string BrowserFilterAll => Default["Browser.FilterAll"];
+    public static string BrowserFilterAlbums => Default["Browser.FilterAlbums"];
+    public static string BrowserFilterAudiobooks => Default["Browser.FilterAudiobooks"];
+    public static string BrowserFilterRadio => Default["Browser.FilterRadio"];
+    public static string BrowserFilterSpotify => Default["Browser.FilterSpotify"];
+    public static string BrowserEmptyLibrary => Default["Browser.EmptyLibrary"];
+    public static string BrowserEmptyFilter => Default["Browser.EmptyFilter"];
+    public static string BrowserBackButton => Default["Player.BrowserBackButton"];
+    public static string BrowserBadgeAlbum => Default["Browser.BadgeAlbum"];
+    public static string BrowserBadgeAudiobook => Default["Browser.BadgeAudiobook"];
+    public static string BrowserBadgeRadio => Default["Browser.BadgeRadio"];
+    public static string BrowserBadgeSpotify => Default["Browser.BadgeSpotify"];
+
+    public static string SpotifyDisabledError => Default["Error.SpotifyDisabled"];
+    public static string SpotifyNotLinkedError => Default["Error.SpotifyNotLinked"];
+    public static string SpotifyOfflineError => Default["Error.SpotifyOffline"];
+    public static string SpotifyLinkingTitle => Default["Spotify.LinkingTitle"];
+    public static string SpotifyLinkingCancelButton => Default["Common.Cancel"];
+
+    public static string FormatSpotifyLinkingInstruction(string deviceName, ILocalizer? localizer = null)
+        => (localizer ?? Default).Format("Spotify.LinkingInstruction", deviceName);
+
+    public static string FormatSpotifyLinkingCountdown(string formattedRemaining, ILocalizer? localizer = null)
+        => (localizer ?? Default).Format("Spotify.LinkingCountdown", formattedRemaining);
+
+    public static string SleepTrainerNightTitle => Default["SleepTrainer.NightTitle"];
+    public static string SleepTrainerNightSubtitle => Default["SleepTrainer.NightSubtitle"];
+    public static string SleepTrainerPreWakeTitle => Default["SleepTrainer.PreWakeTitle"];
+    public static string SleepTrainerPreWakeSubtitle => Default["SleepTrainer.PreWakeSubtitle"];
+    public static string SleepTrainerWakeTitle => Default["SleepTrainer.WakeTitle"];
+    public static string SleepTrainerWakeSubtitle => Default["SleepTrainer.WakeSubtitle"];
+    public static string SleepTrainerPreviewBadge => Default["SleepTrainer.PreviewBadge"];
+    public static string SleepTrainerDismissPreviewButton => Default["SleepTrainer.DismissPreviewButton"];
+    public static string SleepTrainerOpenBrowserButton => Default["SleepTrainer.OpenBrowserButton"];
+    public static string ErrorCloseButton => Default["Common.Close"];
 }

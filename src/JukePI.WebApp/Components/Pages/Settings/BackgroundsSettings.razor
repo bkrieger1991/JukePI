@@ -4,17 +4,18 @@
 @using Microsoft.EntityFrameworkCore
 @inject IDbContextFactory<AppDbContext> DbFactory
 @inject IHouseholdContext HouseholdContext
+@inject ILocalizer L
 @inject IDeviceBackgroundService BackgroundService
 @inject IDeviceEventBus EventBus
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 
-<SettingsShell SectionTitle="@DeviceSettingsUiStrings.NavBackgrounds" ActiveDeviceName="@_device?.Name">
+<SettingsShell SectionTitle="@L["Settings.NavBackgrounds"]" ActiveDeviceName="@_device?.Name">
     @if (_device is null)
     {
         <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
-            Noch keine JukePI gekoppelt. Kopple zuerst eine Box unter
-            <MudLink Href="/pair">Box koppeln</MudLink>, um die Hintergrundbilder der Box anzupassen.
+            @L["Settings.NoDeviceBeforeLink"]
+            <MudLink Href="/pair">@L["Settings.NoDeviceLinkText"]</MudLink>@L["Settings.NoDeviceAfterBackgrounds"]
         </MudAlert>
     }
     else
@@ -22,10 +23,10 @@
         <div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-3">
             <div>
                 <MudText Typo="Typo.subtitle1" Style="font-weight: 600;">
-                    Hintergrundbilder für „@_device.Name“
+                    @L.Format("Settings.Backgrounds.Heading", _device.Name)
                 </MudText>
                 <MudText Typo="Typo.caption" Color="Color.Secondary">
-                    Hochgeladene Bilder werden automatisch auf das Display-Format angepasst und auf die Box übertragen.
+                    @L["Settings.Backgrounds.Subtitle"]
                 </MudText>
             </div>
             <MudButton Variant="Variant.Outlined"
@@ -34,14 +35,14 @@
                        StartIcon="@Icons.Material.Rounded.Sync"
                        Disabled="_syncingBackgrounds"
                        OnClick="SyncBackgroundsNowAsync">
-                @(_syncingBackgrounds ? "Wird übertragen …" : "Alle Bilder übertragen")
+                @(_syncingBackgrounds ? L["Settings.Backgrounds.SyncingButton"] : L["Settings.Backgrounds.SyncAllButton"])
             </MudButton>
         </div>
 
         @if (!_device.IsOnline)
         {
             <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mb-4">
-                „@_device.Name“ ist aktuell offline. Hochgeladene oder zurückgesetzte Bilder werden automatisch übertragen, sobald die JukePI wieder online ist.
+                @L.Format("Settings.Backgrounds.OfflineNotice", _device.Name)
             </MudAlert>
         }
 
@@ -61,7 +62,7 @@
                                              Size="Size.Small"
                                              Color="@(slot.IsCustom ? Color.Primary : Color.Default)"
                                              Variant="Variant.Outlined">
-                                        @(slot.IsCustom ? "Eigenes Bild" : "Standardbild")
+                                        @(slot.IsCustom ? L["Settings.Backgrounds.CustomBadge"] : L["Settings.Backgrounds.DefaultBadge"])
                                     </MudChip>
                                 </div>
                                 <MudText Typo="Typo.caption" Color="Color.Secondary">
@@ -81,7 +82,7 @@
                                     @QuotaService.FormatBytes(slot.SizeBytes)
                                     @if (slot.IsCustom && slot.UpdatedAt.HasValue)
                                     {
-                                        <span> · Geändert: @slot.UpdatedAt.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</span>
+                                        <span> · @L.Format("Settings.Backgrounds.UpdatedAt", LocaleTimeFormatter.FormatDateTime(slot.UpdatedAt.Value.ToLocalTime(), HouseholdContext.TimeFormat, L.Culture))</span>
                                     }
                                 </MudText>
 
@@ -98,7 +99,7 @@
                                                Size="Size.Small"
                                                StartIcon="@Icons.Material.Rounded.Upload"
                                                Disabled="@isBusy">
-                                        @(isBusy ? "Wird verarbeitet …" : "Eigenes Bild wählen")
+                                        @(isBusy ? L["Settings.Backgrounds.ProcessingButton"] : L["Settings.Backgrounds.ChooseCustomButton"])
                                     </MudButton>
                                     <MudButton Variant="Variant.Outlined"
                                                Color="Color.Default"
@@ -106,7 +107,7 @@
                                                StartIcon="@Icons.Material.Rounded.Restore"
                                                Disabled="@(isBusy || !slot.IsCustom)"
                                                OnClick="@(() => ResetBackgroundSlotAsync(slotKey, slot.DisplayName))">
-                                        Auf Standard zurücksetzen
+                                        @L["Settings.Backgrounds.ResetDefaultButton"]
                                     </MudButton>
                                 </div>
                             </MudStack>
@@ -170,7 +171,7 @@
         }
         catch (IOException)
         {
-            Snackbar.Add("Die Bilddatei ist zu groß (maximal 10 MB erlaubt).", Severity.Error);
+            Snackbar.Add(L["Settings.Backgrounds.ImageTooLargeToast"], Severity.Error);
         }
         finally
         {
@@ -185,10 +186,10 @@
         if (scope is null) return;
 
         var confirmed = await DialogService.ShowMessageBoxAsync(
-            "Auf Standardbild zurücksetzen?",
-            $"Soll „{displayName}“ auf „{_device.Name}“ wieder auf das Standardbild zurückgesetzt werden?",
-            yesText: "Zurücksetzen",
-            cancelText: "Abbrechen");
+            L["Settings.Backgrounds.ResetConfirmTitle"],
+            L.Format("Settings.Backgrounds.ResetConfirmBody", displayName, _device.Name),
+            yesText: L["Common.Reset"],
+            cancelText: L["Common.Cancel"]);
         if (confirmed != true) return;
 
         _busyBackgroundSlot = slot;

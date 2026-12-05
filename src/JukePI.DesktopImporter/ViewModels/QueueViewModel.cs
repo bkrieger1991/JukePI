@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using JukePI.DesktopImporter.Core.Localization;
 using JukePI.DesktopImporter.Core.Models;
 using JukePI.DesktopImporter.Core.Services;
 
@@ -10,6 +11,8 @@ public sealed partial class QueueViewModel : ObservableObject
 {
     private readonly AlbumPackager _packager;
     private readonly ImportOrchestrator _orchestrator;
+
+    public ImporterTranslationSource L { get; }
     public CloudConnectionViewModel Connection { get; }
 
     public event Action? BackRequested;
@@ -32,11 +35,13 @@ public sealed partial class QueueViewModel : ObservableObject
     public QueueViewModel(
         AlbumPackager packager,
         ImportOrchestrator orchestrator,
-        CloudConnectionViewModel connection)
+        CloudConnectionViewModel connection,
+        ImporterTranslationSource localizer)
     {
         _packager = packager;
         _orchestrator = orchestrator;
         Connection = connection;
+        L = localizer;
         RefreshList();
     }
 
@@ -63,13 +68,13 @@ public sealed partial class QueueViewModel : ObservableObject
         if (item is null || IsUploading) return;
         if (!Connection.IsConnected)
         {
-            ToastRequested?.Invoke("warning", "Bitte kopple zuerst deinen Cloud-Account oben rechts.");
+            ToastRequested?.Invoke("warning", L["Queue.PairFirstWarning"]);
             return;
         }
 
         IsUploading = true;
         UploadProgress = 0.05;
-        UploadMessage = $"Lade „{item.Title}“ in die Cloud hoch …";
+        UploadMessage = L.Format("Queue.UploadingMessage", item.Title);
 
         var progress = new Progress<ImportProgressUpdate>(u =>
         {
@@ -110,7 +115,7 @@ public sealed partial class QueueViewModel : ObservableObject
         if (_packager.DeletePreparedAlbum(item.FolderName))
         {
             RefreshList();
-            ToastRequested?.Invoke("info", $"Lokales Paket „{item.Title}“ wurde gelöscht.");
+            ToastRequested?.Invoke("info", L.Format("Queue.DeletedToast", item.Title));
         }
     }
 }

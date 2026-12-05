@@ -3,26 +3,33 @@
 @using JukePI.WebApp.Services
 @inject IRadioBrowserProvider RadioBrowser
 @inject IMediaPackagerService MediaPackager
+@inject ILocalizer L
 @inject NavigationManager Navigation
 @inject ISnackbar Snackbar
 
 <MudStack Spacing="4">
-    @* Curated German Kids Radio Presets *@
+    @* Curated Kids Radio Presets (filtered by active language with toggle) *@
     <MudCard Elevation="1" Style="border: 1px solid #2E374A;">
         <MudCardHeader>
             <CardHeaderAvatar>
                 <MudIcon Icon="@Icons.Material.Rounded.Star" Color="Color.Warning" />
             </CardHeaderAvatar>
             <CardHeaderContent>
-                <MudText Typo="Typo.h6">Beliebte Kinderradio-Sender</MudText>
+                <MudText Typo="Typo.h6">@L["Radio.PresetsHeading"]</MudText>
                 <MudText Typo="Typo.caption" Color="Color.Secondary">
-                    Direkt hinzufügen oder vorab testen.
+                    @L["Radio.CardSubtitle"]
                 </MudText>
             </CardHeaderContent>
+            <CardHeaderActions>
+                <MudSwitch T="bool"
+                           @bind-Value="_showAllPresetLanguages"
+                           Color="Color.Primary"
+                           Label="@L["Radio.ShowAllLanguages"]" />
+            </CardHeaderActions>
         </MudCardHeader>
         <MudCardContent>
             <MudGrid Spacing="2">
-                @foreach (var preset in _presets)
+                @foreach (var preset in FilteredPresets)
                 {
                     <MudItem xs="12" sm="6" lg="4">
                         <MudPaper Class="pa-3" Elevation="0" Style="border: 1px solid #2E374A; background: #1B202B; height: 100%; display: flex; flex-direction: column; justify-content: space-between;">
@@ -38,7 +45,7 @@
                                            Color="Color.Primary"
                                            StartIcon="@Icons.Material.Rounded.Add"
                                            OnClick="@(() => AddPresetStation(preset))">
-                                    Hinzufügen
+                                    @L["Common.Add"]
                                 </MudButton>
                                 <MudButton Size="Size.Small"
                                            Variant="Variant.Outlined"
@@ -46,7 +53,7 @@
                                            StartIcon="@Icons.Material.Rounded.PlayArrow"
                                            Disabled="@(_testingUrl == preset.StreamUrl)"
                                            OnClick="@(() => TestPresetStreamAsync(preset.StreamUrl))">
-                                    @(_testingUrl == preset.StreamUrl ? "Prüfe …" : "Stream testen")
+                                    @(_testingUrl == preset.StreamUrl ? L["Radio.TestingStreamButton"] : L["Radio.TestStreamButton"])
                                 </MudButton>
                             </div>
                         </MudPaper>
@@ -63,9 +70,9 @@
                 <MudIcon Icon="@Icons.Material.Rounded.TravelExplore" Color="Color.Info" />
             </CardHeaderAvatar>
             <CardHeaderContent>
-                <MudText Typo="Typo.h6">Sendersuche</MudText>
+                <MudText Typo="Typo.h6">@L["Radio.SearchDirectoryHeading"]</MudText>
                 <MudText Typo="Typo.caption" Color="Color.Secondary">
-                    Suche nach deutschen und internationalen Radiosendern.
+                    @L["Radio.SearchDirectorySubtitle"]
                 </MudText>
             </CardHeaderContent>
         </MudCardHeader>
@@ -74,15 +81,15 @@
                 <div class="d-flex flex-wrap gap-2 align-center">
                     <MudTextField T="string"
                                   @bind-Value="_searchQuery"
-                                  Label="Sendername suchen"
-                                  Placeholder="z. B. KIKA, WDR, Antenne, Kinder …"
+                                  Label="@L["Radio.SearchFieldLabel"]"
+                                  Placeholder="@L["Radio.SearchPlaceholder"]"
                                   Variant="Variant.Outlined"
                                   Margin="Margin.Dense"
                                   Class="flex-grow-1"
                                   OnKeyDown="OnSearchKeyDownAsync" />
                     <MudTextField T="string"
                                   @bind-Value="_countryCode"
-                                  Label="Land"
+                                  Label="@L["Radio.CountryLabel"]"
                                   Placeholder="DE"
                                   Variant="Variant.Outlined"
                                   Margin="Margin.Dense"
@@ -92,7 +99,7 @@
                                StartIcon="@Icons.Material.Rounded.Search"
                                Disabled="@(_searching || string.IsNullOrWhiteSpace(_searchQuery))"
                                OnClick="SearchRadioBrowserAsync">
-                        @(_searching ? "Suche …" : "Suchen")
+                        @(_searching ? L["Radio.SearchingButton"] : L["Radio.SearchButton"])
                     </MudButton>
                 </div>
 
@@ -125,13 +132,13 @@
                                                Color="Color.Info"
                                                Disabled="@(_testingUrl == station.StreamUrl)"
                                                OnClick="@(() => TestPresetStreamAsync(station.StreamUrl))">
-                                        ▶ Testen
+                                        @L["Radio.TestShortButton"]
                                     </MudButton>
                                     <MudButton Size="Size.Small"
                                                Variant="Variant.Filled"
                                                Color="Color.Primary"
                                                OnClick="@(() => AddPresetStation(station))">
-                                        + Hinzufügen
+                                        @L["Radio.AddShortButton"]
                                     </MudButton>
                                 </div>
                             </MudPaper>
@@ -149,9 +156,9 @@
                 <MudIcon Icon="@Icons.Material.Rounded.Radio" Color="Color.Primary" />
             </CardHeaderAvatar>
             <CardHeaderContent>
-                <MudText Typo="Typo.h6">Webradio-Kachel zusammenstellen</MudText>
+                <MudText Typo="Typo.h6">@L["Radio.BuilderTitle"]</MudText>
                 <MudText Typo="Typo.caption" Color="Color.Secondary">
-                    Ein oder mehrere Sender zum Durchschalten auf der Box.
+                    @L["Radio.BuilderSubtitle"]
                 </MudText>
             </CardHeaderContent>
             <CardHeaderActions>
@@ -160,7 +167,7 @@
                            Color="Color.Primary"
                            StartIcon="@Icons.Material.Rounded.Add"
                            OnClick="AddEmptyStation">
-                    Eigener Sender
+                    @L["Radio.CustomStationButton"]
                 </MudButton>
             </CardHeaderActions>
         </MudCardHeader>
@@ -170,8 +177,8 @@
                     <MudItem xs="12" sm="6">
                         <MudTextField T="string"
                                       @bind-Value="_tileTitle"
-                                      Label="Kachel-Titel"
-                                      Placeholder="z. B. Kinderradio Mix"
+                                      Label="@L["Radio.TileTitleLabel"]"
+                                      Placeholder="@L["Radio.TileTitlePlaceholder"]"
                                       Variant="Variant.Outlined"
                                       Required="true"
                                       MaxLength="300" />
@@ -179,8 +186,8 @@
                     <MudItem xs="12" sm="6">
                         <MudTextField T="string"
                                       @bind-Value="_tileSubtitle"
-                                      Label="Untertitel (optional)"
-                                      Placeholder="z. B. Live-Radiosender"
+                                      Label="@L["Radio.TileArtistLabel"]"
+                                      Placeholder="@L["Radio.TileSubtitlePlaceholder"]"
                                       Variant="Variant.Outlined"
                                       MaxLength="300" />
                     </MudItem>
@@ -198,12 +205,12 @@
                                Color="Color.Secondary"
                                Size="Size.Small"
                                StartIcon="@Icons.Material.Rounded.Image">
-                        @(_customCoverBytes is not null ? "Eigenes Cover ausgewählt ✓" : "Eigenes Cover wählen")
+                        @(_customCoverBytes is not null ? L["Radio.CustomCoverSelected"] : L["Radio.ChooseCustomCover"])
                     </MudButton>
                     @if (_customCoverBytes is not null)
                     {
                         <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" OnClick="@(() => _customCoverBytes = null)">
-                            Zurücksetzen
+                            @L["Common.Reset"]
                         </MudButton>
                     }
                 </div>
@@ -212,7 +219,7 @@
                 @if (_stations.Count == 0)
                 {
                     <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
-                        Noch kein Sender ausgewählt. Wähle oben einen Sender aus, nutze die Suche oder füge einen eigenen Sender hinzu.
+                        @L["Radio.NoStationsHint"]
                     </MudAlert>
                 }
                 else
@@ -226,7 +233,7 @@
                                 <MudStack Spacing="2">
                                     <div class="d-flex align-center justify-space-between flex-wrap gap-2">
                                         <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined">
-                                            Sender @(idx + 1)
+                                            @L.Format("Radio.StationIndex", idx + 1)
                                         </MudChip>
                                         <div class="d-flex gap-1">
                                             <MudButton Size="Size.Small"
@@ -235,7 +242,7 @@
                                                        StartIcon="@Icons.Material.Rounded.PlayArrow"
                                                        Disabled="@(entry.Testing || string.IsNullOrWhiteSpace(entry.StreamUrl))"
                                                        OnClick="@(() => TestBuilderStationAsync(entry))">
-                                                @(entry.Testing ? "Teste …" : "Stream testen")
+                                                @(entry.Testing ? L["Radio.TestingStreamButton"] : L["Radio.TestStreamButton"])
                                             </MudButton>
                                             <MudIconButton Icon="@Icons.Material.Rounded.ArrowUpward"
                                                            Size="Size.Small"
@@ -254,10 +261,10 @@
 
                                     <MudGrid Spacing="2">
                                         <MudItem xs="12" sm="5">
-                                            <MudTextField T="string" @bind-Value="entry.Name" Label="Sendername" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                            <MudTextField T="string" @bind-Value="entry.Name" Label="@L["Radio.StationNameLabel"]" Variant="Variant.Outlined" Margin="Margin.Dense" />
                                         </MudItem>
                                         <MudItem xs="12" sm="7">
-                                            <MudTextField T="string" @bind-Value="entry.StreamUrl" Label="Stream-Adresse (URL)" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                            <MudTextField T="string" @bind-Value="entry.StreamUrl" Label="@L["Radio.StationUrlLabel"]" Variant="Variant.Outlined" Margin="Margin.Dense" />
                                         </MudItem>
                                     </MudGrid>
 
@@ -266,7 +273,7 @@
                                         @if (entry.LastCheck.Ok)
                                         {
                                             <MudAlert Severity="Severity.Success" Variant="Variant.Outlined" Dense="true">
-                                                Sender ist erreichbar
+                                                @L["Radio.StreamReachable"]
                                             </MudAlert>
                                         }
                                         else
@@ -286,7 +293,7 @@
                 @if (Devices.Count > 0)
                 {
                     <MudDivider />
-                    <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">Auf Box übertragen</MudText>
+                    <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">@L["Radio.AssignToBoxHeading"]</MudText>
                     <MudStack Spacing="2">
                         @foreach (var dev in Devices)
                         {
@@ -296,14 +303,14 @@
                                              Value="@isSelected"
                                              ValueChanged="@(val => ToggleDeviceSelection(dev.Id, val))"
                                              Color="Color.Primary"
-                                             Label="@($"Auf „{dev.Name}“ übertragen")" />
+                                             Label="@L.Format("Upload.SendToNamedBox", dev.Name)" />
                                 @if (isSelected)
                                 {
                                     <MudTextField T="string"
                                                   Value="@GetTagForDevice(dev.Id)"
                                                   ValueChanged="@(val => SetTagForDevice(dev.Id, val))"
-                                                  Label="Kachel-ID (optional)"
-                                                  Placeholder="z. B. 584193293077"
+                                                  Label="@L["Upload.TileIdOptionalLabel"]"
+                                                  Placeholder="@L["Upload.TileIdPlaceholder"]"
                                                   Variant="Variant.Outlined"
                                                   Margin="Margin.Dense"
                                                   Style="max-width: 240px;" />
@@ -320,7 +327,7 @@
                                StartIcon="@Icons.Material.Rounded.Save"
                                Disabled="@(_saving || _stations.Count == 0 || string.IsNullOrWhiteSpace(_tileTitle))"
                                OnClick="SaveRadioAlbumAsync">
-                        @(_saving ? "Wird angelegt …" : "Webradio-Kachel anlegen")
+                        @(_saving ? L["Radio.SavingTile"] : L["Radio.SaveTileButton"])
                     </MudButton>
                 </div>
             </MudStack>
@@ -335,6 +342,12 @@
 
     private readonly string _coverInputId = $"jb-radio-cover-{Guid.NewGuid():N}";
     private IReadOnlyList<RadioStationPreset> _presets = Array.Empty<RadioStationPreset>();
+    private bool _showAllPresetLanguages;
+
+    private IEnumerable<RadioStationPreset> FilteredPresets =>
+        _showAllPresetLanguages
+            ? _presets
+            : _presets.Where(p => string.Equals(p.Language, L.Language, StringComparison.OrdinalIgnoreCase));
 
     private string _searchQuery = string.Empty;
     private string _countryCode = "DE";
@@ -377,7 +390,7 @@
     {
         if (_stations.Any(s => string.Equals(s.StreamUrl, preset.StreamUrl, StringComparison.OrdinalIgnoreCase)))
         {
-            Snackbar.Add($"„{preset.Name}“ ist bereits in der Liste.", Severity.Info);
+            Snackbar.Add(L.Format("Radio.AlreadyInListToast", preset.Name), Severity.Info);
             return;
         }
 
@@ -398,14 +411,14 @@
             _faviconUrl = preset.Favicon;
         }
 
-        Snackbar.Add($"„{preset.Name}“ hinzugefügt.", Severity.Success);
+        Snackbar.Add(L.Format("Radio.StationAddedToast", preset.Name), Severity.Success);
     }
 
     private void AddEmptyStation()
     {
         _stations.Add(new EditableRadioStation
         {
-            Name = $"Sender {_stations.Count + 1}",
+            Name = L.Format("Radio.StationIndex", _stations.Count + 1),
             StreamUrl = string.Empty,
             Subtitle = string.Empty
         });
@@ -438,7 +451,7 @@
             _searchResults = await RadioBrowser.SearchStationsAsync(_searchQuery, _countryCode, limit: 15);
             if (_searchResults.Count == 0)
             {
-                _searchError = "Keine passenden Radiosender gefunden.";
+                _searchError = L["Radio.NoStationsFound"];
             }
         }
         catch (Exception ex)
@@ -460,11 +473,11 @@
             var res = await RadioBrowser.TestStreamAsync(url);
             if (res.Ok)
             {
-                Snackbar.Add("Sender ist erreichbar.", Severity.Success);
+                Snackbar.Add(L["Radio.StreamReachableToast"], Severity.Success);
             }
             else
             {
-                Snackbar.Add($"Sender nicht erreichbar: {res.ErrorMessage}", Severity.Error);
+                Snackbar.Add(L.Format("Radio.StreamUnreachableToast", res.ErrorMessage ?? string.Empty), Severity.Error);
             }
         }
         finally
@@ -505,11 +518,11 @@
             using var ms = new MemoryStream();
             await stream.CopyToAsync(ms);
             _customCoverBytes = ms.ToArray();
-            Snackbar.Add("Eigenes Radio-Cover übernommen.", Severity.Success);
+            Snackbar.Add(L["Radio.CustomCoverSavedToast"], Severity.Success);
         }
         catch (IOException)
         {
-            Snackbar.Add("Die Cover-Datei ist zu groß (maximal 10 MB).", Severity.Error);
+            Snackbar.Add(L["Radio.CoverTooLargeToast"], Severity.Error);
         }
     }
 

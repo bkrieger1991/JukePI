@@ -29,9 +29,6 @@ public static class PiVersion
 
 public static class PiPaths
 {
-    public static readonly string[] ValidTtsEngines = ["auto", "piper", "pico2wave", "espeak-ng", "chime_only"];
-    public const string DefaultPiperModelPath = "assets/piper/de_DE-thorsten-medium.onnx";
-
     public static string? FindRepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
@@ -168,12 +165,6 @@ public static class PiPaths
     {
         var env = Environment.GetEnvironmentVariable("JUKEPI_CREDENTIALS_PATH");
         return !string.IsNullOrWhiteSpace(env) ? env.Trim() : Path.Combine(ResolveAppDir(), "device_credentials.json");
-    }
-
-    public static string ResolvePiperDir()
-    {
-        var env = Environment.GetEnvironmentVariable("JUKEPI_PIPER_DIR");
-        return !string.IsNullOrWhiteSpace(env) ? env.Trim() : Path.Combine(ResolveAssetsDir(), "piper");
     }
 
     public static string ResolveSpotifyDir()

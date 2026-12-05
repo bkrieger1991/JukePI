@@ -173,6 +173,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _sleepTrainerSubtitle = PiUiStrings.SleepTrainerNightSubtitle;
 
     public bool IsTrackListRadioMode => IsRadioMode;
+    public PiTranslationSource L { get; }
     public LibraryBrowserViewModel LibraryBrowser { get; }
 
     public MainViewModel(
@@ -185,13 +186,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _stateMachine = stateMachine;
         _cloudClient = cloudClient;
         _rfidService = rfidService;
+        L = stateMachine.Translations;
         LibraryBrowser = new LibraryBrowserViewModel(
             album =>
             {
                 _stateMachine.StartItem(album);
                 RefreshFromState(IsScrubbing);
             },
-            NotifyUserActivity);
+            NotifyUserActivity,
+            L);
+
+        L.LocaleChanged += OnLocaleChanged;
 
         if (syncManager is not null)
             syncManager.OnMascotsUpdated += MarkMascotsDirty;
@@ -204,6 +209,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         RefreshFromState(isScrubbing: false);
+    }
+
+    private void OnLocaleChanged()
+    {
+        RefreshFromState(IsScrubbing);
     }
 
     public void MarkMascotsDirty() => Volatile.Write(ref _mascotsDirty, true);
@@ -247,7 +257,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             UnknownTagId = _stateMachine.UnknownTagDisplay ?? string.Empty;
         else if (mode == ScreenMode.Error)
             ErrorDetailText = string.IsNullOrWhiteSpace(_stateMachine.ErrorMessage)
-                ? "Bitte frage Mama oder Papa."
+                ? L["Error.DefaultDetail"]
                 : _stateMachine.ErrorMessage!;
 
         if (mode != ScreenMode.SleepTrainer)
@@ -274,7 +284,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (ps is null)
         {
             PairingCodeDisplay = "--- ---";
-            PairingStatusText = "Verbinde mit Cloud-Server …";
+            PairingStatusText = L["Pairing.StatusConnecting"];
             PairingStatusBrush = new SolidColorBrush(Color.FromRgb(155, 168, 192));
             UpdateQrCode(null);
             return;
@@ -285,13 +295,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         (PairingStatusText, var color) = ps.Status switch
         {
-            "waiting" => ("Warte auf Bestätigung in der App …", Color.FromRgb(155, 168, 192)),
-            "expired" => ("Code abgelaufen. Tippe auf 'Neuen Code'.", Color.FromRgb(255, 185, 60)),
+            "waiting" => (L["Pairing.StatusWaiting"], Color.FromRgb(155, 168, 192)),
+            "expired" => (L["Pairing.StatusExpired"], Color.FromRgb(255, 185, 60)),
             "error" => (string.IsNullOrWhiteSpace(ps.ErrorMessage)
-                ? "Cloud nicht erreichbar. Neuer Versuch läuft …"
+                ? L["Pairing.StatusError"]
                 : ps.ErrorMessage, Color.FromRgb(255, 110, 95)),
-            "claimed" => ("Gerät gekoppelt! Verbinde …", Color.FromRgb(0, 230, 140)),
-            _ => ("Verbinde mit Cloud-Server …", Color.FromRgb(155, 168, 192))
+            "claimed" => (L["Pairing.StatusClaimed"], Color.FromRgb(0, 230, 140)),
+            _ => (L["Pairing.StatusConnecting"], Color.FromRgb(155, 168, 192))
         };
         PairingStatusBrush = new SolidColorBrush(color);
     }
@@ -300,16 +310,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (IsBedtimeMode)
         {
-            IdleCaptionText = "Gute Nacht! Zeit zum Schlafen.";
+            IdleCaptionText = L["Idle.BedtimeCaption"];
             IdleCaptionBrush = new SolidColorBrush(Color.FromRgb(255, 215, 110));
-            IdleFallbackTitle = "Schlafenszeit";
+            IdleFallbackTitle = L["Idle.BedtimeTitle"];
             EnsureMascotLoaded("bedtime", PiPaths.ResolveBedtimeMascotPaths());
         }
         else
         {
-            IdleCaptionText = "Lege ein Album auf die Box...";
+            IdleCaptionText = L["Idle.Caption"];
             IdleCaptionBrush = new SolidColorBrush(Color.FromRgb(0, 210, 210));
-            IdleFallbackTitle = "JukePI bereit!";
+            IdleFallbackTitle = L["Idle.FallbackTitle"];
             var isDay = _stateMachine.IsDayMascotActive(nowUnixSeconds);
             EnsureMascotLoaded(
                 isDay ? "day" : "evening",
@@ -334,7 +344,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         SleepTrainerDimOpacity = _stateMachine.SleepTrainerScheduler.ResolveDimOpacity(cfg, phase);
         SleepTrainerShowClock = cfg.ShowClock;
         SleepTrainerShowMascot = cfg.ShowMascot;
-        SleepTrainerClockText = localNow.ToString("HH:mm");
+        SleepTrainerClockText = L.FormatClock(localNow);
         IsSleepTrainerPreviewVisible = isPreview;
         CanDismissSleepTrainerToBrowser = !isPreview &&
                                           phase == SleepPhase.WakeOk &&
@@ -343,9 +353,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         (SleepTrainerIcon, SleepTrainerTitle, SleepTrainerSubtitle) = phase switch
         {
-            SleepPhase.WakeOk => ("☀️", PiUiStrings.SleepTrainerWakeTitle, PiUiStrings.SleepTrainerWakeSubtitle),
-            SleepPhase.PreWake => ("🌅", PiUiStrings.SleepTrainerPreWakeTitle, PiUiStrings.SleepTrainerPreWakeSubtitle),
-            _ => ("🌙", PiUiStrings.SleepTrainerNightTitle, PiUiStrings.SleepTrainerNightSubtitle)
+            SleepPhase.WakeOk => ("☀️", L["SleepTrainer.WakeTitle"], L["SleepTrainer.WakeSubtitle"]),
+            SleepPhase.PreWake => ("🌅", L["SleepTrainer.PreWakeTitle"], L["SleepTrainer.PreWakeSubtitle"]),
+            _ => ("🌙", L["SleepTrainer.NightTitle"], L["SleepTrainer.NightSubtitle"])
         };
     }
 
@@ -379,16 +389,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             var count = Math.Max(1, album.Stations.Count);
             AlbumSubtitleDisplay = album.IsMultiStation
-                ? $"Sender {_stateMachine.RadioStationIndex + 1} von {count} • {album.Titel}"
-                : $"Webradio: {album.Titel}";
+                ? L.Format("Player.SubtitleMultiStation", _stateMachine.RadioStationIndex + 1, count, album.Titel)
+                : L.Format("Player.SubtitleWebradio", album.Titel);
         }
         else if (album.IsSpotify)
         {
-            AlbumSubtitleDisplay = $"Spotify: {album.Titel}";
+            AlbumSubtitleDisplay = L.Format("Player.SubtitleSpotify", album.Titel);
         }
         else
         {
-            AlbumSubtitleDisplay = $"Album: {album.Titel}";
+            AlbumSubtitleDisplay = L.Format("Player.SubtitleAlbum", album.Titel);
         }
 
         UpdateStatusBadge(mode, isRadio);
@@ -399,13 +409,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         if (album.HasTrackList)
         {
-            var kind = isRadio ? "Sender" : (album.Audiobook ? "Kapitel" : "Titel");
+            var kind = isRadio
+                ? L["Player.KindStation"]
+                : (album.Audiobook ? L["Player.KindChapter"] : L["Player.KindTrack"]);
             var currentNum = (isRadio ? _stateMachine.RadioStationIndex : _stateMachine.SavedTrackIndex) + 1;
-            TrackListButtonText = $"≡ {kind} ({currentNum} / {album.ItemCount})";
+            TrackListButtonText = L.Format("Player.TrackListButton", kind, currentNum, album.ItemCount);
         }
 
         PlayPauseIcon = _stateMachine.IsPlaying ? "❚❚" : "▶";
-        VolumeDisplayText = $"Vol: {(int)Math.Round(_stateMachine.VolumeVal)}%";
+        VolumeDisplayText = L.Format("Player.VolumeLabel", (int)Math.Round(_stateMachine.VolumeVal));
 
         var duration = Math.Max(0.0, _stateMachine.Duration);
         var timePos = Math.Max(0.0, _stateMachine.TimePos);
@@ -427,7 +439,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (mode == ScreenMode.TagRemovedGrace)
         {
             var remaining = Math.Max(0, (int)Math.Ceiling(_stateMachine.GetGraceRemainingSeconds()));
-            StatusBadgeText = $"❚❚ PAUSIERT (Kachel fehlt - {remaining}s)";
+            StatusBadgeText = L.Format("Player.StatusGrace", remaining);
             StatusBadgeBrush = new SolidColorBrush(Color.FromRgb(255, 120, 80));
             return;
         }
@@ -436,11 +448,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             (StatusBadgeText, var c) = _stateMachine.RadioState switch
             {
-                "live" => ("● LIVE", Color.FromRgb(255, 95, 110)),
-                "connecting" or "buffering" => ("◌ VERBINDE…", Color.FromRgb(255, 185, 60)),
-                "error" => ("⚠ KEINE VERBINDUNG", Color.FromRgb(255, 110, 95)),
-                "paused" => ("❚❚ PAUSIERT", Color.FromRgb(255, 170, 0)),
-                _ => ("● WIEDERGABE", Color.FromRgb(0, 230, 140))
+                "live" => (L["Player.StatusRadioLive"], Color.FromRgb(255, 95, 110)),
+                "connecting" or "buffering" => (L["Player.StatusRadioConnecting"], Color.FromRgb(255, 185, 60)),
+                "error" => (L["Player.StatusRadioError"], Color.FromRgb(255, 110, 95)),
+                "paused" => (L["Player.StatusPaused"], Color.FromRgb(255, 170, 0)),
+                _ => (L["Player.StatusPlaying"], Color.FromRgb(0, 230, 140))
             };
             StatusBadgeBrush = new SolidColorBrush(c);
             return;
@@ -448,12 +460,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         if (_stateMachine.IsPlaying)
         {
-            StatusBadgeText = "● WIEDERGABE";
+            StatusBadgeText = L["Player.StatusPlaying"];
             StatusBadgeBrush = new SolidColorBrush(Color.FromRgb(0, 230, 140));
         }
         else
         {
-            StatusBadgeText = "❚❚ PAUSIERT";
+            StatusBadgeText = L["Player.StatusPaused"];
             StatusBadgeBrush = new SolidColorBrush(Color.FromRgb(255, 170, 0));
         }
     }
@@ -473,22 +485,27 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         IsAlarmVisible = alarm.State is "ringing" or "snoozed";
         if (IsAlarmVisible)
         {
-            AlarmBadgeText = string.IsNullOrWhiteSpace(alarm.Label) ? "⏰ Wecker" : $"⏰ {alarm.Label}";
-            AlarmClockText = DateTime.Now.ToString("HH:mm");
+            var localNow = nowUnixSeconds.HasValue
+                ? DateTimeOffset.FromUnixTimeMilliseconds((long)(nowUnixSeconds.Value * 1000.0)).LocalDateTime
+                : DateTime.Now;
+            AlarmBadgeText = string.IsNullOrWhiteSpace(alarm.Label) ? L["Alarm.DefaultBadge"] : $"⏰ {alarm.Label}";
+            AlarmClockText = L.FormatClock(localNow);
             AlarmUsingChimeFallback = alarm.UsingChimeFallback;
 
             if (alarm.State == "snoozed")
             {
-                var until = string.IsNullOrWhiteSpace(alarm.SnoozeUntil) ? "gleich" : alarm.SnoozeUntil;
-                AlarmSubtitleText = $"💤 Schlummern ({alarm.SnoozeCount}/{alarm.MaxSnoozeCount}) – klingelt um {until}";
+                var until = string.IsNullOrWhiteSpace(alarm.SnoozeUntil)
+                    ? L["Alarm.SnoozedSoon"]
+                    : L.FormatTime(alarm.SnoozeUntil);
+                AlarmSubtitleText = L.Format("Alarm.SnoozedSubtitle", alarm.SnoozeCount, alarm.MaxSnoozeCount, until);
             }
             else
             {
-                AlarmSubtitleText = "☀️ Guten Morgen! Zeit zum Aufstehen.";
+                AlarmSubtitleText = L["Alarm.RingingSubtitle"];
             }
 
             AlarmCanSnooze = alarm.State == "ringing" && alarm.SnoozeCount < alarm.MaxSnoozeCount;
-            AlarmSnoozeButtonText = $"💤 Noch {alarm.SnoozeMinutes} Min";
+            AlarmSnoozeButtonText = L.Format("Alarm.SnoozeButton", alarm.SnoozeMinutes);
             IsTrackListVisible = false;
             IsSleepTimerVisible = false;
         }
@@ -509,8 +526,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             var cfg = _stateMachine.ConfigManager.GetConfig();
             var devName = !string.IsNullOrWhiteSpace(cfg.Spotify.DeviceName) ? cfg.Spotify.DeviceName! : cfg.DeviceName;
-            SpotifyLinkingInstruction = PiUiStrings.FormatSpotifyLinkingInstruction(devName);
-            SpotifyLinkingCountdown = PiUiStrings.FormatSpotifyLinkingCountdown(FormatTime(spotify.LinkingRemainingSeconds));
+            SpotifyLinkingInstruction = PiUiStrings.FormatSpotifyLinkingInstruction(devName, L);
+            SpotifyLinkingCountdown = PiUiStrings.FormatSpotifyLinkingCountdown(FormatTime(spotify.LinkingRemainingSeconds), L);
         }
     }
 
@@ -523,14 +540,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             var formatted = FormatTime(remaining);
             SleepTimerButtonText = PiUiStrings.FormatSleepTimerButtonCountdown(formatted);
-            SleepTimerStatusText = PiUiStrings.FormatSleepTimerOverlayCountdown(formatted);
+            SleepTimerStatusText = PiUiStrings.FormatSleepTimerOverlayCountdown(formatted, L);
             SleepTimerButtonBrush = new SolidColorBrush(Color.FromRgb(27, 57, 92));
             SleepTimerButtonBorderBrush = new SolidColorBrush(Color.FromRgb(64, 134, 214));
         }
         else
         {
             SleepTimerButtonText = PiUiStrings.MoonIcon;
-            SleepTimerStatusText = PiUiStrings.SleepTimerInactiveStatus;
+            SleepTimerStatusText = L["SleepTimer.InactiveStatus"];
             SleepTimerButtonBrush = new SolidColorBrush(Color.FromRgb(34, 41, 56));
             SleepTimerButtonBorderBrush = new SolidColorBrush(Color.FromRgb(55, 67, 90));
         }
@@ -543,7 +560,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         var presets = _stateMachine.ConfigManager.GetConfig().Playback.SleepTimerPresetsMinutes;
         var items = presets
-            .Select(m => new SleepTimerPresetItemViewModel(m, PiUiStrings.FormatSleepTimerPreset(m)))
+            .Select(m => new SleepTimerPresetItemViewModel(m, PiUiStrings.FormatSleepTimerPreset(m, L)))
             .ToList();
 
         var changed = SleepTimerPresets.Count != items.Count ||
@@ -559,7 +576,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void RebuildTrackList(Album album)
     {
         TrackListAlbumTitle = album.Titel;
-        var kind = album.IsRadio ? "Sender" : (album.Audiobook ? "Kapitel" : "Titel");
+        var kind = album.IsRadio
+            ? L["Player.KindStation"]
+            : (album.Audiobook ? L["Player.KindChapter"] : L["Player.KindTrack"]);
         var artist = string.IsNullOrWhiteSpace(album.Interpret) ? string.Empty : $"{album.Interpret} • ";
         TrackListSubtitle = $"{artist}{album.ItemCount} {kind}";
 
@@ -589,7 +608,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 var track = i < album.Tracks.Count ? album.Tracks[i] : null;
                 var title = !string.IsNullOrWhiteSpace(track?.Title)
                     ? track!.Title
-                    : (i < album.Files.Count ? LibraryHelpers.DeriveTrackTitleFromFilename(album.Files[i]) : $"Titel {i + 1}");
+                    : (i < album.Files.Count ? LibraryHelpers.DeriveTrackTitleFromFilename(album.Files[i]) : L.Format("Player.TrackFallbackTitle", i + 1));
                 var dur = track is { Duration: > 0 } ? FormatTime(track.Duration) : string.Empty;
 
                 items.Add(new TrackListItemViewModel
@@ -995,6 +1014,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        L.LocaleChanged -= OnLocaleChanged;
         _timer?.Stop();
         LibraryBrowser.Dispose();
         CoverBitmap?.Dispose();

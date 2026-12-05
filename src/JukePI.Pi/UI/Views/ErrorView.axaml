@@ -20,7 +20,7 @@
             <TextBlock Text="🎵 🩹"
                        FontSize="52"
                        HorizontalAlignment="Center" />
-            <TextBlock Text="Hoppla! Etwas stimmt nicht."
+            <TextBlock Text="{Binding L[Error.Title]}"
                        FontSize="30"
                        FontWeight="Bold"
                        Foreground="#FFC36E"
@@ -34,7 +34,7 @@
                        HorizontalAlignment="Center" />
             <Button IsVisible="{Binding CanDismissError}"
                     Command="{Binding DismissErrorCommand}"
-                    Content="{x:Static ui:PiUiStrings.ErrorCloseButton}"
+                    Content="{Binding L[Common.Close]}"
                     HorizontalAlignment="Center"
                     Margin="0,10,0,0"
                     MinWidth="180"

@@ -16,12 +16,12 @@
         <StackPanel VerticalAlignment="Center"
                     HorizontalAlignment="Center"
                     Spacing="18">
-            <TextBlock Text="Neuer NFC-Chip!"
+            <TextBlock Text="{Binding L[UnknownTag.Title]}"
                        FontSize="34"
                        FontWeight="Bold"
                        Foreground="#FFD232"
                        HorizontalAlignment="Center" />
-            <TextBlock Text="Kopiere diese ID in deine album.json:"
+            <TextBlock Text="{Binding L[UnknownTag.Instruction]}"
                        FontSize="20"
                        Foreground="#C8D7E6"
                        HorizontalAlignment="Center" />

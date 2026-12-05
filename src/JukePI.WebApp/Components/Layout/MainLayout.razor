@@ -1,6 +1,7 @@
 @inherits LayoutComponentBase
 @implements IDisposable
 @inject IHouseholdContext HouseholdContext
+@inject ILocalizer L
 @inject NavigationManager Navigation
 
 <MudThemeProvider IsDarkMode="true" Theme="JukePITheme.Theme" />
@@ -43,7 +44,7 @@
                         </ActivatorContent>
                         <ChildContent>
                             <MudText Typo="Typo.caption" Color="Color.Secondary" Class="px-4 py-1 d-block">
-                                Haushalt wechseln
+                                @L["Nav.SwitchHousehold"]
                             </MudText>
                             @foreach (var hh in HouseholdContext.AvailableHouseholds)
                             {
@@ -74,15 +75,35 @@
                             <MudText Typo="Typo.caption" Color="Color.Secondary">@HouseholdContext.HouseholdName</MudText>
                         </div>
                         <MudDivider />
+                        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="px-4 pt-2 pb-1 d-block">
+                            @L["Nav.QuickLanguage"]
+                        </MudText>
+                        @foreach (var lang in SupportedLanguages.All)
+                        {
+                            var langCode = lang.Code;
+                            <MudMenuItem OnClick="@(() => SwitchLanguage(langCode))">
+                                <div class="d-flex align-center justify-space-between gap-3">
+                                    <span>@lang.NativeName</span>
+                                    @if (string.Equals(L.Language, langCode, StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        <MudIcon Icon="@Icons.Material.Rounded.Check" Size="Size.Small" Color="Color.Primary" />
+                                    }
+                                </div>
+                            </MudMenuItem>
+                        }
+                        <MudDivider />
                         <MudMenuItem Href="/settings" Icon="@Icons.Material.Rounded.Settings">
-                            Einstellungen
+                            @L["Nav.Settings"]
                         </MudMenuItem>
                         <MudMenuItem OnClick="Logout" Icon="@Icons.Material.Rounded.Logout">
-                            Abmelden
+                            @L["Nav.Logout"]
                         </MudMenuItem>
                     </ChildContent>
                 </MudMenu>
             </Authorized>
+            <NotAuthorized>
+                <LanguageSelectorPill />
+            </NotAuthorized>
         </AuthorizeView>
     </MudAppBar>
 
@@ -97,26 +118,26 @@
                 <div class="d-flex flex-column" style="height: 100%;">
                     <MudNavMenu Class="mt-2 flex-grow-1">
                         <MudNavLink Href="/" Match="NavLinkMatch.All" Icon="@Icons.Material.Rounded.Dashboard">
-                            Übersicht
+                            @L["Nav.Dashboard"]
                         </MudNavLink>
                         <MudNavLink Href="/upload" Icon="@Icons.Material.Rounded.CloudUpload">
-                            Upload &amp; Radio
+                            @L["Nav.UploadAndRadio"]
                         </MudNavLink>
                         <MudNavLink Href="/library" Icon="@Icons.Material.Rounded.LibraryMusic">
-                            Mediathek
+                            @L["Nav.Library"]
                         </MudNavLink>
                         <MudNavLink Href="/announce" Icon="@Icons.Material.Rounded.Campaign">
-                            Durchsagen
+                            @L["Nav.Announce"]
                         </MudNavLink>
                         <MudNavLink Href="/alarms" Icon="@Icons.Material.Rounded.Alarm">
-                            Wecker
+                            @L["Nav.Alarms"]
                         </MudNavLink>
                         <MudDivider Class="my-2" />
                         <MudNavLink Href="/pair" Icon="@Icons.Material.Rounded.AddLink">
-                            Box koppeln
+                            @L["Nav.PairNewBox"]
                         </MudNavLink>
                         <MudNavLink Href="/settings" Icon="@Icons.Material.Rounded.Settings">
-                            Einstellungen
+                            @L["Nav.Settings"]
                         </MudNavLink>
                     </MudNavMenu>
 
@@ -129,7 +150,7 @@
     </AuthorizeView>
 
     <MudMainContent Class="jb-main-content">
-        <MudContainer MaxWidth="MaxWidth.Large" Class="py-4 px-3 px-sm-6">
+        <MudContainer @key="@($"{L.Language}:{HouseholdContext.TimeFormat}")" MaxWidth="MaxWidth.Large" Class="py-4 px-3 px-sm-6">
             @Body
         </MudContainer>
     </MudMainContent>
@@ -139,23 +160,23 @@
             <nav class="jb-mobile-bottom-nav d-flex d-md-none" aria-label="Hauptnavigation">
                 <NavLink href="/" Match="NavLinkMatch.All" class="jb-bottom-nav-item">
                     <MudIcon Icon="@Icons.Material.Rounded.Dashboard" Size="Size.Small" />
-                    <span>Übersicht</span>
+                    <span>@L["Nav.Dashboard"]</span>
                 </NavLink>
                 <NavLink href="/upload" class="jb-bottom-nav-item">
                     <MudIcon Icon="@Icons.Material.Rounded.CloudUpload" Size="Size.Small" />
-                    <span>Upload</span>
+                    <span>@L["Nav.UploadAndRadio"]</span>
                 </NavLink>
                 <NavLink href="/library" class="jb-bottom-nav-item">
                     <MudIcon Icon="@Icons.Material.Rounded.LibraryMusic" Size="Size.Small" />
-                    <span>Mediathek</span>
+                    <span>@L["Nav.Library"]</span>
                 </NavLink>
                 <NavLink href="/announce" class="jb-bottom-nav-item">
                     <MudIcon Icon="@Icons.Material.Rounded.Campaign" Size="Size.Small" />
-                    <span>Durchsage</span>
+                    <span>@L["Nav.Announce"]</span>
                 </NavLink>
                 <NavLink href="/settings" class="jb-bottom-nav-item">
                     <MudIcon Icon="@Icons.Material.Rounded.Settings" Size="Size.Small" />
-                    <span>Mehr</span>
+                    <span>@L["Nav.Settings"]</span>
                 </NavLink>
             </nav>
         </Authorized>
@@ -174,6 +195,12 @@
     private void ToggleDrawer() => _drawerOpen = !_drawerOpen;
 
     private void Logout() => Navigation.NavigateTo("/account/logout", forceLoad: true);
+
+    private void SwitchLanguage(string langCode)
+    {
+        var relative = "/" + Navigation.ToBaseRelativePath(Navigation.Uri).TrimStart('/');
+        Navigation.NavigateTo($"/account/set-language?lang={Uri.EscapeDataString(langCode)}&returnUrl={Uri.EscapeDataString(relative)}", forceLoad: true);
+    }
 
     private async Task SwitchHouseholdAsync(Guid householdId)
     {

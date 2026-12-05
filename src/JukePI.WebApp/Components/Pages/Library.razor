@@ -5,6 +5,7 @@
 @using Microsoft.EntityFrameworkCore
 @inject IDbContextFactory<AppDbContext> DbFactory
 @inject IHouseholdContext HouseholdContext
+@inject ILocalizer L
 @inject ILibraryService LibraryService
 @inject IDeviceMediaImportService DeviceImportService
 @inject IDeviceCommandService CommandService
@@ -12,16 +13,16 @@
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 
-<PageTitle>Mediathek – JukePI</PageTitle>
+<PageTitle>@L["Library.PageTitle"]</PageTitle>
 
 <div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-4">
     <div>
-        <MudText Typo="Typo.h4" Style="font-weight: 700;">Mediathek</MudText>
+        <MudText Typo="Typo.h4" Style="font-weight: 700;">@L["Library.Heading"]</MudText>
         <MudText Typo="Typo.body2" Color="Color.Secondary">
-            Alben, Hörbücher, Webradio und Kacheln für deine Boxen verwalten.
+            @L["Library.Subtitle"]
             @if (_selectedDevice is not null)
             {
-                <span> · Aktive Box: <strong>@_selectedDevice.Name</strong></span>
+                <span> · @L["Library.ActiveBox"] <strong>@_selectedDevice.Name</strong></span>
             }
         </MudText>
     </div>
@@ -33,14 +34,14 @@
                        Color="@(importCount > 0 ? Color.Secondary : Color.Default)"
                        StartIcon="@Icons.Material.Rounded.MoveToInbox"
                        OnClick="OpenBoxImportDialogAsync">
-                @(importCount > 0 ? $"Von Box importieren ({importCount})" : "Von Box importieren")
+                @(importCount > 0 ? L.Format("Library.ImportFromBoxCount", importCount) : L["Library.ImportFromBoxButton"])
             </MudButton>
         }
         <MudButton Href="/upload"
                    Variant="Variant.Filled"
                    Color="Color.Primary"
                    StartIcon="@Icons.Material.Rounded.CloudUpload">
-            Hochladen &amp; Radio
+            @L["Library.AddContentButton"]
         </MudButton>
     </div>
 </div>
@@ -71,10 +72,10 @@
                         <MudIcon Icon="@Icons.Material.Rounded.MoveToInbox" Color="Color.Primary" />
                         <div>
                             <MudText Typo="Typo.subtitle2" Style="font-weight: 700;">
-                                Import von „@_selectedDevice.Name“ läuft (@_boxImportSummary.ActiveJobCount offen)
+                                @L.Format("Library.ImportRunningTitle", _selectedDevice.Name, _boxImportSummary.ActiveJobCount)
                             </MudText>
                             <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                Aktuell: <strong>@activeImport.Title</strong>
+                                @L["Library.ImportCurrent"] <strong>@activeImport.Title</strong>
                                 @if (liveEv is not null && !string.IsNullOrWhiteSpace(liveEv.CurrentFile))
                                 {
                                     <span> · @liveEv.CurrentFile (@liveEv.CompletedFiles/@liveEv.TotalFiles)</span>
@@ -86,7 +87,7 @@
                                Variant="Variant.Outlined"
                                Color="Color.Primary"
                                OnClick="OpenBoxImportDialogAsync">
-                        Import-Details
+                        @L["Library.ImportDetails"]
                     </MudButton>
                 </div>
                 <MudProgressLinear Value="@pct"
@@ -103,10 +104,12 @@
             <div class="d-flex flex-wrap align-center justify-space-between gap-2">
                 <div>
                     <MudText Typo="Typo.subtitle2" Style="font-weight: 700;">
-                        @(_boxImportSummary.ImportableItems.Count == 1 ? $"1 Inhalt auf „{_selectedDevice.Name}“ kann importiert werden" : $"{_boxImportSummary.ImportableItems.Count} Inhalte auf „{_selectedDevice.Name}“ können importiert werden")
+                        @(_boxImportSummary.ImportableItems.Count == 1
+                            ? L.Format("Library.ImportableItems.one", _selectedDevice.Name)
+                            : L.Format("Library.ImportableItems.other", _boxImportSummary.ImportableItems.Count, _selectedDevice.Name))
                     </MudText>
                     <MudText Typo="Typo.caption" Color="Color.Secondary">
-                        @BuildImportableBreakdown(_boxImportSummary.ImportableItems) – noch nicht in deiner Mediathek.
+                        @L.Format("Library.ImportableNotInLibrary", BuildImportableBreakdown(_boxImportSummary.ImportableItems))
                     </MudText>
                 </div>
                 <MudButton Size="Size.Small"
@@ -114,7 +117,7 @@
                            Color="Color.Secondary"
                            StartIcon="@Icons.Material.Rounded.MoveToInbox"
                            OnClick="OpenBoxImportDialogAsync">
-                    Medien von Box importieren
+                    @L["Library.ImportMediaButton"]
                 </MudButton>
             </div>
         </MudAlert>
@@ -127,11 +130,11 @@
     <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" Class="mb-4">
         <div class="d-flex flex-wrap align-center justify-space-between gap-2">
             <span>
-                Zuletzt erkannte neue Kachel auf <strong>@_selectedDevice.Name</strong>:
+                @L.Format("Library.LastUnknownTagBanner", _selectedDevice.Name)
                 <strong>@_lastUnknownTag</strong>
             </span>
             <MudText Typo="Typo.caption" Color="Color.Secondary">
-                Tippe bei einem Album auf „Kachel“, um sie direkt zuzuweisen.
+                @L["Library.LastUnknownTagHint"]
             </MudText>
         </div>
     </MudAlert>
@@ -144,7 +147,7 @@
             <MudItem xs="12" md="7">
                 <MudTextField T="string"
                               @bind-Value="_searchText"
-                              Placeholder="Nach Titel, Interpret oder Kachel-ID suchen …"
+                              Placeholder="@L["Library.SearchPlaceholder"]"
                               Variant="Variant.Outlined"
                               Margin="Margin.Dense"
                               Immediate="true"
@@ -155,19 +158,19 @@
             <MudItem xs="12" md="5">
                 <MudSelect T="string"
                            @bind-Value="_sortBy"
-                           Label="Sortierung"
+                           Label="@L["Library.SortLabel"]"
                            Variant="Variant.Outlined"
                            Margin="Margin.Dense">
-                    <MudSelectItem Value="@("newest")">Neueste zuerst</MudSelectItem>
-                    <MudSelectItem Value="@("size_desc")">Größe (größte zuerst)</MudSelectItem>
-                    <MudSelectItem Value="@("size_asc")">Größe (kleinste zuerst)</MudSelectItem>
-                    <MudSelectItem Value="@("title_asc")">Titel (A–Z)</MudSelectItem>
+                    <MudSelectItem Value="@("newest")">@L["Library.SortNewest"]</MudSelectItem>
+                    <MudSelectItem Value="@("size_desc")">@L["Library.SortSizeDesc"]</MudSelectItem>
+                    <MudSelectItem Value="@("size_asc")">@L["Library.SortSizeAsc"]</MudSelectItem>
+                    <MudSelectItem Value="@("title_asc")">@L["Library.SortTitleAsc"]</MudSelectItem>
                 </MudSelect>
             </MudItem>
         </MudGrid>
 
         <div class="d-flex flex-wrap gap-2">
-            @foreach (var filter in _filterOptions)
+            @foreach (var filter in GetFilterOptions())
             {
                 var isSelected = _activeFilter == filter.Key;
                 <MudChip T="string"
@@ -190,9 +193,9 @@ else if (_albums.Count == 0)
     <MudPaper Class="pa-6" Elevation="1" Style="border: 1px solid #2E374A;">
         <MudStack AlignItems="AlignItems.Center" Spacing="2">
             <MudIcon Icon="@Icons.Material.Rounded.LibraryMusic" Size="Size.Large" Color="Color.Primary" />
-            <MudText Typo="Typo.h6">Deine Mediathek ist noch leer</MudText>
+            <MudText Typo="Typo.h6">@L["Library.EmptyTitle"]</MudText>
             <MudText Typo="Typo.body2" Color="Color.Secondary" Align="Align.Center">
-                Lade Alben oder Hörbücher hoch, lege Webradio an oder übernimm vorhandene Inhalte von deiner Box.
+                @L["Library.EmptySubtitle"]
             </MudText>
             <div class="d-flex flex-wrap justify-center gap-2 mt-2">
                 @if (_selectedDevice is not null && _boxImportSummary is not null && _boxImportSummary.ImportableItems.Count > 0)
@@ -201,14 +204,14 @@ else if (_albums.Count == 0)
                                Color="Color.Secondary"
                                StartIcon="@Icons.Material.Rounded.MoveToInbox"
                                OnClick="OpenBoxImportDialogAsync">
-                        @_boxImportSummary.ImportableItems.Count Medien von „@_selectedDevice.Name“ importieren
+                        @L.Format("Library.ImportEmptyButton", _boxImportSummary.ImportableItems.Count, _selectedDevice.Name)
                     </MudButton>
                 }
                 <MudButton Href="/upload"
                            Variant="Variant.Filled"
                            Color="Color.Primary"
                            StartIcon="@Icons.Material.Rounded.CloudUpload">
-                    Erstes Album anlegen
+                    @L["Library.CreateFirstAlbumButton"]
                 </MudButton>
             </div>
         </MudStack>
@@ -220,7 +223,7 @@ else
     if (visibleAlbums.Count == 0)
     {
         <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
-            Keine Alben passen zum gewählten Filter oder Suchbegriff.
+            @L["Library.NoFilterMatch"]
         </MudAlert>
     }
     else
@@ -273,13 +276,13 @@ else
                                         @if (album.MediaType == AlbumMediaType.Radio)
                                         {
                                             <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Outlined">
-                                                @Math.Max(1, album.Stations.Count) Sender
+                                                @L.Format("Library.StationsCount", Math.Max(1, album.Stations.Count))
                                             </MudChip>
                                         }
                                         else if (album.MediaType == AlbumMediaType.Album && album.Tracks.Count > 0)
                                         {
                                             <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Outlined">
-                                                @album.Tracks.Count Titel
+                                                @L.Format("Library.TracksCount", album.Tracks.Count)
                                             </MudChip>
                                         }
                                     </div>
@@ -325,7 +328,7 @@ else
                                                      Variant="Variant.Outlined"
                                                      Icon="@Icons.Material.Rounded.Nfc"
                                                      OnClick="@(() => OpenNfcDialogAsync(album, selectedAssignment))">
-                                                Ohne Kachel
+                                                @L["Library.NoTagAssigned"]
                                             </MudChip>
                                         }
                                     </div>
@@ -355,7 +358,7 @@ else
                                                            Variant="Variant.Text"
                                                            Color="Color.Error"
                                                            OnClick="@(() => RetrySyncAsync(album.AlbumId))">
-                                                    Wiederholen
+                                                    @L["Library.RetrySync"]
                                                 </MudButton>
                                             </div>
                                         </MudAlert>
@@ -365,7 +368,7 @@ else
                                 {
                                     <div class="d-flex align-center justify-space-between gap-2">
                                         <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                            Nicht auf dieser Box
+                                            @L["Library.NotOnThisBox"]
                                         </MudText>
                                         <MudButton Size="Size.Small"
                                                    Variant="Variant.Outlined"
@@ -373,7 +376,7 @@ else
                                                    StartIcon="@Icons.Material.Rounded.Sync"
                                                    Disabled="_busy"
                                                    OnClick="@(() => AssignToSelectedBoxAsync(album.AlbumId))">
-                                            Auf Box übertragen
+                                            @L["Library.AssignToBox"]
                                         </MudButton>
                                     </div>
                                 }
@@ -408,7 +411,7 @@ else
                                            Color="Color.Primary"
                                            StartIcon="@Icons.Material.Rounded.Edit"
                                            OnClick="@(() => OpenEditorDialogAsync(album))">
-                                    Bearbeiten
+                                    @L["Library.EditAlbum"]
                                 </MudButton>
                                 @if (_selectedDevice is not null)
                                 {
@@ -417,7 +420,7 @@ else
                                                Color="Color.Info"
                                                StartIcon="@Icons.Material.Rounded.Nfc"
                                                OnClick="@(() => OpenNfcDialogAsync(album, selectedAssignment))">
-                                        Kachel
+                                        @L["Library.NfcTag"]
                                     </MudButton>
                                 }
                             </div>
@@ -427,28 +430,28 @@ else
                                 {
                                     <MudMenuItem Icon="@Icons.Material.Rounded.Replay"
                                                  OnClick="@(() => ResetAudiobookProgressAsync(album.AlbumId))">
-                                        Hörbuch-Fortschritt zurücksetzen
+                                        @L["Library.ResetAudiobookProgress"]
                                     </MudMenuItem>
                                 }
                                 @if (_selectedDevice is not null && selectedAssignment is not null && selectedAssignment.SyncStatus != DeviceAlbumSyncStatus.PendingDelete)
                                 {
                                     <MudMenuItem Icon="@Icons.Material.Rounded.RemoveCircleOutline"
                                                  OnClick="@(() => RemoveFromSelectedBoxAsync(album))">
-                                        Von „@_selectedDevice.Name“ entfernen
+                                        @L.Format("Library.UnassignFromNamedBox", _selectedDevice.Name)
                                     </MudMenuItem>
                                 }
                                 else if (_selectedDevice is not null)
                                 {
                                     <MudMenuItem Icon="@Icons.Material.Rounded.Sync"
                                                  OnClick="@(() => AssignToSelectedBoxAsync(album.AlbumId))">
-                                        Auf „@_selectedDevice.Name“ übertragen
+                                        @L.Format("Library.AssignToNamedBox", _selectedDevice.Name)
                                     </MudMenuItem>
                                 }
                                 <MudDivider />
                                 <MudMenuItem Icon="@Icons.Material.Rounded.DeleteForever"
                                              IconColor="Color.Error"
                                              OnClick="@(() => DeleteFromCloudAsync(album))">
-                                    <span style="color: #FCA5A5;">Endgültig löschen</span>
+                                    <span style="color: #FCA5A5;">@L["Library.DeleteAlbum"]</span>
                                 </MudMenuItem>
                             </MudMenu>
                         </MudCardActions>
@@ -460,15 +463,15 @@ else
 }
 
 @code {
-    private static readonly (string Key, string Label)[] _filterOptions =
+    private (string Key, string Label)[] GetFilterOptions() =>
     [
-        ("all", "Alle"),
-        ("on_box", "Auf dieser Box"),
-        ("no_tag", "Ohne Kachel"),
-        ("albums", "Alben"),
-        ("audiobooks", "Hörbücher"),
-        ("radio", "Radio"),
-        ("spotify", SpotifyUiStrings.LibraryBadgeLabel)
+        ("all", L["Library.FilterAll"]),
+        ("on_box", L["Library.FilterOnBox"]),
+        ("no_tag", L["Library.FilterNoTag"]),
+        ("albums", L["Library.FilterAlbums"]),
+        ("audiobooks", L["Library.FilterAudiobooks"]),
+        ("radio", L["Library.FilterRadio"]),
+        ("spotify", L["Library.FilterSpotify"])
     ];
 
     private bool _loading = true;
@@ -662,21 +665,21 @@ else
             { x => x.DeviceName, _selectedDevice.Name }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseButton = true };
-        var dialog = await DialogService.ShowAsync<BoxMediaImportDialog>("Medien von Box importieren", parameters, options);
+        var dialog = await DialogService.ShowAsync<BoxMediaImportDialog>(L["Library.DialogImportTitle"], parameters, options);
         await dialog.Result;
         await ReloadAsync();
     }
 
-    private static string BuildImportableBreakdown(IReadOnlyList<BoxImportableItemDto> items)
+    private string BuildImportableBreakdown(IReadOnlyList<BoxImportableItemDto> items)
     {
         var albums = items.Count(i => i.MediaType == AlbumMediaType.Album && !i.Audiobook);
         var audiobooks = items.Count(i => i.MediaType == AlbumMediaType.Album && i.Audiobook);
         var radios = items.Count(i => i.MediaType == AlbumMediaType.Radio);
 
         var parts = new List<string>();
-        if (albums > 0) parts.Add(albums == 1 ? "1 Album" : $"{albums} Alben");
-        if (audiobooks > 0) parts.Add(audiobooks == 1 ? "1 Hörbuch" : $"{audiobooks} Hörbücher");
-        if (radios > 0) parts.Add(radios == 1 ? "1 Webradio" : $"{radios} Webradios");
+        if (albums > 0) parts.Add(L.Plural("Library.BreakdownAlbum", albums, albums));
+        if (audiobooks > 0) parts.Add(L.Plural("Library.BreakdownAudiobook", audiobooks, audiobooks));
+        if (radios > 0) parts.Add(L.Plural("Library.BreakdownRadio", radios, radios));
         return string.Join(", ", parts);
     }
 
@@ -693,7 +696,7 @@ else
             { x => x.Album, album }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseButton = true };
-        var dialog = await DialogService.ShowAsync<AlbumEditorDialog>("Album bearbeiten", parameters, options);
+        var dialog = await DialogService.ShowAsync<AlbumEditorDialog>(L["Library.DialogEditTitle"], parameters, options);
         var result = await dialog.Result;
         if (result is not null && !result.Canceled)
         {
@@ -723,7 +726,7 @@ else
             { x => x.InitialLastUnknownTag, _lastUnknownTag }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true };
-        var dialog = await DialogService.ShowAsync<NfcTagDialog>("NFC-Kachel zuweisen", parameters, options);
+        var dialog = await DialogService.ShowAsync<NfcTagDialog>(L["Library.DialogNfcTitle"], parameters, options);
         var result = await dialog.Result;
         if (result is not null && !result.Canceled)
         {
@@ -789,10 +792,10 @@ else
         }
 
         var confirmed = await DialogService.ShowMessageBoxAsync(
-            "Von JukePI entfernen",
-            $"Möchtest du „{album.Title}“ von „{_selectedDevice.Name}“ entfernen? Das Album bleibt in deiner Mediathek gespeichert und kann jederzeit wieder übertragen werden.",
-            yesText: "Von Box entfernen",
-            cancelText: "Abbrechen");
+            L["Library.RemoveFromBoxConfirmTitle"],
+            L.Format("Library.RemoveFromBoxConfirmMessage", album.Title, _selectedDevice.Name),
+            yesText: L["Library.UnassignFromBox"],
+            cancelText: L["Common.Cancel"]);
 
         if (confirmed != true)
         {
@@ -823,10 +826,10 @@ else
         }
 
         var confirmed = await DialogService.ShowMessageBoxAsync(
-            "Endgültig löschen",
-            $"Möchtest du „{album.Title}“ ({QuotaService.FormatBytes(album.TotalBytes)}) endgültig aus der Mediathek und von allen Boxen löschen? Der Speicherplatz wird sofort freigegeben.",
-            yesText: "Endgültig löschen",
-            cancelText: "Abbrechen");
+            L["Library.DeleteConfirmTitle"],
+            L.Format("Library.DeleteConfirmMessage", album.Title, QuotaService.FormatBytes(album.TotalBytes)),
+            yesText: L["Library.DeleteAlbum"],
+            cancelText: L["Common.Cancel"]);
 
         if (confirmed != true)
         {
@@ -884,11 +887,11 @@ else
         _ => album.Audiobook ? Icons.Material.Rounded.MenuBook : Icons.Material.Rounded.Album
     };
 
-    private static string GetTypeLabel(LibraryAlbumItemDto album) => album.MediaType switch
+    private string GetTypeLabel(LibraryAlbumItemDto album) => album.MediaType switch
     {
-        AlbumMediaType.Radio => "Webradio",
-        AlbumMediaType.Spotify => SpotifyUiStrings.LibraryBadgeLabel,
-        _ => album.Audiobook ? "Hörbuch" : "Album"
+        AlbumMediaType.Radio => L["Library.BadgeRadio"],
+        AlbumMediaType.Spotify => L["Library.BadgeSpotify"],
+        _ => album.Audiobook ? L["Library.BadgeAudiobook"] : L["Library.BadgeAlbum"]
     };
 
     private static Color GetTypeColor(LibraryAlbumItemDto album) => album.MediaType switch
@@ -908,14 +911,14 @@ else
         _ => Color.Default
     };
 
-    private static string GetSyncLabel(DeviceAlbumSyncStatus status, int percent) => status switch
+    private string GetSyncLabel(DeviceAlbumSyncStatus status, int percent) => status switch
     {
-        DeviceAlbumSyncStatus.Synced => "Synchronisiert",
-        DeviceAlbumSyncStatus.Syncing => $"Wird übertragen … {percent} %",
-        DeviceAlbumSyncStatus.Pending => "Wartet auf Übertragung",
-        DeviceAlbumSyncStatus.PendingDelete => "Wird entfernt …",
-        DeviceAlbumSyncStatus.Error => "Übertragung fehlgeschlagen",
-        _ => "Unbekannt"
+        DeviceAlbumSyncStatus.Synced => L["Library.SyncStatusSynced"],
+        DeviceAlbumSyncStatus.Syncing => L.Format("Library.SyncStatusSyncing", percent),
+        DeviceAlbumSyncStatus.Pending => L["Library.SyncStatusPending"],
+        DeviceAlbumSyncStatus.PendingDelete => L["Library.SyncStatusPendingDelete"],
+        DeviceAlbumSyncStatus.Error => L["Library.SyncStatusError"],
+        _ => L["Common.Unknown"]
     };
 
     public void Dispose()

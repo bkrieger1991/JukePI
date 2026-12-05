@@ -1,0 +1,22 @@
+@inject ILocalizer L
+@inject NavigationManager Navigation
+
+<div class="d-inline-flex align-center gap-1" style="background: #12151C; border: 1px solid #2E374A; border-radius: 999px; padding: 3px;">
+    @foreach (var lang in SupportedLanguages.All)
+    {
+        var active = string.Equals(L.Language, lang.Code, StringComparison.OrdinalIgnoreCase);
+        var url = BuildSwitchUrl(lang.Code);
+        <a href="@url"
+           style="padding: 4px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; text-decoration: none; @(active ? "background: #2B7DE9; color: #FFFFFF;" : "color: #9BA8C0;")">
+            @lang.Code.ToUpperInvariant()
+        </a>
+    }
+</div>
+
+@code {
+    private string BuildSwitchUrl(string langCode)
+    {
+        var relative = "/" + Navigation.ToBaseRelativePath(Navigation.Uri).TrimStart('/');
+        return $"/account/set-language?lang={Uri.EscapeDataString(langCode)}&returnUrl={Uri.EscapeDataString(relative)}";
+    }
+}

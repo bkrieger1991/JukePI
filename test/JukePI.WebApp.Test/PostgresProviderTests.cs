@@ -97,7 +97,7 @@ public sealed class PostgresProviderTests
                     new DeviceEventBus(NullLogger<DeviceEventBus>.Instance),
                     NullLogger<ProvisioningService>.Instance);
 
-                var token = await provisioning.CreateTokenAsync(household.Id, user.Id, "PG Kinderzimmer", true, true);
+                var token = await provisioning.CreateTokenAsync(household.Id, user.Id, "PG Kinderzimmer", true);
                 Assert.True(token.Succeeded);
 
                 var claims = await Task.WhenAll(Enumerable.Range(0, 5)

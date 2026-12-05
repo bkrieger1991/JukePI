@@ -4,6 +4,7 @@
 @using Microsoft.EntityFrameworkCore
 @inject IDbContextFactory<AppDbContext> DbFactory
 @inject IHouseholdContext HouseholdContext
+@inject ILocalizer L
 @inject IQuotaService Quota
 @inject IPairingService PairingService
 @inject IDeviceCommandService CommandService
@@ -14,11 +15,11 @@
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 
-<PageTitle>Übersicht – JukePI</PageTitle>
+<PageTitle>@L["Dashboard.PageTitle"]</PageTitle>
 
 <div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-4">
     <div>
-        <MudText Typo="Typo.h4" Style="font-weight: 700;">Übersicht</MudText>
+        <MudText Typo="Typo.h4" Style="font-weight: 700;">@L["Nav.Dashboard"]</MudText>
         <MudText Typo="Typo.body2" Color="Color.Secondary">
             @HouseholdContext.HouseholdName
             @if (_selectedDevice is not null)
@@ -31,7 +32,7 @@
                Variant="Variant.Filled"
                Color="Color.Primary"
                StartIcon="@Icons.Material.Rounded.AddLink">
-        JukePI koppeln
+        @L["Nav.PairNewBox"]
     </MudButton>
 </div>
 
@@ -44,18 +45,18 @@
                     <div class="d-flex align-center gap-3">
                         <MudIcon Icon="@Icons.Material.Rounded.Speaker" Size="Size.Large" Color="Color.Primary" />
                         <div>
-                            <MudText Typo="Typo.h6">Willkommen bei JukePI</MudText>
+                            <MudText Typo="Typo.h6">@L["LoginPrompt.Title"]</MudText>
                             <MudText Typo="Typo.body2" Color="Color.Secondary">
-                                Noch keine JukePI mit diesem Haushalt gekoppelt.
+                                @L["Dashboard.NoBoxesTitle"]
                             </MudText>
                         </div>
                     </div>
                     <MudText Typo="Typo.body2" Color="Color.Secondary">
-                        Starte deine JukePI im WLAN und scanne den QR-Code auf dem Display oder gib den 6-stelligen Code ein.
+                        @L["Dashboard.NoBoxesSubtitle"]
                     </MudText>
                     <div>
                         <MudButton Href="/pair" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Rounded.AddLink">
-                            Erste JukePI koppeln
+                            @L["Dashboard.PairFirstBoxButton"]
                         </MudButton>
                     </div>
                 </MudStack>
@@ -68,8 +69,8 @@
                         <MudIcon Icon="@Icons.Material.Rounded.CloudDone" Color="Color.Info" />
                     </CardHeaderAvatar>
                     <CardHeaderContent>
-                        <MudText Typo="Typo.h6">Mediathek &amp; Speicher</MudText>
-                        <MudText Typo="Typo.caption" Color="Color.Secondary">@(_albumCount == 1 ? "1 Album gespeichert" : $"{_albumCount} Alben gespeichert")</MudText>
+                        <MudText Typo="Typo.h6">@L["Dashboard.LibraryAndStorage"]</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@L.Plural("Dashboard.AlbumsStored", _albumCount)</MudText>
                     </CardHeaderContent>
                 </MudCardHeader>
                 <MudCardContent>
@@ -87,20 +88,20 @@ else
         <MudAlert Severity="Severity.Success" Variant="Variant.Outlined" Dense="true" Class="mb-4">
             <div class="d-flex flex-wrap align-center justify-space-between gap-2">
                 <span>
-                    <strong>@_selectedDevice.Name</strong> ist online
+                    <strong>@_selectedDevice.Name</strong> @L["Dashboard.BoxIsOnline"]
                     @if (!string.IsNullOrWhiteSpace(_selectedDevice.SoftwareVersion))
                     {
                         <span> (v@_selectedDevice.SoftwareVersion)</span>
                     }
                     @if (_status.UptimeSeconds.HasValue && _status.UptimeSeconds.Value > 0)
                     {
-                        <span> · Laufzeit @FormatUptime(_status.UptimeSeconds.Value)</span>
+                        <span> · @L.Format("Dashboard.Uptime", FormatUptime(_status.UptimeSeconds.Value))</span>
                     }
                 </span>
                 @if (_pendingSyncCount > 0)
                 {
                     <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined">
-                        @(_pendingSyncCount == 1 ? "1 Übertragung aktiv" : $"{_pendingSyncCount} Übertragungen aktiv")
+                        @L.Plural("Dashboard.TransfersActive", _pendingSyncCount)
                     </MudChip>
                 }
             </div>
@@ -111,17 +112,18 @@ else
         <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mb-4">
             <div class="d-flex flex-wrap align-center justify-space-between gap-2">
                 <span>
-                    <strong>@_selectedDevice.Name</strong> ist aktuell offline
+                    <strong>@_selectedDevice.Name</strong> @L["Dashboard.BoxIsOffline"]
                     @if (_selectedDevice.LastSeenAt.HasValue)
                     {
-                        <span> (zuletzt gesehen: @_selectedDevice.LastSeenAt.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm"))</span>
+                        var lastSeenLocal = _selectedDevice.LastSeenAt.Value.ToLocalTime();
+                        <span> @L.Format("Dashboard.LastSeen", $"{lastSeenLocal.ToString("d", L.Culture)} {LocaleTimeFormatter.FormatClock(lastSeenLocal, HouseholdContext.TimeFormat, L.Culture)}")</span>
                     }
-                    . Wecker, Einstellungen und Hörstatistiken kannst du trotzdem ansehen und anpassen.
+                    @L["Dashboard.OfflineHint"]
                 </span>
                 @if (_pendingSyncCount > 0)
                 {
                     <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined">
-                        @(_pendingSyncCount == 1 ? "1 Änderung wartet" : $"{_pendingSyncCount} Änderungen warten")
+                        @L.Plural("Dashboard.ChangesWaiting", _pendingSyncCount)
                     </MudChip>
                 }
             </div>
@@ -139,7 +141,7 @@ else
                         <MudIcon Icon="@Icons.Material.Rounded.SystemUpdateAlt" Color="Color.Primary" />
                         <div>
                             <MudText Typo="Typo.subtitle2" Style="font-weight: 700;">
-                                Software-Update auf Version @_otaStatus.TargetVersion für „@_selectedDevice.Name“
+                                @L.Format("Dashboard.OtaUpdatingTitle", _otaStatus.TargetVersion, _selectedDevice.Name)
                             </MudText>
                             <MudText Typo="Typo.caption" Color="Color.Secondary">
                                 @GetDashboardOtaStageLabel()
@@ -147,7 +149,7 @@ else
                         </div>
                     </div>
                     <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" Href="/settings/device">
-                        Details
+                        @L["Dashboard.OtaDetails"]
                     </MudButton>
                 </div>
                 <MudProgressLinear Value="@pct"
@@ -164,10 +166,10 @@ else
             <div class="d-flex flex-wrap align-center justify-space-between gap-2">
                 <div>
                     <MudText Typo="Typo.subtitle2" Style="font-weight: 700;">
-                        Software-Update verfügbar für „@_selectedDevice.Name“ (@(string.IsNullOrWhiteSpace(_otaStatus.CurrentVersion) ? "?" : $"v{_otaStatus.CurrentVersion}") → v@_otaStatus.TargetVersion)
+                        @L.Format("Dashboard.OtaAvailableTitle", _selectedDevice.Name, string.IsNullOrWhiteSpace(_otaStatus.CurrentVersion) ? "?" : $"v{_otaStatus.CurrentVersion}", _otaStatus.TargetVersion)
                     </MudText>
                     <MudText Typo="Typo.caption" Color="Color.Secondary">
-                        Neue Version (@QuotaService.FormatBytes(_otaStatus.BundleSizeBytes)) verfügbar – Alben, Einstellungen und Kacheln bleiben erhalten.
+                        @L.Format("Dashboard.OtaAvailableBody", QuotaService.FormatBytes(_otaStatus.BundleSizeBytes))
                     </MudText>
                 </div>
                 <div class="d-flex gap-2">
@@ -177,10 +179,10 @@ else
                                StartIcon="@Icons.Material.Rounded.SystemUpdateAlt"
                                Disabled="_busyCommand"
                                OnClick="StartDashboardOtaUpdateAsync">
-                        Jetzt aktualisieren
+                        @L["Dashboard.OtaUpdateNow"]
                     </MudButton>
                     <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Default" Href="/settings/device">
-                        Einstellungen
+                        @L["Nav.Settings"]
                     </MudButton>
                 </div>
             </div>
@@ -194,9 +196,9 @@ else
             <div class="d-flex flex-wrap align-center justify-space-between gap-3">
                 <div>
                     <MudText Typo="Typo.subtitle1" Style="font-weight: 700;">
-                        @(_status.Alarm.State == "ringing" ? "⏰ Wecker klingelt gerade!" : $"💤 Wecker schlummert bis {_status.Alarm.SnoozeUntil}")
+                        @(_status.Alarm.State == "ringing" ? L["Dashboard.AlarmRinging"] : L.Format("Dashboard.AlarmSnoozedUntil", LocaleTimeFormatter.FormatTime(_status.Alarm.SnoozeUntil, HouseholdContext.TimeFormat, L.Culture)))
                     </MudText>
-                    <MudText Typo="Typo.body2">@_status.Alarm.Label (@_status.Alarm.Time)</MudText>
+                    <MudText Typo="Typo.body2">@_status.Alarm.Label (@LocaleTimeFormatter.FormatTime(_status.Alarm.Time, HouseholdContext.TimeFormat, L.Culture))</MudText>
                 </div>
                 <MudStack Row="true" Spacing="2">
                     @if (_status.Alarm.State == "ringing" && _status.Alarm.SnoozeCount < _status.Alarm.MaxSnoozeCount)
@@ -206,7 +208,7 @@ else
                                    StartIcon="@Icons.Material.Rounded.Snooze"
                                    Disabled="_busyCommand"
                                    OnClick="SnoozeAlarmAsync">
-                            Schlummern
+                            @L["Dashboard.Snooze"]
                         </MudButton>
                     }
                     <MudButton Variant="Variant.Filled"
@@ -214,7 +216,7 @@ else
                                StartIcon="@Icons.Material.Rounded.AlarmOff"
                                Disabled="_busyCommand"
                                OnClick="DismissAlarmAsync">
-                        Ausschalten
+                        @L["Dashboard.TurnOff"]
                     </MudButton>
                 </MudStack>
             </div>
@@ -232,7 +234,7 @@ else
                     </CardHeaderAvatar>
                     <CardHeaderContent>
                         <div class="d-flex align-center gap-2 flex-wrap">
-                            <MudText Typo="Typo.h6">Live-Player</MudText>
+                            <MudText Typo="Typo.h6">@L["Dashboard.LivePlayer"]</MudText>
                             <MudChip T="string" Size="Size.Small" Color="@GetScreenModeColor()" Variant="Variant.Outlined">
                                 @GetScreenModeLabel()
                             </MudChip>
@@ -245,7 +247,7 @@ else
                             else if (_status.CurrentAlbum?.Audiobook == true)
                             {
                                 <MudChip T="string" Size="Size.Small" Color="Color.Secondary" Variant="Variant.Outlined">
-                                    Hörbuch
+                                    @L["Library.BadgeAudiobook"]
                                 </MudChip>
                             }
                             @if (_status.SleepTimerRemainingSeconds > 0)
@@ -255,7 +257,7 @@ else
                                          Icon="@Icons.Material.Rounded.Bedtime"
                                          Color="Color.Info"
                                          Variant="Variant.Filled">
-                                    @SleepTimerUiStrings.FormatRemainingBadge(FormatDuration(_status.SleepTimerRemainingSeconds))
+                                    @L.Format("Dashboard.SleepTimerBadge", FormatDuration(_status.SleepTimerRemainingSeconds))
                                 </MudChip>
                             }
                         </div>
@@ -273,15 +275,15 @@ else
                     {
                         <MudText Typo="Typo.h5" Style="font-weight: 700;">@_status.StationName</MudText>
                         <MudText Typo="Typo.body1" Color="Color.Secondary" Class="mt-1">
-                            @(!string.IsNullOrWhiteSpace(_status.TrackTitle) ? _status.TrackTitle : "Livestream")
+                            @(!string.IsNullOrWhiteSpace(_status.TrackTitle) ? _status.TrackTitle : L["Dashboard.Livestream"])
                         </MudText>
                         @if (!string.IsNullOrWhiteSpace(_status.TrackAlbum))
                         {
                             <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mt-1">
-                                Kachel: @_status.TrackAlbum
+                                @L.Format("Dashboard.TileLabel", _status.TrackAlbum)
                                 @if (_status.StationCount > 1)
                                 {
-                                    <span> · Sender @(_status.StationIndex + 1) / @_status.StationCount</span>
+                                    <span> · @L.Format("Dashboard.StationOf", _status.StationIndex + 1, _status.StationCount)</span>
                                 }
                             </MudText>
                         }
@@ -305,7 +307,7 @@ else
                                 <MudProgressLinear Value="@progressPercent" Color="Color.Primary" Rounded="true" Size="Size.Medium" />
                                 <div class="d-flex justify-space-between mt-1">
                                     <MudText Typo="Typo.caption" Color="Color.Secondary">@FormatDuration(_status.TimePos)</MudText>
-                                    <MudText Typo="Typo.caption" Color="Color.Secondary">Titel @(_status.TrackIndex + 1)</MudText>
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">@L.Format("Dashboard.TrackNumber", _status.TrackIndex + 1)</MudText>
                                     <MudText Typo="Typo.caption" Color="Color.Secondary">@FormatDuration(_status.Duration)</MudText>
                                 </div>
                             </div>
@@ -316,10 +318,10 @@ else
                         <div class="py-3">
                             <MudText Typo="Typo.body1" Color="Color.Secondary">
                                 @(_status.IsBedtime
-                                    ? "🌙 Schlafenszeit aktiv – Wiedergabe ist pausiert."
+                                    ? L["Dashboard.BedtimePaused"]
                                     : (_status.ScreenMode == "library_browser"
-                                        ? DeviceSettingsUiStrings.DashboardBrowserModeMessage
-                                        : "Derzeit liegt keine NFC-Kachel auf der JukePI."))
+                                        ? L["Dashboard.BrowserModeMessage"]
+                                        : L["Dashboard.NoTilePlaced"]))
                             </MudText>
                         </div>
                     }
@@ -329,7 +331,7 @@ else
                         <div class="d-flex align-center gap-1">
                             <MudIcon Icon="@Icons.Material.Rounded.Bedtime" Size="Size.Small" Color="Color.Info" />
                             <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                <strong>@SleepTimerUiStrings.SectionLabel</strong>
+                                <strong>@L["Dashboard.SleepTimer"]</strong>
                             </MudText>
                         </div>
                         <div class="d-flex align-center flex-wrap gap-1">
@@ -340,7 +342,7 @@ else
                                            Color="Color.Primary"
                                            Disabled="@(!_selectedDevice.IsOnline || _busyCommand)"
                                            OnClick="@(() => SetSleepTimerAsync(presetMinutes))">
-                                    @SleepTimerUiStrings.FormatPresetLabel(presetMinutes)
+                                    @L.Format("Dashboard.SleepTimerPreset", presetMinutes)
                                 </MudButton>
                             }
                             @if (_status.SleepTimerRemainingSeconds > 0)
@@ -350,7 +352,7 @@ else
                                            Color="Color.Warning"
                                            Disabled="@(!_selectedDevice.IsOnline || _busyCommand)"
                                            OnClick="CancelSleepTimerAsync">
-                                    @SleepTimerUiStrings.CancelLabel
+                                    @L["Dashboard.SleepTimerOff"]
                                 </MudButton>
                             }
                         </div>
@@ -361,10 +363,10 @@ else
                         <MudDivider Class="my-3" />
                         <div class="d-flex align-center justify-space-between flex-wrap gap-2">
                             <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                Zuletzt gescannte unbekannte Kachel: <strong>@_status.LastUnknownTag</strong>
+                                @L["Dashboard.LastUnknownTag"]: <strong>@_status.LastUnknownTag</strong>
                             </MudText>
                             <MudButton Href="/library" Size="Size.Small" Variant="Variant.Text" Color="Color.Primary">
-                                In Mediathek zuweisen
+                                @L["Dashboard.AssignTag"]
                             </MudButton>
                         </div>
                     }
@@ -381,9 +383,9 @@ else
                             <MudIcon Icon="@Icons.Material.Rounded.VolumeUp" Color="Color.Primary" />
                         </CardHeaderAvatar>
                         <CardHeaderContent>
-                            <MudText Typo="Typo.h6">Lautstärke</MudText>
+                            <MudText Typo="Typo.h6">@L["Dashboard.Volume"]</MudText>
                             <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                Gehörschutz-Limit: @_status.MaxHardwareLimit % · Tatsächlich: @Math.Round((_volumeSlider / 100.0) * _status.MaxHardwareLimit, 0) %
+                                @L.Format("Dashboard.VolumeDetail", _status.MaxHardwareLimit, Math.Round((_volumeSlider / 100.0) * _status.MaxHardwareLimit, 0))
                             </MudText>
                         </CardHeaderContent>
                     </MudCardHeader>
@@ -393,7 +395,7 @@ else
                                            Size="Size.Small"
                                            Variant="Variant.Outlined"
                                            Disabled="@(!_selectedDevice.IsOnline || _busyCommand)"
-                                           aria-label="Leiser"
+                                           aria-label="@L["Dashboard.VolumeDownAria"]"
                                            OnClick="@(() => StepVolumeAsync(-5))" />
                             <MudSlider T="int"
                                        Value="@_volumeSlider"
@@ -408,12 +410,12 @@ else
                                            Size="Size.Small"
                                            Variant="Variant.Outlined"
                                            Disabled="@(!_selectedDevice.IsOnline || _busyCommand)"
-                                           aria-label="Lauter"
+                                           aria-label="@L["Dashboard.VolumeUpAria"]"
                                            OnClick="@(() => StepVolumeAsync(5))" />
                         </div>
                         <div class="d-flex justify-space-between align-center mt-1">
                             <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                @(_selectedDevice.IsOnline ? "Änderung wird direkt an die Box gesendet" : "Nur verfügbar, wenn die Box online ist")
+                                @(_selectedDevice.IsOnline ? L["Dashboard.VolumeOnlineHint"] : L["Dashboard.VolumeOfflineHint"])
                             </MudText>
                             <MudText Typo="Typo.subtitle2" Color="Color.Primary"><strong>@_volumeSlider %</strong></MudText>
                         </div>
@@ -426,14 +428,14 @@ else
                             <MudIcon Icon="@Icons.Material.Rounded.Alarm" Color="Color.Warning" />
                         </CardHeaderAvatar>
                         <CardHeaderContent>
-                            <MudText Typo="Typo.h6">Nächster Wecker</MudText>
+                            <MudText Typo="Typo.h6">@L["Dashboard.NextAlarm"]</MudText>
                             <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                @_alarms.Count(a => a.Enabled) von @_alarms.Count @(_alarms.Count == 1 ? "Wecker" : "Weckern") aktiv
+                                @L.Format("Dashboard.AlarmsActiveCount", _alarms.Count(a => a.Enabled), _alarms.Count)
                             </MudText>
                         </CardHeaderContent>
                         <CardHeaderActions>
                             <MudButton Href="/alarms" Size="Size.Small" Variant="Variant.Text" Color="Color.Primary">
-                                Verwalten
+                                @L["Dashboard.Manage"]
                             </MudButton>
                         </CardHeaderActions>
                     </MudCardHeader>
@@ -442,7 +444,7 @@ else
                         {
                             <div class="d-flex align-center justify-space-between">
                                 <div>
-                                    <MudText Typo="Typo.h5" Style="font-weight: 700;">@_nextAlarm.Time</MudText>
+                                    <MudText Typo="Typo.h5" Style="font-weight: 700;">@LocaleTimeFormatter.FormatTime(_nextAlarm.Time, HouseholdContext.TimeFormat, L.Culture)</MudText>
                                     <MudText Typo="Typo.body2" Color="Color.Secondary">
                                         @_nextAlarm.Label · @_nextAlarm.RepeatSummary
                                     </MudText>
@@ -455,7 +457,7 @@ else
                         else
                         {
                             <MudText Typo="Typo.body2" Color="Color.Secondary">
-                                Kein aktiver Wecker geplant.
+                                @L["Dashboard.NoActiveAlarmPlanned"]
                             </MudText>
                         }
                     </MudCardContent>
@@ -471,9 +473,9 @@ else
                         <MudIcon Icon="@Icons.Material.Rounded.Wifi" Color="@(_status.Wifi?.Connected == true ? Color.Success : Color.Default)" />
                     </CardHeaderAvatar>
                     <CardHeaderContent>
-                        <MudText Typo="Typo.h6">WLAN &amp; Netzwerk</MudText>
+                        <MudText Typo="Typo.h6">@L["Dashboard.WifiAndNetwork"]</MudText>
                         <MudText Typo="Typo.caption" Color="Color.Secondary">
-                            @(!string.IsNullOrWhiteSpace(_status.Wifi?.Ssid) ? _status.Wifi.Ssid : (_selectedDevice.IsOnline ? "Verbunden" : "Nicht verbunden"))
+                            @(!string.IsNullOrWhiteSpace(_status.Wifi?.Ssid) ? _status.Wifi.Ssid : (_selectedDevice.IsOnline ? L["Dashboard.Connected"] : L["Dashboard.WifiDisconnected"]))
                         </MudText>
                     </CardHeaderContent>
                 </MudCardHeader>
@@ -481,7 +483,7 @@ else
                     @if (_status.Wifi?.SignalPercent is int sigPct)
                     {
                         <div class="d-flex justify-space-between mb-1">
-                            <MudText Typo="Typo.caption" Color="Color.Secondary">Signalstärke</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Dashboard.SignalStrength"]</MudText>
                             <MudText Typo="Typo.caption">
                                 @sigPct %
                             </MudText>
@@ -495,13 +497,13 @@ else
                     else
                     {
                         <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mb-2">
-                            Keine WLAN-Daten verfügbar.
+                            @L["Dashboard.NoWifiData"]
                         </MudText>
                     }
                     @if (!string.IsNullOrWhiteSpace(_status.Wifi?.IpAddress))
                     {
                         <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">
-                            IP-Adresse: <strong>@_status.Wifi.IpAddress</strong>
+                            @L["Dashboard.IpAddress"] <strong>@_status.Wifi.IpAddress</strong>
                         </MudText>
                     }
                 </MudCardContent>
@@ -516,8 +518,8 @@ else
                         <MudIcon Icon="@Icons.Material.Rounded.SdStorage" Color="Color.Info" />
                     </CardHeaderAvatar>
                     <CardHeaderContent>
-                        <MudText Typo="Typo.h6">SD-Karte (@_selectedDevice.Name)</MudText>
-                        <MudText Typo="Typo.caption" Color="Color.Secondary">Speicher auf der Box</MudText>
+                        <MudText Typo="Typo.h6">@L.Format("Dashboard.SdCard", _selectedDevice.Name)</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Dashboard.StorageOnBox"]</MudText>
                     </CardHeaderContent>
                 </MudCardHeader>
                 <MudCardContent>
@@ -526,7 +528,7 @@ else
                         var usedDisk = Math.Max(0L, totalDisk - freeDisk);
                         var usedPct = Math.Clamp((double)usedDisk / totalDisk * 100.0, 0, 100);
                         <div class="d-flex justify-space-between mb-1">
-                            <MudText Typo="Typo.caption" Color="Color.Secondary">Belegt</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Dashboard.Used"]</MudText>
                             <MudText Typo="Typo.caption">
                                 @QuotaService.FormatBytes(usedDisk) / @QuotaService.FormatBytes(totalDisk)
                             </MudText>
@@ -537,13 +539,13 @@ else
                                            Size="Size.Medium"
                                            Class="mb-2" />
                         <MudText Typo="Typo.caption" Color="Color.Secondary">
-                            Frei auf SD-Karte: <strong>@QuotaService.FormatBytes(freeDisk)</strong>
+                            @L["Dashboard.FreeOnSdCard"] <strong>@QuotaService.FormatBytes(freeDisk)</strong>
                         </MudText>
                     }
                     else
                     {
                         <MudText Typo="Typo.caption" Color="Color.Secondary">
-                            Noch keine Speicherdaten verfügbar.
+                            @L["Dashboard.NoStorageData"]
                         </MudText>
                     }
                 </MudCardContent>
@@ -558,8 +560,8 @@ else
                         <MudIcon Icon="@Icons.Material.Rounded.CloudDone" Color="Color.Primary" />
                     </CardHeaderAvatar>
                     <CardHeaderContent>
-                        <MudText Typo="Typo.h6">Mediathek</MudText>
-                        <MudText Typo="Typo.caption" Color="Color.Secondary">@(_albumCount == 1 ? "1 Album gespeichert" : $"{_albumCount} Alben gespeichert")</MudText>
+                        <MudText Typo="Typo.h6">@L["Nav.Library"]</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@L.Plural("Dashboard.AlbumsStored", _albumCount)</MudText>
                     </CardHeaderContent>
                 </MudCardHeader>
                 <MudCardContent>
@@ -567,7 +569,7 @@ else
                     @if (_quota is not null)
                     {
                         <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-2 d-block">
-                            Frei: @QuotaService.FormatBytes(_quota.AvailableBytes) von @QuotaService.FormatBytes(_quota.QuotaBytes)
+                            @L.Format("Dashboard.FreeOf", QuotaService.FormatBytes(_quota.AvailableBytes), QuotaService.FormatBytes(_quota.QuotaBytes))
                         </MudText>
                     }
                 </MudCardContent>
@@ -582,9 +584,9 @@ else
                         <MudIcon Icon="@Icons.Material.Rounded.BarChart" Color="Color.Secondary" />
                     </CardHeaderAvatar>
                     <CardHeaderContent>
-                        <MudText Typo="Typo.h6">Hörstatistiken (@_selectedDevice.Name)</MudText>
+                        <MudText Typo="Typo.h6">@L.Format("Dashboard.ListeningStats", _selectedDevice.Name)</MudText>
                         <MudText Typo="Typo.caption" Color="Color.Secondary">
-                            Was auf dieser Box gehört wurde – auch sichtbar, wenn sie offline ist
+                            @L["Dashboard.ListeningStatsSubtitle"]
                         </MudText>
                     </CardHeaderContent>
                 </MudCardHeader>
@@ -592,7 +594,7 @@ else
                     @if (_albumStats.Count == 0)
                     {
                         <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
-                            Noch keine Hörstatistiken für „@_selectedDevice.Name“ vorhanden. Sobald etwas gehört wird, siehst du es hier.
+                            @L.Format("Dashboard.NoStatsYet", _selectedDevice.Name)
                         </MudAlert>
                     }
                     else
@@ -605,25 +607,25 @@ else
                         <MudGrid Spacing="2" Class="mb-4">
                             <MudItem xs="12" sm="4">
                                 <div class="pa-3 rounded" style="background: #161A23; border: 1px solid #232A38;">
-                                    <MudText Typo="Typo.caption" Color="Color.Secondary">Gesamthörzeit</MudText>
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Dashboard.TotalListenTime"]</MudText>
                                     <MudText Typo="Typo.h5" Style="font-weight: 700;">@FormatListenTime(totalSeconds)</MudText>
                                 </div>
                             </MudItem>
                             <MudItem xs="12" sm="4">
                                 <div class="pa-3 rounded" style="background: #161A23; border: 1px solid #232A38;">
-                                    <MudText Typo="Typo.caption" Color="Color.Secondary">Abgespielt</MudText>
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Dashboard.Plays"]</MudText>
                                     <MudText Typo="Typo.h5" Style="font-weight: 700;">@totalPlays</MudText>
                                 </div>
                             </MudItem>
                             <MudItem xs="12" sm="4">
                                 <div class="pa-3 rounded" style="background: #161A23; border: 1px solid #232A38;">
-                                    <MudText Typo="Typo.caption" Color="Color.Secondary">Komplett gehört</MudText>
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Dashboard.Completed"]</MudText>
                                     <MudText Typo="Typo.h5" Style="font-weight: 700;">@totalCompleted×</MudText>
                                 </div>
                             </MudItem>
                         </MudGrid>
 
-                        <MudText Typo="Typo.subtitle2" Class="mb-2">Meistgehörte Alben &amp; Hörbücher</MudText>
+                        <MudText Typo="Typo.subtitle2" Class="mb-2">@L["Dashboard.MostPlayed"]</MudText>
                         <MudStack Spacing="2">
                             @foreach (var item in _albumStats.Take(8))
                             {
@@ -635,7 +637,7 @@ else
                                             <MudText Typo="Typo.caption" Color="Color.Secondary">@item.Artist</MudText>
                                         </div>
                                         <div class="d-flex align-center gap-3">
-                                            <MudText Typo="Typo.caption" Color="Color.Secondary">@item.PlayCount× abgespielt</MudText>
+                                            <MudText Typo="Typo.caption" Color="Color.Secondary">@L.Format("Dashboard.PlayedTimes", item.PlayCount)</MudText>
                                             <MudText Typo="Typo.body2" Color="Color.Primary"><strong>@FormatListenTime(item.TotalListenSeconds)</strong></MudText>
                                         </div>
                                     </div>
@@ -658,7 +660,7 @@ else
                             <MudIcon Icon="@Icons.Material.Rounded.Devices" Color="Color.Primary" />
                         </CardHeaderAvatar>
                         <CardHeaderContent>
-                            <MudText Typo="Typo.h6">Alle Boxen im Haushalt (@_devices.Count)</MudText>
+                            <MudText Typo="Typo.h6">@L.Format("Dashboard.AllBoxesInHousehold", _devices.Count)</MudText>
                         </CardHeaderContent>
                     </MudCardHeader>
                     <MudCardContent>
@@ -678,7 +680,7 @@ else
                                                    Variant="@(device.Id == _selectedDevice.Id ? Variant.Filled : Variant.Outlined)"
                                                    Color="Color.Primary"
                                                    OnClick="@(() => HouseholdContext.SelectDevice(device.Id))">
-                                            @(device.Id == _selectedDevice.Id ? "Ausgewählt" : "Auswählen")
+                                            @(device.Id == _selectedDevice.Id ? L["Dashboard.Selected"] : L["Dashboard.Select"])
                                         </MudButton>
                                     </div>
                                 </div>
@@ -913,21 +915,21 @@ else
 
     private string GetScreenModeLabel() => _status.ScreenMode switch
     {
-        "playing" => _status.IsPlaying ? "Spielt ab" : "Pausiert",
-        "library_browser" => DeviceSettingsUiStrings.DashboardBrowserModeLabel,
-        "tag_removed_grace" => "Kachel entfernt (Pausiert)",
-        "bedtime" => "Schlafenszeit",
+        "playing" => _status.IsPlaying ? L["Dashboard.StatusPlaying"] : L["Dashboard.StatusPaused"],
+        "library_browser" => L["Dashboard.BrowserModeLabel"],
+        "tag_removed_grace" => L["Dashboard.ModeGrace"],
+        "bedtime" => L["Dashboard.ModeBedtime"],
         "sleep_trainer" => _status.SleepTrainerPhase switch
         {
-            "night" => SleepTrainerUiStrings.DashboardNightLabel,
-            "pre_wake" => SleepTrainerUiStrings.DashboardPreWakeLabel,
-            "wake_ok" => SleepTrainerUiStrings.DashboardWakeOkLabel,
-            _ => SleepTrainerUiStrings.DashboardDefaultLabel
+            "night" => L["Dashboard.SleepTrainerNight"],
+            "pre_wake" => L["Dashboard.SleepTrainerPreWake"],
+            "wake_ok" => L["Dashboard.SleepTrainerWakeOk"],
+            _ => L["Dashboard.SleepTrainerDefault"]
         },
-        "unknown_tag" => "Unbekannte Kachel",
-        "error" => "Fehler",
-        "pairing" => "Kopplungsmodus",
-        _ => _status.IsSleeping ? "Ruhezustand" : "Bereit"
+        "unknown_tag" => L["Dashboard.ModeUnknownTag"],
+        "error" => L["Common.Error"],
+        "pairing" => L["Dashboard.ModePairing"],
+        _ => _status.IsSleeping ? L["Dashboard.ModeSleeping"] : L["Dashboard.ModeReady"]
     };
 
     private Color GetScreenModeColor() => _status.ScreenMode switch
@@ -948,12 +950,12 @@ else
 
     private string GetRadioStateLabel() => _status.RadioState switch
     {
-        "live" => "LIVE",
-        "connecting" => "Verbinde …",
-        "buffering" => "Puffert …",
-        "error" => "Verbindungsfehler",
-        "paused" => "Pausiert",
-        _ => "Webradio"
+        "live" => L["Dashboard.StatusLive"],
+        "connecting" => L["Dashboard.RadioConnecting"],
+        "buffering" => L["Dashboard.RadioBuffering"],
+        "error" => L["Dashboard.RadioError"],
+        "paused" => L["Dashboard.StatusPaused"],
+        _ => L["Dashboard.RadioLabel"]
     };
 
     private static string FormatDuration(double seconds)
@@ -964,35 +966,27 @@ else
             : $"{ts.Minutes:D2}:{ts.Seconds:D2}";
     }
 
-    private static string FormatListenTime(double seconds)
+    private string FormatListenTime(double seconds)
     {
         var ts = TimeSpan.FromSeconds(Math.Max(0, seconds));
         if (ts.TotalHours >= 1)
-        {
-            return $"{(int)ts.TotalHours} Std. {ts.Minutes} Min.";
-        }
+            return L.Format("Dashboard.UnitHoursMinutes", (int)ts.TotalHours, ts.Minutes);
         if (ts.TotalMinutes >= 1)
-        {
-            return $"{(int)Math.Round(ts.TotalMinutes)} Min.";
-        }
-        return $"{(int)Math.Round(ts.TotalSeconds)} Sek.";
+            return L.Format("Dashboard.UnitMinutes", (int)Math.Round(ts.TotalMinutes));
+        return L.Format("Dashboard.UnitSeconds", (int)Math.Round(ts.TotalSeconds));
     }
 
-    private static string FormatUptime(long uptimeSeconds)
+    private string FormatUptime(long uptimeSeconds)
     {
         var ts = TimeSpan.FromSeconds(Math.Max(0, uptimeSeconds));
         if (ts.TotalDays >= 1)
-        {
-            return $"{(int)ts.TotalDays} T. {ts.Hours} Std.";
-        }
+            return L.Format("Dashboard.UnitDaysHours", (int)ts.TotalDays, ts.Hours);
         if (ts.TotalHours >= 1)
-        {
-            return $"{(int)ts.TotalHours} Std. {ts.Minutes} Min.";
-        }
-        return $"{Math.Max(1, ts.Minutes)} Min.";
+            return L.Format("Dashboard.UnitHoursMinutes", (int)ts.TotalHours, ts.Minutes);
+        return L.Format("Dashboard.UnitMinutes", Math.Max(1, ts.Minutes));
     }
 
-    private static NextAlarmDisplay? ComputeNextAlarm(IReadOnlyList<AlarmDto> alarms)
+    private NextAlarmDisplay? ComputeNextAlarm(IReadOnlyList<AlarmDto> alarms)
     {
         var now = DateTime.Now;
         AlarmDto? best = null;
@@ -1041,12 +1035,23 @@ else
 
         var diff = bestDt.Value - now;
         var countdown = diff.TotalHours >= 24
-            ? $"in {(int)diff.TotalDays} T. {diff.Hours} Std."
+            ? L.Format("Dashboard.InDaysHours", (int)diff.TotalDays, diff.Hours)
             : diff.TotalHours >= 1
-                ? $"in {(int)diff.TotalHours} Std. {diff.Minutes} Min."
-                : $"in {Math.Max(1, (int)Math.Ceiling(diff.TotalMinutes))} Min.";
+                ? L.Format("Dashboard.InHoursMinutes", (int)diff.TotalHours, diff.Minutes)
+                : L.Format("Dashboard.InMinutes", Math.Max(1, (int)Math.Ceiling(diff.TotalMinutes)));
 
-        return new NextAlarmDisplay(best.Time, best.Label, best.RepeatSummaryDe, countdown);
+        return new NextAlarmDisplay(best.Time, best.Label, FormatAlarmRepeat(best.Weekdays), countdown);
+    }
+
+    private string FormatAlarmRepeat(int[] weekdays)
+    {
+        if (weekdays.Length == 0) return L["Alarms.OneShotLabel"];
+        if (weekdays.Length == 7) return L["Alarms.EveryDayLabel"];
+        var set = weekdays.ToHashSet();
+        if (set.SetEquals([0, 1, 2, 3, 4])) return L["Alarms.WeekdaysLabel"];
+        if (set.SetEquals([5, 6])) return L["Alarms.WeekendsLabel"];
+        string[] names = [L["Alarms.DayMon"], L["Alarms.DayTue"], L["Alarms.DayWed"], L["Alarms.DayThu"], L["Alarms.DayFri"], L["Alarms.DaySat"], L["Alarms.DaySun"]];
+        return string.Join(", ", weekdays.Where(d => d is >= 0 and < 7).OrderBy(d => d).Select(d => names[d]));
     }
 
     private void ResetEventSubscription(Guid? householdId)
@@ -1069,10 +1074,10 @@ else
         if (scope is null) return;
 
         var confirmed = await DialogService.ShowMessageBoxAsync(
-            $"Auf Version {_otaStatus.TargetVersion} aktualisieren?",
-            $"Soll das Update auf Version {_otaStatus.TargetVersion} jetzt auf „{_selectedDevice.Name}“ installiert werden? Die Box startet danach kurz neu.",
-            yesText: "Update starten",
-            cancelText: "Abbrechen");
+            L.Format("Dashboard.OtaConfirmTitle", _otaStatus.TargetVersion),
+            L.Format("Dashboard.OtaConfirmBody", _otaStatus.TargetVersion, _selectedDevice.Name),
+            yesText: L["Dashboard.OtaStartButton"],
+            cancelText: L["Common.Cancel"]);
         if (confirmed != true) return;
 
         _busyCommand = true;
@@ -1094,18 +1099,18 @@ else
         {
             return _liveOtaProgress.Stage switch
             {
-                "downloading" => $"Update wird heruntergeladen … {_liveOtaProgress.Percent} %",
-                "extracting" => "Update wird vorbereitet …",
-                "verifying" => "Update wird geprüft …",
-                "installing" => "Update wird installiert …",
-                "restarting" => "Fertig – Box startet neu …",
-                _ => $"Update läuft … {_liveOtaProgress.Percent} %"
+                "downloading" => L.Format("Dashboard.OtaStageDownloading", _liveOtaProgress.Percent),
+                "extracting" => L["Dashboard.OtaStageExtracting"],
+                "verifying" => L["Dashboard.OtaStageVerifying"],
+                "installing" => L["Dashboard.OtaStageInstalling"],
+                "restarting" => L["Dashboard.OtaStageRestarting"],
+                _ => L.Format("Dashboard.OtaStageRunning", _liveOtaProgress.Percent)
             };
         }
 
         return _otaStatus?.ActiveJobStatus == SyncJobStatus.Pending
-            ? (_selectedDevice?.IsOnline == true ? "Update wird gestartet …" : "Wartet auf Verbindung zur Box …")
-            : $"Update läuft … {_otaStatus?.ActiveJobProgressPercent ?? 0} %";
+            ? (_selectedDevice?.IsOnline == true ? L["Dashboard.OtaStageStarting"] : L["Dashboard.OtaStageWaiting"])
+            : L.Format("Dashboard.OtaStageRunning", _otaStatus?.ActiveJobProgressPercent ?? 0);
     }
 
     private void OnDeviceEvent(DeviceRealtimeEvent realtimeEvent)

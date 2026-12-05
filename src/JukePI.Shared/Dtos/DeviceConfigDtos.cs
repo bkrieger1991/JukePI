@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using JukePI.Shared.Json;
+using JukePI.Shared.Localization;
 
 namespace JukePI.Shared.Dtos;
 
@@ -138,16 +139,6 @@ public sealed class DeviceConfigDto
 
         Announcement.MinVolume = Math.Clamp(Announcement.MinVolume, 0, 100);
         Announcement.DisplayHoldSeconds = Math.Clamp(Announcement.DisplayHoldSeconds, 1, 60);
-        Announcement.TtsEngine = Announcement.TtsEngine?.Trim().ToLowerInvariant() switch
-        {
-            "auto" or "piper" or "pico2wave" or "espeak-ng" or "chime_only" => Announcement.TtsEngine.Trim().ToLowerInvariant(),
-            _ => "chime_only"
-        };
-        if (string.IsNullOrWhiteSpace(Announcement.PiperModel))
-        {
-            Announcement.PiperModel = "/home/jukepi/assets/piper/de_DE-thorsten-medium.onnx";
-        }
-        Announcement.PiperLengthScale = Math.Round(Math.Clamp(Announcement.PiperLengthScale, 0.5, 2.0), 2);
 
         AudioNormalization.Mode = string.Equals(AudioNormalization.Mode?.Trim(), "track", StringComparison.OrdinalIgnoreCase)
             ? "track"
@@ -156,6 +147,9 @@ public sealed class DeviceConfigDto
         AudioNormalization.PreampDb = Math.Round(Math.Clamp(AudioNormalization.PreampDb, -15.0, 15.0), 1);
         AudioNormalization.UntaggedFallbackDb = Math.Round(Math.Clamp(AudioNormalization.UntaggedFallbackDb, -15.0, 15.0), 1);
         AudioNormalization.RadioGainDb = Math.Round(Math.Clamp(AudioNormalization.RadioGainDb, -15.0, 6.0), 1);
+
+        Ui.Language = SupportedLanguages.NormalizeOrFallback(Ui.Language, SupportedLanguages.LegacyDefaultLanguage);
+        Ui.TimeFormat = LocaleTimeFormatter.NormalizeTimeFormat(Ui.TimeFormat, TimeFormatMode.Default);
 
         Rfid.ClampAndNormalize();
         SleepTrainer.ClampAndNormalize();
@@ -295,15 +289,6 @@ public sealed class AnnouncementConfigDto
 
     [JsonPropertyName("display_hold_seconds")]
     public int DisplayHoldSeconds { get; set; } = 6;
-
-    [JsonPropertyName("tts_engine")]
-    public string TtsEngine { get; set; } = "chime_only";
-
-    [JsonPropertyName("piper_model")]
-    public string PiperModel { get; set; } = "/home/jukepi/assets/piper/de_DE-thorsten-medium.onnx";
-
-    [JsonPropertyName("piper_length_scale")]
-    public double PiperLengthScale { get; set; } = 1.0;
 }
 
 public sealed class AudioNormalizationConfigDto
@@ -337,6 +322,12 @@ public sealed class UiConfigDto
 {
     [JsonPropertyName("tiles_enabled")]
     public bool TilesEnabled { get; set; } = true;
+
+    [JsonPropertyName("language")]
+    public string Language { get; set; } = SupportedLanguages.LegacyDefaultLanguage;
+
+    [JsonPropertyName("time_format")]
+    public string TimeFormat { get; set; } = TimeFormatMode.Default;
 }
 
 public sealed class RfidConfigDto

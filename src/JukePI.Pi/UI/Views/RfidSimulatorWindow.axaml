@@ -8,7 +8,7 @@
         MinWidth="380"
         MinHeight="520"
         Background="#10141A"
-        Title="JukePI RFID &amp; Dev Simulator">
+        Title="{Binding L[Simulator.WindowTitle]}">
     <Grid RowDefinitions="Auto,Auto,*,Auto,Auto,Auto" Margin="16">
         <!-- 1. Active tag & reader status -->
         <Border Grid.Row="0"
@@ -18,7 +18,7 @@
                 CornerRadius="14"
                 Padding="14,12">
             <StackPanel Spacing="6">
-                <TextBlock Text="RFID-Leser Simulation"
+                <TextBlock Text="{Binding L[Simulator.Header]}"
                            FontSize="16"
                            FontWeight="Bold"
                            Foreground="#FFFFFF" />
@@ -31,7 +31,7 @@
                            Foreground="#9BA8C0"
                            TextWrapping="Wrap" />
                 <CheckBox IsChecked="{Binding UseInstantMode}"
-                          Content="Sofortmodus (ohne 1,2s Hardware-Debounce)"
+                          Content="{Binding L[Simulator.InstantModeCheckbox]}"
                           Foreground="#C8D7E6"
                           FontSize="12"
                           Margin="0,2,0,0" />
@@ -48,7 +48,7 @@
                     Background="#9E332B"
                     Foreground="#FFFFFF"
                     FontSize="13"
-                    Content="⏏ Karte abnehmen"
+                    Content="{Binding L[Simulator.RemoveCardButton]}"
                     Command="{Binding RemoveTagCommand}" />
 
             <Button Grid.Column="1"
@@ -59,7 +59,7 @@
                     Background="#354259"
                     Foreground="#FFFFFF"
                     FontSize="13"
-                    Content="⚡ RF-Wackler (0,5s)"
+                    Content="{Binding L[Simulator.FlickerButton]}"
                     Command="{Binding SimulateFlickerCommand}" />
 
             <Button Grid.Column="2"
@@ -69,7 +69,7 @@
                     Background="#242C3D"
                     Foreground="#FFFFFF"
                     FontSize="16"
-                    ToolTip.Tip="Bibliothek neu scannen"
+                    ToolTip.Tip="{Binding L[Simulator.RescanTooltip]}"
                     Content="↻"
                     Command="{Binding RescanLibraryCommand}" />
         </Grid>
@@ -147,17 +147,17 @@
                             HorizontalAlignment="Center"
                             Spacing="8"
                             Margin="16">
-                    <TextBlock Text="Keine Alben mit NFC-Tag gefunden."
+                    <TextBlock Text="{Binding L[Simulator.EmptyCards]}"
                                FontSize="14"
                                FontWeight="SemiBold"
                                Foreground="#C8D7E6"
                                HorizontalAlignment="Center" />
-                    <TextBlock Text="{Binding MusicDirPath, StringFormat='Musikordner: {0}'}"
+                    <TextBlock Text="{Binding MusicDirDisplay}"
                                FontSize="11"
                                Foreground="#7E8CA4"
                                TextWrapping="Wrap"
                                TextAlignment="Center" />
-                    <TextBlock Text="Setze JUKEPI_MUSIC_DIR oder teste unten beliebige / zufällige UIDs."
+                    <TextBlock Text="{Binding L[Simulator.EmptyHint]}"
                                FontSize="11"
                                Foreground="#7E8CA4"
                                TextWrapping="Wrap"
@@ -175,14 +175,14 @@
                 CornerRadius="12"
                 Padding="10">
             <StackPanel Spacing="8">
-                <TextBlock Text="Beliebige / unbekannte NFC-UID auflegen:"
+                <TextBlock Text="{Binding L[Simulator.CustomTagLabel]}"
                            FontSize="12"
                            FontWeight="SemiBold"
                            Foreground="#C8D7E6" />
                 <Grid ColumnDefinitions="*,Auto,Auto">
                     <TextBox Grid.Column="0"
                              Text="{Binding CustomTagId}"
-                             Watermark="z.B. 584193028194"
+                             Watermark="{Binding L[Simulator.CustomTagWatermark]}"
                              Background="#10141A"
                              Foreground="#FFFFFF"
                              BorderBrush="#364259" />
@@ -194,7 +194,7 @@
                             Background="#2B7DE9"
                             Foreground="#FFFFFF"
                             FontSize="12"
-                            Content="Scannen"
+                            Content="{Binding L[Simulator.ScanButton]}"
                             Command="{Binding PlaceCustomTagCommand}" />
                     <Button Grid.Column="2"
                             Classes="touch-btn"
@@ -204,8 +204,8 @@
                             Background="#2D374B"
                             Foreground="#FFFFFF"
                             FontSize="12"
-                            ToolTip.Tip="Zufällige unbekannte UID erzeugen &amp; auflegen"
-                            Content="🎲 Neu"
+                            ToolTip.Tip="{Binding L[Simulator.RandomTooltip]}"
+                            Content="{Binding L[Simulator.RandomButton]}"
                             Command="{Binding GenerateUnknownTagCommand}" />
                 </Grid>
             </StackPanel>
@@ -223,7 +223,7 @@
                     BorderThickness="1"
                     Foreground="#FFD47A"
                     FontSize="12"
-                    Content="📢 Test-Durchsage"
+                    Content="{Binding L[Simulator.TestAnnouncementButton]}"
                     Command="{Binding TriggerSampleAnnouncementCommand}" />
 
             <Button Grid.Column="1"
@@ -236,14 +236,14 @@
                     BorderThickness="1"
                     Foreground="#FFE2A8"
                     FontSize="12"
-                    Content="⏰ Test-Wecker"
+                    Content="{Binding L[Simulator.TestAlarmButton]}"
                     Command="{Binding TriggerSampleAlarmCommand}" />
         </Grid>
 
         <!-- 6. Keyboard shortcuts hint -->
         <TextBlock Grid.Row="5"
                    Margin="0,8,0,0"
-                   Text="Hotkeys im Player-Fenster: 1–9 = Karte • 0 / Entf = Abnehmen • F12 = Simulator"
+                   Text="{Binding L[Simulator.HotkeysHint]}"
                    FontSize="11"
                    Foreground="#7E8CA4"
                    HorizontalAlignment="Center"

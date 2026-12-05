@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using JukePI.DesktopImporter.Core.Localization;
 using JukePI.DesktopImporter.Core.Models;
 using JukePI.DesktopImporter.Core.Providers;
 using JukePI.DesktopImporter.Core.Services;
@@ -11,6 +12,8 @@ namespace JukePI.DesktopImporter.ViewModels;
 
 public sealed partial class TrackRowViewModel : ObservableObject
 {
+    private readonly ImporterTranslationSource _localizer;
+
     public TrackItem Model { get; }
 
     [ObservableProperty]
@@ -42,18 +45,21 @@ public sealed partial class TrackRowViewModel : ObservableObject
 
     public string StatusText => Status switch
     {
-        "active" => "Lädt …",
-        "success" => "✓ Bereit",
-        "error" => "✕ Fehler",
-        _ => IsAvailable ? "" : "🔒 Gesperrt"
+        "active" => _localizer["Detail.TrackStatusLoading"],
+        "success" => _localizer["Detail.TrackStatusReady"],
+        "error" => _localizer["Detail.TrackStatusError"],
+        _ => IsAvailable ? "" : _localizer["Detail.TrackStatusLocked"]
     };
 
-    public TrackRowViewModel(TrackItem model)
+    public TrackRowViewModel(TrackItem model, ImporterTranslationSource localizer)
     {
+        _localizer = localizer;
         Model = model;
         _trackNumber = model.TrackNumber;
         _title = model.Title;
         _isIncluded = model.IsAvailable;
+
+        _localizer.LanguageChanged += () => OnPropertyChanged(nameof(StatusText));
     }
 
     partial void OnTitleChanged(string value)
@@ -88,6 +94,7 @@ public sealed partial class AlbumDetailViewModel : ObservableObject
     private CancellationTokenSource? _importCts;
     private AlbumDetail? _currentDetail;
 
+    public ImporterTranslationSource L { get; }
     public CloudConnectionViewModel Connection { get; }
 
     public event Action? BackRequested;
@@ -139,12 +146,7 @@ public sealed partial class AlbumDetailViewModel : ObservableObject
     [ObservableProperty]
     private bool _hasFailedTracks;
 
-    public IReadOnlyList<BitrateOption> BitrateOptions { get; } =
-    [
-        new(192, "192 kbps (Musik – empfohlen)"),
-        new(128, "128 kbps (Hörbuch – spart Cloud-Quota)"),
-        new(256, "256 kbps (Hohe Qualität)")
-    ];
+    public ObservableCollection<BitrateOption> BitrateOptions { get; } = new();
 
     public ObservableCollection<TrackRowViewModel> Tracks { get; } = new();
     public ObservableCollection<AlbumSearchResult> OtherVersions { get; } = new();
@@ -160,9 +162,9 @@ public sealed partial class AlbumDetailViewModel : ObservableObject
         get
         {
             if (UnavailableTrackCount <= 0) return string.Empty;
-            var baseMsg = $"⚠️ {UnavailableTrackCount} von {Tracks.Count} Titeln sind auf YouTube Music derzeit gesperrt oder noch nicht veröffentlicht ({AvailableTrackCount} verfügbar).";
+            var baseMsg = L.Format("Detail.UnavailableWarningBase", UnavailableTrackCount, Tracks.Count, AvailableTrackCount);
             return HasOtherVersions
-                ? $"{baseMsg} Tipp: Prüfe die alternativen Versionen oben – oft ist dort die reguläre Edition vollständig verfügbar!"
+                ? $"{baseMsg} {L["Detail.UnavailableWarningTip"]}"
                 : baseMsg;
         }
     }
@@ -171,13 +173,33 @@ public sealed partial class AlbumDetailViewModel : ObservableObject
         ImportOrchestrator orchestrator,
         CoverProcessor coverProcessor,
         MediaDiscoveryService discoveryService,
-        CloudConnectionViewModel connection)
+        CloudConnectionViewModel connection,
+        ImporterTranslationSource localizer)
     {
         _orchestrator = orchestrator;
         _coverProcessor = coverProcessor;
         _discoveryService = discoveryService;
         Connection = connection;
+        L = localizer;
+
+        RebuildBitrateOptions();
         _selectedBitrate = BitrateOptions[0];
+
+        L.LanguageChanged += () =>
+        {
+            RebuildBitrateOptions();
+            OnPropertyChanged(nameof(UnavailableTracksWarningText));
+        };
+    }
+
+    private void RebuildBitrateOptions()
+    {
+        var currentKbps = SelectedBitrate?.Kbps ?? 192;
+        BitrateOptions.Clear();
+        BitrateOptions.Add(new(192, L["Detail.Bitrate192"]));
+        BitrateOptions.Add(new(128, L["Detail.Bitrate128"]));
+        BitrateOptions.Add(new(256, L["Detail.Bitrate256"]));
+        SelectedBitrate = BitrateOptions.FirstOrDefault(x => x.Kbps == currentKbps) ?? BitrateOptions[0];
     }
 
     public void LoadDetail(AlbumDetail detail)
@@ -204,7 +226,7 @@ public sealed partial class AlbumDetailViewModel : ObservableObject
         Tracks.Clear();
         foreach (var trk in detail.Tracks)
         {
-            var row = new TrackRowViewModel(trk);
+            var row = new TrackRowViewModel(trk, L);
             row.PropertyChanged += (_, args) =>
             {
                 if (args.PropertyName == nameof(TrackRowViewModel.IsIncluded))
@@ -240,11 +262,11 @@ public sealed partial class AlbumDetailViewModel : ObservableObject
                 loaded.CoverUrl = version.CoverUrl;
             }
             LoadDetail(loaded);
-            ToastRequested?.Invoke("info", $"Alternative Version „{loaded.Title}“ geladen ({AvailableTrackCount}/{Tracks.Count} Titel verfügbar).");
+            ToastRequested?.Invoke("info", L.Format("Detail.OtherVersionLoadedToast", loaded.Title, AvailableTrackCount, Tracks.Count));
         }
         catch (Exception ex)
         {
-            ToastRequested?.Invoke("error", $"Alternative Version konnte nicht geladen werden: {ex.Message}");
+            ToastRequested?.Invoke("error", L.Format("Detail.OtherVersionFailedToast", ex.Message));
         }
         finally
         {
@@ -309,8 +331,8 @@ public sealed partial class AlbumDetailViewModel : ObservableObject
         if (_currentDetail is null || IsImporting) return;
         var dialog = new OpenFileDialog
         {
-            Title = "Cover-Bild auswählen",
-            Filter = "Bilder (*.jpg;*.jpeg;*.png;*.webp)|*.jpg;*.jpeg;*.png;*.webp"
+            Title = L["Detail.PickCoverDialogTitle"],
+            Filter = L["Detail.PickCoverDialogFilter"]
         };
 
         if (dialog.ShowDialog() == true)
@@ -321,11 +343,11 @@ public sealed partial class AlbumDetailViewModel : ObservableObject
                 var normalized = CoverProcessor.ProcessToSquareJpeg(raw);
                 _currentDetail.CustomCoverBytes = normalized;
                 CoverPreviewSource = normalized;
-                ToastRequested?.Invoke("success", "Cover-Bild übernommen und auf 600×600 px normalisiert.");
+                ToastRequested?.Invoke("success", L["Detail.CoverPickedToast"]);
             }
             catch (Exception ex)
             {
-                ToastRequested?.Invoke("error", $"Cover konnte nicht geladen werden: {ex.Message}");
+                ToastRequested?.Invoke("error", L.Format("Detail.CoverPickFailedToast", ex.Message));
             }
         }
     }
@@ -342,16 +364,16 @@ public sealed partial class AlbumDetailViewModel : ObservableObject
             {
                 _currentDetail.CustomCoverBytes = found;
                 CoverPreviewSource = found;
-                ToastRequested?.Invoke("success", "Online-Cover gefunden und übernommen.");
+                ToastRequested?.Invoke("success", L["Detail.CoverFoundToast"]);
             }
             else
             {
-                ToastRequested?.Invoke("warning", "Kein passendes Cover online gefunden.");
+                ToastRequested?.Invoke("warning", L["Detail.CoverNotFoundToast"]);
             }
         }
         catch (Exception ex)
         {
-            ToastRequested?.Invoke("error", $"Cover-Suche fehlgeschlagen: {ex.Message}");
+            ToastRequested?.Invoke("error", L.Format("Detail.CoverSearchFailedToast", ex.Message));
         }
         finally
         {
@@ -365,7 +387,7 @@ public sealed partial class AlbumDetailViewModel : ObservableObject
         var ok = await Connection.RefreshAsync();
         if (ok)
         {
-            ToastRequested?.Invoke("info", "Box-Status & zuletzt gescannte NFC-Kacheln aktualisiert.");
+            ToastRequested?.Invoke("info", L["Detail.DevicesRefreshedToast"]);
         }
     }
 
@@ -390,7 +412,7 @@ public sealed partial class AlbumDetailViewModel : ObservableObject
 
         if (uploadToCloud && !Connection.IsConnected)
         {
-            ToastRequested?.Invoke("warning", "Bitte kopple zuerst deinen Cloud-Account über „Cloud-Kopplung“ oben rechts.");
+            ToastRequested?.Invoke("warning", L["Detail.PairFirstWarning"]);
             return;
         }
 
@@ -413,8 +435,8 @@ public sealed partial class AlbumDetailViewModel : ObservableObject
         if (!workingTracks.Any(t => t.IsAvailable))
         {
             ToastRequested?.Invoke("warning", retryFailedOnly
-                ? "Keine fehlgeschlagenen Titel zum Wiederholen vorhanden."
-                : "Bitte wähle mindestens einen Titel für den Import aus.");
+                ? L["Detail.NoFailedTracksWarning"]
+                : L["Detail.NoTracksSelectedWarning"]);
             return;
         }
 
@@ -430,7 +452,7 @@ public sealed partial class AlbumDetailViewModel : ObservableObject
         HasFailedTracks = false;
         IsImporting = true;
         ImportProgress = 0.02;
-        ImportProgressMessage = "Starte Import …";
+        ImportProgressMessage = L["Detail.StartingImport"];
         _importCts = new CancellationTokenSource();
 
         var detailCopy = new AlbumDetail
@@ -485,7 +507,7 @@ public sealed partial class AlbumDetailViewModel : ObservableObject
             if (result.Succeeded)
             {
                 var extra = result.Warnings.Count > 0
-                    ? $" (Hinweis: {string.Join(" ", result.Warnings)})"
+                    ? L.Format("Detail.WarningSuffix", string.Join(" ", result.Warnings))
                     : string.Empty;
                 ToastRequested?.Invoke(
                     result.Warnings.Count > 0 ? "warning" : "success",

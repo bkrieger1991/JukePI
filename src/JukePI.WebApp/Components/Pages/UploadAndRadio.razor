@@ -6,19 +6,20 @@
 @using Microsoft.EntityFrameworkCore
 @inject IDbContextFactory<AppDbContext> DbFactory
 @inject IHouseholdContext HouseholdContext
+@inject ILocalizer L
 @inject IMediaPackagerService MediaPackager
 @inject ICoverLookupService CoverLookup
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 @inject ISnackbar Snackbar
 
-<PageTitle>Upload &amp; Webradio – JukePI</PageTitle>
+<PageTitle>@L["Upload.PageTitle"]</PageTitle>
 
 <div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-4">
     <div>
-        <MudText Typo="Typo.h4" Style="font-weight: 700;">Upload &amp; Webradio</MudText>
+        <MudText Typo="Typo.h4" Style="font-weight: 700;">@L["Upload.Heading"]</MudText>
         <MudText Typo="Typo.body2" Color="Color.Secondary">
-            Lade eigene Musik und Hörbücher hoch oder richte Webradio für deine JukePI ein.
+            @L["Upload.Subtitle"]
         </MudText>
     </div>
 </div>
@@ -29,7 +30,7 @@
 
 <MudTabs Elevation="1" Rounded="true" ApplyEffectsToContainer="true" Class="mb-4" Style="border: 1px solid #2E374A; border-radius: 12px;">
     @* Tab 1: Local Chunked Browser Upload *@
-    <MudTabPanel Text="Lokale Dateien hochladen" Icon="@Icons.Material.Rounded.UploadFile">
+    <MudTabPanel Text="@L["Upload.TabUpload"]" Icon="@Icons.Material.Rounded.UploadFile">
         <div class="pa-4">
             @if (_inspectResult is null)
             {
@@ -38,9 +39,9 @@
                     <div id="@_dropZoneId" class="jb-dropzone pa-6 text-center">
                         <MudStack AlignItems="AlignItems.Center" Spacing="2">
                             <MudIcon Icon="@Icons.Material.Rounded.CloudUpload" Size="Size.Large" Color="Color.Primary" />
-                            <MudText Typo="Typo.h6">Ordner oder Audiodateien hierher ziehen</MudText>
+                            <MudText Typo="Typo.h6">@L["Upload.DropzoneHeading"]</MudText>
                             <MudText Typo="Typo.body2" Color="Color.Secondary">
-                                Unterstützt MP3, M4A, M4B (mit Kapiteln), OGG, FLAC, WAV sowie Cover-Bilder.
+                                @L["Upload.DropFilesHint"]
                             </MudText>
 
                             <div class="d-flex flex-wrap justify-center gap-2 mt-2">
@@ -49,14 +50,14 @@
                                            StartIcon="@Icons.Material.Rounded.FolderOpen"
                                            Disabled="_uploading"
                                            OnClick="OpenFolderPickerAsync">
-                                    Ordner wählen
+                                    @L["Upload.ChooseFolderButton"]
                                 </MudButton>
                                 <MudButton Variant="Variant.Outlined"
                                            Color="Color.Primary"
                                            StartIcon="@Icons.Material.Rounded.AudioFile"
                                            Disabled="_uploading"
                                            OnClick="OpenFilesPickerAsync">
-                                    Dateien wählen
+                                    @L["Upload.ChooseFilesButton"]
                                 </MudButton>
                             </div>
                         </MudStack>
@@ -99,7 +100,7 @@
                                         {
                                             <span>
                                                 @QuotaService.FormatBytes(_uploadProgress.BytesUploaded) / @QuotaService.FormatBytes(_uploadProgress.TotalBytes)
-                                                · @_uploadProgress.CompletedFiles/@_uploadProgress.TotalFiles Dateien
+                                                · @L.Format("Upload.FilesProgressCount", _uploadProgress.CompletedFiles, _uploadProgress.TotalFiles)
                                                 @if (!string.IsNullOrWhiteSpace(_uploadProgress.CurrentFile))
                                                 {
                                                     <span> · @_uploadProgress.CurrentFile</span>
@@ -111,7 +112,7 @@
                                                Variant="Variant.Text"
                                                Color="Color.Error"
                                                OnClick="AbortUploadAsync">
-                                        Upload abbrechen
+                                        @L["Upload.AbortUploadButton"]
                                     </MudButton>
                                 </div>
                             </MudStack>
@@ -129,11 +130,12 @@
                 @* Stage 2: Album Detail Preview, Cover Lookup, ReplayGain & Box Assignment *@
                 <MudStack Spacing="4">
                     <MudAlert Severity="Severity.Success" Variant="Variant.Outlined" Dense="true">
-                        Hochgeladen: <strong>@(_inspectResult.Tracks.Count == 1 ? "1 Audiodatei" : $"{_inspectResult.Tracks.Count} Audiodateien")</strong>
-                        (@QuotaService.FormatBytes(_inspectResult.TotalBytes)).
+                        @(_inspectResult.Tracks.Count == 1
+                            ? L.Format("Upload.UploadedSummary.one", QuotaService.FormatBytes(_inspectResult.TotalBytes))
+                            : L.Format("Upload.UploadedSummary.other", _inspectResult.Tracks.Count, QuotaService.FormatBytes(_inspectResult.TotalBytes)))
                         @if (_inspectResult.HasAlbumJson)
                         {
-                            <span> · Album-Infos erkannt.</span>
+                            <span> · @L["Upload.AlbumInfoDetected"]</span>
                         }
                     </MudAlert>
 
@@ -145,18 +147,18 @@
                                     <div style="width: 180px; height: 180px; border-radius: 12px; overflow: hidden; border: 1px solid #2E374A; background: #12151C; display: flex; align-items: center; justify-content: center;">
                                         @if (!string.IsNullOrWhiteSpace(_selectedOnlineCoverUrl))
                                         {
-                                            <img src="@_selectedOnlineCoverUrl" alt="Cover Vorschau" style="width: 100%; height: 100%; object-fit: cover;" />
+                                            <img src="@_selectedOnlineCoverUrl" alt="@L["Upload.CoverPreviewAlt"]" style="width: 100%; height: 100%; object-fit: cover;" />
                                         }
                                         else if (_inspectResult.HasCover && _customCoverBytes is null)
                                         {
-                                            <img src="@($"/api/uploads/{_inspectResult.SessionId:D}/preview-cover")" alt="Cover Vorschau" style="width: 100%; height: 100%; object-fit: cover;" />
+                                            <img src="@($"/api/uploads/{_inspectResult.SessionId:D}/preview-cover")" alt="@L["Upload.CoverPreviewAlt"]" style="width: 100%; height: 100%; object-fit: cover;" />
                                         }
                                         else
                                         {
                                             <MudStack AlignItems="AlignItems.Center" Spacing="1">
                                                 <MudIcon Icon="@Icons.Material.Rounded.Album" Size="Size.Large" Color="Color.Secondary" />
                                                 <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                                    @(_customCoverBytes is not null ? "Eigenes Cover gewählt ✓" : "Standard-Cover wird erstellt")
+                                                    @(_customCoverBytes is not null ? L["Upload.CustomCoverSelected"] : L["Upload.DefaultCoverWillBeCreated"])
                                                 </MudText>
                                             </MudStack>
                                         }
@@ -173,7 +175,7 @@
                                                    Variant="Variant.Outlined"
                                                    Color="Color.Primary"
                                                    StartIcon="@Icons.Material.Rounded.Image">
-                                            Cover wählen
+                                            @L["Upload.ChooseCoverButton"]
                                         </MudButton>
                                         <MudButton Size="Size.Small"
                                                    Variant="Variant.Outlined"
@@ -181,7 +183,7 @@
                                                    StartIcon="@Icons.Material.Rounded.ImageSearch"
                                                    Disabled="@(_searchingCovers || string.IsNullOrWhiteSpace(_stage2Title))"
                                                    OnClick="SearchOnlineCoversAsync">
-                                            @(_searchingCovers ? "Suche …" : "Cover suchen")
+                                            @(_searchingCovers ? L["Upload.SearchingCovers"] : L["Upload.SearchCoverButton"])
                                         </MudButton>
                                     </div>
 
@@ -209,39 +211,39 @@
                             <MudStack Spacing="3">
                                 <MudTextField T="string"
                                               @bind-Value="_stage2Title"
-                                              Label="Album-Titel"
+                                              Label="@L["Upload.TitleLabel"]"
                                               Variant="Variant.Outlined"
                                               Required="true"
                                               MaxLength="300" />
 
                                 <MudTextField T="string"
                                               @bind-Value="_stage2Artist"
-                                              Label="Interpret / Autor"
+                                              Label="@L["Upload.ArtistLabel"]"
                                               Variant="Variant.Outlined"
                                               MaxLength="300" />
 
                                 <MudSwitch T="bool"
                                            @bind-Value="_stage2Audiobook"
                                            Color="Color.Secondary"
-                                           Label="Hörbuch (merkt sich die letzte Stelle)" />
+                                           Label="@L["Upload.AudiobookSwitch"]" />
 
                                 <MudSwitch T="bool"
                                            @bind-Value="_normalizeReplayGain"
                                            Color="Color.Primary"
-                                           Label="Lautstärke automatisch angleichen" />
+                                           Label="@L["Upload.NormalizeSwitch"]" />
 
                                 @if (_inspectResult.CanSplitM4bChapters)
                                 {
                                     <MudSwitch T="bool"
                                                @bind-Value="_splitM4bChapters"
                                                Color="Color.Info"
-                                               Label="@($"Hörbuch in {_inspectResult.M4bChapterCount} einzelne Kapitel aufteilen")" />
+                                               Label="@L.Format("Upload.SplitChaptersSwitch", _inspectResult.M4bChapterCount)" />
                                 }
 
                                 @if (_devices.Count > 0)
                                 {
                                     <MudDivider />
-                                    <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">Auf Box übertragen &amp; Kachel zuweisen</MudText>
+                                    <MudText Typo="Typo.subtitle2" Style="font-weight: 600;">@L["Upload.AssignAndTagHeading"]</MudText>
                                     @foreach (var dev in _devices)
                                     {
                                         var isSelected = _stage2DeviceIds.Contains(dev.Id);
@@ -250,14 +252,14 @@
                                                          Value="@isSelected"
                                                          ValueChanged="@(val => ToggleStage2Device(dev.Id, val))"
                                                          Color="Color.Primary"
-                                                         Label="@($"Auf „{dev.Name}“ übertragen")" />
+                                                         Label="@L.Format("Upload.SendToNamedBox", dev.Name)" />
                                             @if (isSelected)
                                             {
                                                 <MudTextField T="string"
                                                               Value="@GetStage2Tag(dev.Id)"
                                                               ValueChanged="@(val => SetStage2Tag(dev.Id, val))"
-                                                              Label="Kachel-ID (optional)"
-                                                              Placeholder="z. B. 584193293077"
+                                                              Label="@L["Upload.TileIdOptionalLabel"]"
+                                                              Placeholder="@L["Upload.TileIdPlaceholder"]"
                                                               Variant="Variant.Outlined"
                                                               Margin="Margin.Dense"
                                                               Style="max-width: 240px;" />
@@ -272,7 +274,7 @@
                     @* Track List Preview / Title Editor *@
                     <MudPaper Class="pa-4" Elevation="0" Style="border: 1px solid #2E374A; background: #1B202B;">
                         <MudText Typo="Typo.subtitle2" Style="font-weight: 600;" Class="mb-2">
-                            Titel (@_stage2Tracks.Count)
+                            @L.Format("Upload.TracksHeading", _stage2Tracks.Count)
                         </MudText>
                         <div style="max-height: 280px; overflow-y: auto;">
                             <TrackListEditor Tracks="_stage2Tracks" />
@@ -285,7 +287,7 @@
                                    StartIcon="@Icons.Material.Rounded.DeleteOutline"
                                    Disabled="_committing"
                                    OnClick="DiscardStage2Async">
-                            Abbrechen &amp; verwerfen
+                            @L["Upload.DiscardButton"]
                         </MudButton>
 
                         <MudButton Variant="Variant.Filled"
@@ -297,11 +299,11 @@
                             @if (_committing)
                             {
                                 <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
-                                <span>Wird gespeichert …</span>
+                                <span>@L["Common.Saving"]</span>
                             }
                             else
                             {
-                                <span>In Mediathek speichern</span>
+                                <span>@L["Upload.SaveToLibraryButton"]</span>
                             }
                         </MudButton>
                     </div>
@@ -311,7 +313,7 @@
     </MudTabPanel>
 
     @* Tab 2: Webradio Builder *@
-    <MudTabPanel Text="Webradio anlegen" Icon="@Icons.Material.Rounded.Radio">
+    <MudTabPanel Text="@L["Upload.TabRadio"]" Icon="@Icons.Material.Rounded.Radio">
         <div class="pa-4">
             <RadioBuilder HouseholdId="@(_householdId ?? Guid.Empty)"
                           Devices="_devices"
@@ -322,7 +324,7 @@
     @if (_spotifyEnabled)
     {
         @* Tab 3: Spotify Builder (gated on spotify.enabled) *@
-        <MudTabPanel Text="@SpotifyUiStrings.UploadTabLabel" Icon="@Icons.Material.Rounded.MusicNote">
+        <MudTabPanel Text="@L["Spotify.UploadTabLabel"]" Icon="@Icons.Material.Rounded.MusicNote">
             <div class="pa-4">
                 <SpotifyBuilder HouseholdId="@(_householdId ?? Guid.Empty)"
                                 Devices="_devices"
@@ -458,7 +460,7 @@
         }
         _uploading = false;
         _uploadProgress = null;
-        Snackbar.Add("Upload abgebrochen.", Severity.Info);
+        Snackbar.Add(L["Upload.UploadAborted"], Severity.Info);
     }
 
     [JSInvokable]
@@ -474,7 +476,7 @@
     {
         _uploading = false;
         _uploadProgress = null;
-        _uploadError = string.IsNullOrWhiteSpace(errorMessage) ? "Upload fehlgeschlagen." : errorMessage;
+        _uploadError = string.IsNullOrWhiteSpace(errorMessage) ? L["Upload.UploadFailedDefault"] : errorMessage;
         Snackbar.Add(_uploadError, Severity.Error);
         return InvokeAsync(StateHasChanged);
     }
@@ -533,11 +535,11 @@
             await stream.CopyToAsync(ms);
             _customCoverBytes = ms.ToArray();
             _selectedOnlineCoverUrl = null;
-            Snackbar.Add("Eigenes Cover übernommen.", Severity.Success);
+            Snackbar.Add(L["Upload.CustomCoverLoaded"], Severity.Success);
         }
         catch (IOException)
         {
-            Snackbar.Add("Cover-Datei ist zu groß (maximal 10 MB).", Severity.Error);
+            Snackbar.Add(L["Upload.CoverTooLarge"], Severity.Error);
         }
     }
 
@@ -549,7 +551,7 @@
             _coverCandidates = await CoverLookup.SearchCoversAsync(_stage2Title, _stage2Artist);
             if (_coverCandidates.Count == 0)
             {
-                Snackbar.Add("Keine passenden Online-Cover gefunden.", Severity.Info);
+                Snackbar.Add(L["Upload.NoOnlineCoversFound"], Severity.Info);
             }
         }
         finally
@@ -585,7 +587,7 @@
 
         _inspectResult = null;
         _dropZoneBound = false;
-        Snackbar.Add("Upload verworfen und Speicherplatz wieder freigegeben.", Severity.Info);
+        Snackbar.Add(L["Upload.DiscardToast"], Severity.Info);
     }
 
     private async Task CommitStage2AlbumAsync()
@@ -630,11 +632,11 @@
         }
     }
 
-    private static string GetUploadPhaseLabel(string? phase) => phase switch
+    private string GetUploadPhaseLabel(string? phase) => phase switch
     {
-        "initializing" => "Upload wird vorbereitet …",
-        "inspecting" => "Dateien werden geprüft …",
-        _ => "Dateien werden hochgeladen …"
+        "initializing" => L["Upload.PhaseInitializing"],
+        "inspecting" => L["Upload.PhaseInspecting"],
+        _ => L["Upload.PhaseUploading"]
     };
 
     public async ValueTask DisposeAsync()

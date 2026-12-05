@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
+using JukePI.Shared.Dtos;
+using JukePI.Shared.Localization;
 using JukePI.WebApp.Auth;
 using JukePI.WebApp.Data;
 using JukePI.WebApp.Data.Entities;
@@ -20,7 +22,6 @@ public sealed record ProvisioningTokenSummaryDto(
     Guid Id,
     string DeviceName,
     string CreatedByName,
-    bool InstallPiper,
     bool AutoReboot,
     DateTimeOffset CreatedAt,
     DateTimeOffset ExpiresAt,
@@ -49,7 +50,6 @@ public interface IProvisioningService
         Guid householdId,
         Guid userId,
         string deviceName,
-        bool installPiper,
         bool autoReboot,
         CancellationToken ct = default);
 
@@ -113,7 +113,6 @@ public sealed class ProvisioningService : IProvisioningService
         Guid householdId,
         Guid userId,
         string deviceName,
-        bool installPiper,
         bool autoReboot,
         CancellationToken ct = default)
     {
@@ -169,7 +168,7 @@ public sealed class ProvisioningService : IProvisioningService
             CreatedByUserId = userId,
             DeviceName = cleanName,
             TokenHash = tokenHash,
-            InstallPiper = installPiper,
+            InstallPiper = false,
             AutoReboot = autoReboot,
             ExpiresAt = now.AddMinutes(ttlMinutes),
             CreatedAt = now
@@ -189,7 +188,6 @@ public sealed class ProvisioningService : IProvisioningService
             entity.Id,
             entity.DeviceName,
             string.IsNullOrWhiteSpace(creatorName) ? "Unbekannt" : creatorName,
-            entity.InstallPiper,
             entity.AutoReboot,
             entity.CreatedAt,
             entity.ExpiresAt,
@@ -224,7 +222,6 @@ public sealed class ProvisioningService : IProvisioningService
                 t.Id,
                 t.DeviceName,
                 t.CreatedByUser?.DisplayName ?? "Unbekannt",
-                t.InstallPiper,
                 t.AutoReboot,
                 t.CreatedAt,
                 t.ExpiresAt,
@@ -424,6 +421,24 @@ public sealed class ProvisioningService : IProvisioningService
             var rawDeviceToken = $"{DeviceTokenPrefix}{TokenCrypto.GenerateSecureToken(32)}";
             var deviceTokenHash = TokenCrypto.Sha256Hex(rawDeviceToken);
 
+            var householdLocale = await db.Households
+                .AsNoTracking()
+                .Where(h => h.Id == token.HouseholdId)
+                .Select(h => new { h.DefaultLanguage, h.TimeFormat })
+                .FirstOrDefaultAsync(ct);
+
+            var initialConfig = new DeviceConfigDto
+            {
+                DeviceName = token.DeviceName
+            };
+            initialConfig.Ui.Language = SupportedLanguages.NormalizeOrFallback(
+                householdLocale?.DefaultLanguage,
+                SupportedLanguages.LegacyDefaultLanguage);
+            initialConfig.Ui.TimeFormat = LocaleTimeFormatter.NormalizeTimeFormat(
+                householdLocale?.TimeFormat,
+                TimeFormatMode.Default);
+            initialConfig.ClampAndNormalize();
+
             var device = new Device
             {
                 Id = Guid.CreateVersion7(),
@@ -432,6 +447,7 @@ public sealed class ProvisioningService : IProvisioningService
                 HardwareId = cleanHardwareId,
                 SoftwareVersion = cleanSoftwareVersion,
                 TokenHash = deviceTokenHash,
+                DesiredConfigJson = initialConfig.ToJson(),
                 IsOnline = false,
                 CreatedAt = now
             };

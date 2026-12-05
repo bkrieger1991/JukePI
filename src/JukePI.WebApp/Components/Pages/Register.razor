@@ -5,24 +5,28 @@
 @inject IAuthProvider AuthProvider
 @inject ILocalAuthService LocalAuthService
 @inject IHouseholdInviteService InviteService
+@inject ILocalizer L
 @inject IOptionsMonitor<AuthOptions> AuthOptionsMonitor
 @inject NavigationManager Navigation
 
-<PageTitle>@AuthUiStrings.RegisterPageTitle</PageTitle>
+<PageTitle>@L["Auth.RegisterPageTitle"]</PageTitle>
 
 <MudContainer MaxWidth="MaxWidth.ExtraSmall" Class="d-flex flex-column align-center justify-center py-12">
     <MudPaper Class="pa-8" Elevation="4" Style="width: 100%; border: 1px solid #2E374A;">
+        <div class="d-flex justify-end mb-2">
+            <LanguageSelectorPill />
+        </div>
         <div class="text-center mb-6">
             <img src="/icons/icon-192.png" alt="JukePI Logo" style="width: 64px; height: 64px; border-radius: 14px;" class="mb-3" />
-            <MudText Typo="Typo.h5" Style="font-weight: 700;">@AuthUiStrings.RegisterHeading</MudText>
+            <MudText Typo="Typo.h5" Style="font-weight: 700;">@L["Auth.RegisterHeading"]</MudText>
             <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-2">
                 @if (_validInvite is not null)
                 {
-                    <span>@AuthUiStrings.RegisterInviteIntro (<strong>„@_validInvite.HouseholdName“</strong>)</span>
+                    <span>@L["Auth.RegisterInviteIntro"] (<strong>„@_validInvite.HouseholdName“</strong>)</span>
                 }
                 else
                 {
-                    @AuthUiStrings.RegisterPublicIntro
+                    @L["Auth.RegisterPublicIntro"]
                 }
             </MudText>
         </div>
@@ -37,10 +41,10 @@
         @if (!_canRegister)
         {
             <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="mb-4">
-                @(_inviteErrorMessage ?? AuthUiStrings.RegisterDisabledNotice)
+                @(_inviteErrorMessage ?? L["Auth.RegisterDisabledNotice"])
             </MudAlert>
             <MudButton Href="/login" Variant="Variant.Outlined" Color="Color.Primary" FullWidth="true">
-                @AuthUiStrings.BackToLoginLink
+                @L["Auth.BackToLoginLink"]
             </MudButton>
         }
         else
@@ -52,7 +56,7 @@
                 <MudStack Spacing="3">
                     <div>
                         <label class="mud-typography mud-typography-caption d-block mb-1" for="reg-username">
-                            @AuthUiStrings.FieldUsernameOrEmail
+                            @L["Auth.FieldUsernameOrEmail"]
                         </label>
                         <input id="reg-username"
                                name="username"
@@ -65,7 +69,7 @@
 
                     <div>
                         <label class="mud-typography mud-typography-caption d-block mb-1" for="reg-displayname">
-                            @AuthUiStrings.FieldDisplayName
+                            @L["Auth.FieldDisplayName"]
                         </label>
                         <input id="reg-displayname"
                                name="displayName"
@@ -78,7 +82,7 @@
 
                     <div>
                         <label class="mud-typography mud-typography-caption d-block mb-1" for="reg-password">
-                            @AuthUiStrings.FieldPassword (mind. @_minPasswordLength Zeichen)
+                            @L.Format("Auth.FieldPasswordMinHint", _minPasswordLength)
                         </label>
                         <input id="reg-password"
                                name="password"
@@ -91,7 +95,7 @@
 
                     <div>
                         <label class="mud-typography mud-typography-caption d-block mb-1" for="reg-confirm">
-                            @AuthUiStrings.FieldPasswordConfirm
+                            @L["Auth.FieldPasswordConfirm"]
                         </label>
                         <input id="reg-confirm"
                                name="confirmPassword"
@@ -105,13 +109,13 @@
                     <button type="submit"
                             class="mud-button-root mud-button mud-button-filled mud-button-filled-primary mud-button-filled-size-large mud-width-full mt-2"
                             style="width: 100%; padding: 12px; font-weight: 600;">
-                        @AuthUiStrings.RegisterButton
+                        @L["Auth.RegisterButton"]
                     </button>
                 </MudStack>
             </form>
 
             <div class="text-center mt-4">
-                <MudLink Href="/login" Typo="Typo.body2">@AuthUiStrings.BackToLoginLink</MudLink>
+                <MudLink Href="/login" Typo="Typo.body2">@L["Auth.BackToLoginLink"]</MudLink>
             </div>
         }
     </MudPaper>
@@ -153,7 +157,7 @@
                 return;
             }
 
-            _inviteErrorMessage = AuthUiStrings.InvalidInvite;
+            _inviteErrorMessage = L["Auth.InvalidInvite"];
             _canRegister = false;
             return;
         }

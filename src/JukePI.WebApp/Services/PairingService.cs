@@ -8,6 +8,8 @@ using JukePI.WebApp.Realtime;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using JukePI.Shared.Dtos;
+using JukePI.Shared.Localization;
 using JukePI.Shared.Protocol;
 
 namespace JukePI.WebApp.Services;
@@ -306,12 +308,31 @@ public sealed class PairingService : IPairingService
         var rawDeviceToken = $"jb_dev_{TokenCrypto.GenerateSecureToken(32)}";
         var tokenHash = TokenCrypto.Sha256Hex(rawDeviceToken);
 
+        var householdLocale = await db.Households
+            .AsNoTracking()
+            .Where(h => h.Id == householdId)
+            .Select(h => new { h.DefaultLanguage, h.TimeFormat })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var initialConfig = new DeviceConfigDto
+        {
+            DeviceName = cleanName
+        };
+        initialConfig.Ui.Language = SupportedLanguages.NormalizeOrFallback(
+            householdLocale?.DefaultLanguage,
+            SupportedLanguages.LegacyDefaultLanguage);
+        initialConfig.Ui.TimeFormat = LocaleTimeFormatter.NormalizeTimeFormat(
+            householdLocale?.TimeFormat,
+            TimeFormatMode.Default);
+        initialConfig.ClampAndNormalize();
+
         var device = new Device
         {
             HouseholdId = householdId,
             Name = cleanName,
             HardwareId = session.HardwareId,
             TokenHash = tokenHash,
+            DesiredConfigJson = initialConfig.ToJson(),
             IsOnline = false,
             CreatedAt = now
         };

@@ -27,7 +27,7 @@
                            VerticalAlignment="Center" />
             </Border>
 
-            <TextBlock Text="{x:Static ui:PiUiStrings.SpotifyLinkingTitle}"
+            <TextBlock Text="{Binding L[Spotify.LinkingTitle]}"
                        FontSize="28"
                        FontWeight="Bold"
                        Foreground="#FFFFFF"
@@ -54,7 +54,8 @@
             </Border>
 
             <Button Classes="touch-btn"
-                    Width="240" Height="64"
+                    MinWidth="220" Height="64"
+                    Padding="28,0"
                     CornerRadius="16"
                     Background="#2B2129"
                     BorderBrush="#A64657"
@@ -62,7 +63,7 @@
                     Foreground="#FFDCE2"
                     FontSize="20"
                     HorizontalAlignment="Center"
-                    Content="{x:Static ui:PiUiStrings.SpotifyLinkingCancelButton}"
+                    Content="{Binding L[Common.Cancel]}"
                     Command="{Binding CancelSpotifyLinkingCommand}" />
         </StackPanel>
     </Border>

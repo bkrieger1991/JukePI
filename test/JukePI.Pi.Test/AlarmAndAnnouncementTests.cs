@@ -72,8 +72,7 @@ public sealed class AlarmAndAnnouncementTests : IDisposable
     public void AnnouncementManager_CreatesValidChimeWavAndFindsPresets()
     {
         var mgr = new AnnouncementManager(
-            tempDir: Path.Combine(_tempRoot, "announce"),
-            piperDir: Path.Combine(_tempRoot, "piper"));
+            tempDir: Path.Combine(_tempRoot, "announce"));
 
         Assert.Equal(5, AnnouncementManager.DefaultPresets.Count);
         var preset = AnnouncementManager.FindPreset("ESSEN");

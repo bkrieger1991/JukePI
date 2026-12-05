@@ -5,16 +5,17 @@
 @using Microsoft.EntityFrameworkCore
 @inject IDbContextFactory<AppDbContext> DbFactory
 @inject IHouseholdContext HouseholdContext
+@inject ILocalizer L
 @inject IDeviceCommandService CommandService
 @inject IDeviceEventBus EventBus
 @inject ISnackbar Snackbar
 
-<SettingsShell SectionTitle="@DeviceSettingsUiStrings.NavBoxSettings" ActiveDeviceName="@_device?.Name">
+<SettingsShell SectionTitle="@L["Settings.NavBoxSettings"]" ActiveDeviceName="@_device?.Name">
     @if (_device is null)
     {
         <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
-            Noch keine JukePI gekoppelt. Kopple zuerst eine Box unter
-            <MudLink Href="/pair">Box koppeln</MudLink>, um Geräteeinstellungen zu bearbeiten.
+            @L["Settings.NoDeviceBeforeLink"]
+            <MudLink Href="/pair">@L["Settings.NoDeviceLinkText"]</MudLink>@L["Settings.NoDeviceAfterBox"]
         </MudAlert>
     }
     else
@@ -22,7 +23,7 @@
         @if (!_device.IsOnline)
         {
             <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mb-4">
-                „@_device.Name“ ist aktuell offline. Gespeicherte Änderungen werden automatisch synchronisiert, sobald die Box wieder online ist.
+                @L.Format("Settings.DeviceOfflineSyncNotice", _device.Name)
             </MudAlert>
         }
 
@@ -35,22 +36,22 @@
                             <MudIcon Icon="@Icons.Material.Rounded.VolumeUp" Color="Color.Primary" />
                         </CardHeaderAvatar>
                         <CardHeaderContent>
-                            <MudText Typo="Typo.h6">Lautstärke &amp; Wiedergabe</MudText>
-                            <MudText Typo="Typo.caption" Color="Color.Secondary">Gehörschutz und Bedienung</MudText>
+                            <MudText Typo="Typo.h6">@L["Settings.Box.VolumeCardTitle"]</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Settings.Box.VolumeCardSubtitle"]</MudText>
                         </CardHeaderContent>
                     </MudCardHeader>
                     <MudCardContent>
                         <MudStack Spacing="3">
                             <div>
                                 <div class="d-flex justify-space-between">
-                                    <MudText Typo="Typo.body2">Maximale Lautstärke (Gehörschutz)</MudText>
+                                    <MudText Typo="Typo.body2">@L["Settings.Box.MaxHardwareLimitLabel"]</MudText>
                                     <MudText Typo="Typo.body2" Color="Color.Primary"><strong>@_config.Volume.MaxHardwareLimit %</strong></MudText>
                                 </div>
                                 <MudSlider T="int" @bind-Value="_config.Volume.MaxHardwareLimit" Min="10" Max="100" Step="1" Color="Color.Primary" />
                             </div>
                             <div>
                                 <div class="d-flex justify-space-between">
-                                    <MudText Typo="Typo.body2">Start-Lautstärke</MudText>
+                                    <MudText Typo="Typo.body2">@L["Settings.Box.StartupVolumeLabel"]</MudText>
                                     <MudText Typo="Typo.body2"><strong>@_config.Volume.StartupVolume %</strong></MudText>
                                 </div>
                                 <MudSlider T="int" @bind-Value="_config.Volume.StartupVolume" Min="0" Max="100" Step="1" Color="Color.Secondary" />
@@ -59,7 +60,7 @@
                                 <MudItem xs="6">
                                     <MudNumericField T="int"
                                                      @bind-Value="_config.Playback.GracePeriodSeconds"
-                                                     Label="Pause nach Abnehmen der Kachel (Sek.)"
+                                                     Label="@L["Settings.Box.GracePeriodLabel"]"
                                                      Min="1"
                                                      Max="300"
                                                      Disabled="@(!_config.Ui.TilesEnabled)"
@@ -68,7 +69,7 @@
                                 <MudItem xs="6">
                                     <MudNumericField T="int"
                                                      @bind-Value="_config.Playback.SeekStepSeconds"
-                                                     Label="Sprung beim Spulen (Sek.)"
+                                                     Label="@L["Settings.Box.SeekStepLabel"]"
                                                      Min="1"
                                                      Max="120"
                                                      Variant="Variant.Outlined" />
@@ -77,9 +78,9 @@
                             <div>
                                 <MudSwitch @bind-Value="_config.Ui.TilesEnabled"
                                            Color="Color.Primary"
-                                           Label="@DeviceSettingsUiStrings.TilesEnabledSwitchLabel" />
+                                           Label="@L["Settings.Box.TilesEnabledSwitchLabel"]" />
                                 <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                    @DeviceSettingsUiStrings.TilesEnabledHelperText
+                                    @L["Settings.Box.TilesEnabledHelperText"]
                                 </MudText>
                             </div>
                         </MudStack>
@@ -95,47 +96,47 @@
                             <MudIcon Icon="@Icons.Material.Rounded.Bedtime" Color="Color.Secondary" />
                         </CardHeaderAvatar>
                         <CardHeaderContent>
-                            <MudText Typo="Typo.h6">Schlafenszeit</MudText>
-                            <MudText Typo="Typo.caption" Color="Color.Secondary">Festlegen, wann die Box genutzt werden darf</MudText>
+                            <MudText Typo="Typo.h6">@L["Settings.Box.UsageLimitsTitle"]</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Settings.Box.UsageLimitsSubtitle"]</MudText>
                         </CardHeaderContent>
                     </MudCardHeader>
                     <MudCardContent>
                         <MudStack Spacing="2">
                             <MudSwitch @bind-Value="_config.UsageLimits.Enabled"
                                        Color="Color.Secondary"
-                                       Label="Schlafenszeit aktivieren" />
+                                       Label="@L["Settings.Box.UsageLimitsEnabled"]" />
                             <MudGrid Spacing="2">
                                 <MudItem xs="6">
-                                    <MudTextField @bind-Value="_config.UsageLimits.MorningStart"
-                                                  Label="Mo–Fr ab"
-                                                  InputType="InputType.Time"
-                                                  Immediate="true"
-                                                  Disabled="@(!_config.UsageLimits.Enabled)"
-                                                  Variant="Variant.Outlined" />
+                                    <MudTimePicker Time="@ParseTimeSpan(_config.UsageLimits.MorningStart)"
+                                                   TimeChanged="@(t => _config.UsageLimits.MorningStart = FormatTimeSpan(t, _config.UsageLimits.MorningStart))"
+                                                   Label="@L["Settings.Box.MorningStart"]"
+                                                   AmPm="@HouseholdContext.Is12Hour"
+                                                   Disabled="@(!_config.UsageLimits.Enabled)"
+                                                   Variant="Variant.Outlined" />
                                 </MudItem>
                                 <MudItem xs="6">
-                                    <MudTextField @bind-Value="_config.UsageLimits.EveningEnd"
-                                                  Label="Mo–Fr bis"
-                                                  InputType="InputType.Time"
-                                                  Immediate="true"
-                                                  Disabled="@(!_config.UsageLimits.Enabled)"
-                                                  Variant="Variant.Outlined" />
+                                    <MudTimePicker Time="@ParseTimeSpan(_config.UsageLimits.EveningEnd)"
+                                                   TimeChanged="@(t => _config.UsageLimits.EveningEnd = FormatTimeSpan(t, _config.UsageLimits.EveningEnd))"
+                                                   Label="@L["Settings.Box.EveningEnd"]"
+                                                   AmPm="@HouseholdContext.Is12Hour"
+                                                   Disabled="@(!_config.UsageLimits.Enabled)"
+                                                   Variant="Variant.Outlined" />
                                 </MudItem>
                                 <MudItem xs="6">
-                                    <MudTextField @bind-Value="_config.UsageLimits.WeekendMorningStart"
-                                                  Label="Sa–So ab"
-                                                  InputType="InputType.Time"
-                                                  Immediate="true"
-                                                  Disabled="@(!_config.UsageLimits.Enabled)"
-                                                  Variant="Variant.Outlined" />
+                                    <MudTimePicker Time="@ParseTimeSpan(_config.UsageLimits.WeekendMorningStart)"
+                                                   TimeChanged="@(t => _config.UsageLimits.WeekendMorningStart = FormatTimeSpan(t, _config.UsageLimits.WeekendMorningStart))"
+                                                   Label="@L["Settings.Box.WeekendMorningStart"]"
+                                                   AmPm="@HouseholdContext.Is12Hour"
+                                                   Disabled="@(!_config.UsageLimits.Enabled)"
+                                                   Variant="Variant.Outlined" />
                                 </MudItem>
                                 <MudItem xs="6">
-                                    <MudTextField @bind-Value="_config.UsageLimits.WeekendEveningEnd"
-                                                  Label="Sa–So bis"
-                                                  InputType="InputType.Time"
-                                                  Immediate="true"
-                                                  Disabled="@(!_config.UsageLimits.Enabled)"
-                                                  Variant="Variant.Outlined" />
+                                    <MudTimePicker Time="@ParseTimeSpan(_config.UsageLimits.WeekendEveningEnd)"
+                                                   TimeChanged="@(t => _config.UsageLimits.WeekendEveningEnd = FormatTimeSpan(t, _config.UsageLimits.WeekendEveningEnd))"
+                                                   Label="@L["Settings.Box.WeekendEveningEnd"]"
+                                                   AmPm="@HouseholdContext.Is12Hour"
+                                                   Disabled="@(!_config.UsageLimits.Enabled)"
+                                                   Variant="Variant.Outlined" />
                                 </MudItem>
                             </MudGrid>
                         </MudStack>
@@ -151,39 +152,61 @@
                             <MudIcon Icon="@Icons.Material.Rounded.DisplaySettings" Color="Color.Info" />
                         </CardHeaderAvatar>
                         <CardHeaderContent>
-                            <MudText Typo="Typo.h6">Bildschirm</MudText>
-                            <MudText Typo="Typo.caption" Color="Color.Secondary">Ruhemodus, Farben und Hintergrund-Zeiten</MudText>
+                            <MudText Typo="Typo.h6">@L["Settings.Box.DisplayAndLocaleTitle"]</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Settings.Box.DisplayAndLocaleSubtitle"]</MudText>
                         </CardHeaderContent>
                     </MudCardHeader>
                     <MudCardContent>
                         <MudStack Spacing="2">
+                            <MudGrid Spacing="2">
+                                <MudItem xs="6">
+                                    <MudSelect T="string"
+                                               @bind-Value="_config.Ui.Language"
+                                               Label="@L["Settings.Box.LanguageLabel"]"
+                                               Variant="Variant.Outlined">
+                                        @foreach (var lang in SupportedLanguages.All)
+                                        {
+                                            <MudSelectItem T="string" Value="@lang.Code">@lang.NativeName (@lang.Code.ToUpperInvariant())</MudSelectItem>
+                                        }
+                                    </MudSelect>
+                                </MudItem>
+                                <MudItem xs="6">
+                                    <MudSelect T="string"
+                                               @bind-Value="_config.Ui.TimeFormat"
+                                               Label="@L["Settings.Box.TimeFormatLabel"]"
+                                               Variant="Variant.Outlined">
+                                        <MudSelectItem T="string" Value="@TimeFormatMode.Hour24">@L["Common.TimeFormat24h"]</MudSelectItem>
+                                        <MudSelectItem T="string" Value="@TimeFormatMode.Hour12">@L["Common.TimeFormat12h"]</MudSelectItem>
+                                    </MudSelect>
+                                </MudItem>
+                            </MudGrid>
                             <MudSwitch @bind-Value="_config.Display.SleepModeEnabled"
                                        Color="Color.Primary"
-                                       Label="Bildschirm automatisch abdunkeln" />
+                                       Label="@L["Settings.Box.SleepModeEnabled"]" />
                             <MudSwitch @bind-Value="_config.Display.AmbientUiEnabled"
                                        Color="Color.Primary"
-                                       Label="Farbiger Hintergrund passend zum Cover" />
+                                       Label="@L["Settings.Box.AmbientUiEnabled"]" />
                             <MudNumericField T="int"
                                              @bind-Value="_config.Display.IdleTimeoutSeconds"
-                                             Label="Abdunkeln nach Inaktivität (Sek.)"
+                                             Label="@L["Settings.Box.IdleTimeoutLabel"]"
                                              Min="10"
                                              Max="3600"
                                              Disabled="@(!_config.Display.SleepModeEnabled)"
                                              Variant="Variant.Outlined" />
                             <MudGrid Spacing="2">
                                 <MudItem xs="6">
-                                    <MudTextField @bind-Value="_config.Display.DayMascotStart"
-                                                  Label="Tag-Hintergrund ab"
-                                                  InputType="InputType.Time"
-                                                  Immediate="true"
-                                                  Variant="Variant.Outlined" />
+                                    <MudTimePicker Time="@ParseTimeSpan(_config.Display.DayMascotStart)"
+                                                   TimeChanged="@(t => _config.Display.DayMascotStart = FormatTimeSpan(t, _config.Display.DayMascotStart))"
+                                                   Label="@L["Settings.Box.DayMascotStart"]"
+                                                   AmPm="@HouseholdContext.Is12Hour"
+                                                   Variant="Variant.Outlined" />
                                 </MudItem>
                                 <MudItem xs="6">
-                                    <MudTextField @bind-Value="_config.Display.DayMascotEnd"
-                                                  Label="Tag-Hintergrund bis"
-                                                  InputType="InputType.Time"
-                                                  Immediate="true"
-                                                  Variant="Variant.Outlined" />
+                                    <MudTimePicker Time="@ParseTimeSpan(_config.Display.DayMascotEnd)"
+                                                   TimeChanged="@(t => _config.Display.DayMascotEnd = FormatTimeSpan(t, _config.Display.DayMascotEnd))"
+                                                   Label="@L["Settings.Box.DayMascotEnd"]"
+                                                   AmPm="@HouseholdContext.Is12Hour"
+                                                   Variant="Variant.Outlined" />
                                 </MudItem>
                             </MudGrid>
                         </MudStack>
@@ -199,20 +222,20 @@
                             <MudIcon Icon="@Icons.Material.Rounded.Radio" Color="Color.Tertiary" />
                         </CardHeaderAvatar>
                         <CardHeaderContent>
-                            <MudText Typo="Typo.h6">Webradio</MudText>
-                            <MudText Typo="Typo.caption" Color="Color.Secondary">Verbindung und Wiederverbinden</MudText>
+                            <MudText Typo="Typo.h6">@L["Settings.Box.RadioCardTitle"]</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Settings.Box.RadioCardSubtitle"]</MudText>
                         </CardHeaderContent>
                     </MudCardHeader>
                     <MudCardContent>
                         <MudStack Spacing="2">
                             <MudSwitch @bind-Value="_config.Radio.Enabled"
                                        Color="Color.Tertiary"
-                                       Label="Webradio erlauben" />
+                                       Label="@L["Settings.Box.RadioEnabled"]" />
                             <MudGrid Spacing="2">
                                 <MudItem xs="4">
                                     <MudNumericField T="int"
                                                      @bind-Value="_config.Radio.ReconnectAttempts"
-                                                     Label="Verbindungsversuche"
+                                                     Label="@L["Settings.Box.RadioReconnectAttempts"]"
                                                      Min="0"
                                                      Max="10"
                                                      Variant="Variant.Outlined" />
@@ -220,7 +243,7 @@
                                 <MudItem xs="4">
                                     <MudNumericField T="int"
                                                      @bind-Value="_config.Radio.ReconnectDelaySeconds"
-                                                     Label="Wartezeit (Sek.)"
+                                                     Label="@L["Settings.Box.RadioReconnectDelay"]"
                                                      Min="1"
                                                      Max="30"
                                                      Variant="Variant.Outlined" />
@@ -228,7 +251,7 @@
                                 <MudItem xs="4">
                                     <MudNumericField T="int"
                                                      @bind-Value="_config.Radio.ConnectTimeoutSeconds"
-                                                     Label="Zeitlimit (Sek.)"
+                                                     Label="@L["Settings.Box.RadioConnectTimeout"]"
                                                      Min="2"
                                                      Max="60"
                                                      Variant="Variant.Outlined" />
@@ -239,7 +262,7 @@
                 </MudCard>
             </MudItem>
 
-            @* Durchsagen & Sprachausgabe *@
+            @* Durchsagen *@
             <MudItem xs="12" md="6">
                 <MudCard Elevation="0" Style="border: 1px solid #2E374A; height: 100%;">
                     <MudCardHeader>
@@ -247,23 +270,23 @@
                             <MudIcon Icon="@Icons.Material.Rounded.RecordVoiceOver" Color="Color.Warning" />
                         </CardHeaderAvatar>
                         <CardHeaderContent>
-                            <MudText Typo="Typo.h6">Durchsagen &amp; Sprachausgabe</MudText>
-                            <MudText Typo="Typo.caption" Color="Color.Secondary">Stimme, Lautstärke und Gong</MudText>
+                            <MudText Typo="Typo.h6">@L["Settings.Box.AnnouncementsTitle"]</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Settings.Box.AnnouncementsSubtitle"]</MudText>
                         </CardHeaderContent>
                     </MudCardHeader>
                     <MudCardContent>
                         <MudStack Spacing="2">
                             <MudSwitch @bind-Value="_config.Announcement.Enabled"
                                        Color="Color.Warning"
-                                       Label="Durchsagen erlauben" />
+                                       Label="@L["Settings.Box.AnnouncementsEnabled"]" />
                             <MudSwitch @bind-Value="_config.Announcement.ChimeEnabled"
                                        Color="Color.Primary"
-                                       Label="Gong vor Durchsagen abspielen" />
+                                       Label="@L["Settings.Box.ChimeEnabled"]" />
                             <MudGrid Spacing="2">
                                 <MudItem xs="6">
                                     <MudNumericField T="int"
                                                      @bind-Value="_config.Announcement.MinVolume"
-                                                     Label="Mindest-Lautstärke (%)"
+                                                     Label="@L["Settings.Box.MinVolumeLabel"]"
                                                      Min="0"
                                                      Max="100"
                                                      Variant="Variant.Outlined" />
@@ -271,32 +294,12 @@
                                 <MudItem xs="6">
                                     <MudNumericField T="int"
                                                      @bind-Value="_config.Announcement.DisplayHoldSeconds"
-                                                     Label="Anzeigedauer (Sek.)"
+                                                     Label="@L["Settings.Box.DisplayHoldSecondsLabel"]"
                                                      Min="1"
                                                      Max="60"
                                                      Variant="Variant.Outlined" />
                                 </MudItem>
                             </MudGrid>
-                            <MudSelect T="string"
-                                       @bind-Value="_config.Announcement.TtsEngine"
-                                       Label="Sprachausgabe"
-                                       Variant="Variant.Outlined">
-                                <MudSelectItem T="string" Value="@("chime_only")">Nur Gong (Standard, ohne Vorlesen)</MudSelectItem>
-                                <MudSelectItem T="string" Value="@("piper")">Natürliche Stimme (Piper – wird bei Bedarf automatisch installiert)</MudSelectItem>
-                                <MudSelectItem T="string" Value="@("auto")">Automatisch (verfügbare Stimme)</MudSelectItem>
-                                <MudSelectItem T="string" Value="@("pico2wave")">Standardstimme (Pico2Wave)</MudSelectItem>
-                                <MudSelectItem T="string" Value="@("espeak-ng")">Einfache Stimme (eSpeak)</MudSelectItem>
-                            </MudSelect>
-                            <MudTextField @bind-Value="_config.Announcement.PiperModel"
-                                          Label="Stimmdatei (optional)"
-                                          Variant="Variant.Outlined" />
-                            <div>
-                                <div class="d-flex justify-space-between">
-                                    <MudText Typo="Typo.body2">Sprechgeschwindigkeit</MudText>
-                                    <MudText Typo="Typo.body2"><strong>@_config.Announcement.PiperLengthScale.ToString("0.00")</strong></MudText>
-                                </div>
-                                <MudSlider T="double" @bind-Value="_config.Announcement.PiperLengthScale" Min="0.5" Max="2.0" Step="0.05" Color="Color.Warning" />
-                            </div>
                         </MudStack>
                     </MudCardContent>
                 </MudCard>
@@ -310,29 +313,29 @@
                             <MudIcon Icon="@Icons.Material.Rounded.GraphicEq" Color="Color.Primary" />
                         </CardHeaderAvatar>
                         <CardHeaderContent>
-                            <MudText Typo="Typo.h6">Lautstärkeausgleich &amp; Übertragung</MudText>
-                            <MudText Typo="Typo.caption" Color="Color.Secondary">Gleichmäßige Lautstärke und Verbindungseinstellungen</MudText>
+                            <MudText Typo="Typo.h6">@L["Settings.Box.NormalizationCardTitle"]</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Settings.Box.NormalizationCardSubtitle"]</MudText>
                         </CardHeaderContent>
                     </MudCardHeader>
                     <MudCardContent>
                         <MudStack Spacing="2">
                             <MudSwitch @bind-Value="_config.AudioNormalization.Enabled"
                                        Color="Color.Primary"
-                                       Label="Automatischer Lautstärkeausgleich" />
+                                       Label="@L["Settings.Box.NormalizationEnabled"]" />
                             <MudGrid Spacing="2">
                                 <MudItem xs="6">
                                     <MudSelect T="string"
                                                @bind-Value="_config.AudioNormalization.Mode"
-                                               Label="Modus"
+                                               Label="@L["Settings.Box.NormalizationModeLabel"]"
                                                Variant="Variant.Outlined">
-                                        <MudSelectItem T="string" Value="@("album")">Pro Album (empfohlen)</MudSelectItem>
-                                        <MudSelectItem T="string" Value="@("track")">Pro Titel</MudSelectItem>
+                                        <MudSelectItem T="string" Value="@("album")">@L["Settings.Box.NormalizationModeAlbum"]</MudSelectItem>
+                                        <MudSelectItem T="string" Value="@("track")">@L["Settings.Box.NormalizationModeTrack"]</MudSelectItem>
                                     </MudSelect>
                                 </MudItem>
                                 <MudItem xs="6">
                                     <MudNumericField T="double"
                                                      @bind-Value="_config.AudioNormalization.TargetLufs"
-                                                     Label="Ziel-Lautstärke (LUFS)"
+                                                     Label="@L["Settings.Box.TargetLufsLabel"]"
                                                      Min="-30"
                                                      Max="-8"
                                                      Step="0.5"
@@ -341,7 +344,7 @@
                                 <MudItem xs="6">
                                     <MudNumericField T="double"
                                                      @bind-Value="_config.AudioNormalization.PreampDb"
-                                                     Label="Grundlautstärke (dB)"
+                                                     Label="@L["Settings.Box.PreampDbLabel"]"
                                                      Min="-15"
                                                      Max="15"
                                                      Step="0.5"
@@ -350,7 +353,7 @@
                                 <MudItem xs="6">
                                     <MudNumericField T="double"
                                                      @bind-Value="_config.AudioNormalization.UntaggedFallbackDb"
-                                                     Label="Standard-Anpassung (dB)"
+                                                     Label="@L["Settings.Box.UntaggedFallbackDbLabel"]"
                                                      Min="-15"
                                                      Max="15"
                                                      Step="0.5"
@@ -359,12 +362,12 @@
                             </MudGrid>
                             <MudSwitch @bind-Value="_config.AudioNormalization.RadioLevelingEnabled"
                                        Color="Color.Primary"
-                                       Label="Webradio-Lautstärke anpassen" />
+                                       Label="@L["Settings.Box.RadioLevelingEnabled"]" />
                             <MudGrid Spacing="2">
                                 <MudItem xs="6">
                                     <MudNumericField T="double"
                                                      @bind-Value="_config.AudioNormalization.RadioGainDb"
-                                                     Label="Webradio-Anpassung (dB)"
+                                                     Label="@L["Settings.Box.RadioGainDbLabel"]"
                                                      Min="-15"
                                                      Max="6"
                                                      Step="0.5"
@@ -373,17 +376,17 @@
                                 <MudItem xs="6" Class="d-flex align-center">
                                     <MudSwitch @bind-Value="_config.AudioNormalization.PreventClipping"
                                                Color="Color.Primary"
-                                               Label="Übersteuern verhindern" />
+                                               Label="@L["Settings.Box.PreventClipping"]" />
                                 </MudItem>
                             </MudGrid>
 
                             <MudDivider Class="my-2" />
-                            <MudText Typo="Typo.subtitle2">Verbindung &amp; Speicher der Box</MudText>
+                            <MudText Typo="Typo.subtitle2">@L["Settings.Box.CloudSectionHeading"]</MudText>
                             <MudGrid Spacing="2">
                                 <MudItem xs="4">
                                     <MudNumericField T="int"
                                                      @bind-Value="_config.Cloud.HeartbeatIntervalSeconds"
-                                                     Label="Status-Intervall (Sek.)"
+                                                     Label="@L["Settings.Box.HeartbeatIntervalLabel"]"
                                                      Min="5"
                                                      Max="300"
                                                      Variant="Variant.Outlined" />
@@ -391,7 +394,7 @@
                                 <MudItem xs="4">
                                     <MudNumericField T="int"
                                                      @bind-Value="_config.Cloud.MaxDownloadRateKbps"
-                                                     Label="Max. Tempo in KB/s (0 = unbegrenzt)"
+                                                     Label="@L["Settings.Box.MaxDownloadRateLabel"]"
                                                      Min="0"
                                                      Max="100000"
                                                      Variant="Variant.Outlined" />
@@ -399,7 +402,7 @@
                                 <MudItem xs="4">
                                     <MudNumericField T="int"
                                                      @bind-Value="_config.Cloud.MinFreeDiskMb"
-                                                     Label="Freier Mindestspeicher (MB)"
+                                                     Label="@L["Settings.Box.MinFreeDiskLabel"]"
                                                      Min="50"
                                                      Max="50000"
                                                      Variant="Variant.Outlined" />
@@ -415,7 +418,7 @@
                 <MudCard Outlined="true" Class="jb-card-flat">
                     <MudCardHeader>
                         <CardHeaderContent>
-                            <MudText Typo="Typo.h6">@DeviceSettingsUiStrings.RfidCardTitle</MudText>
+                            <MudText Typo="Typo.h6">@L["Settings.Box.RfidCardTitle"]</MudText>
                         </CardHeaderContent>
                     </MudCardHeader>
                     <MudCardContent>
@@ -423,31 +426,31 @@
                             <MudItem xs="12" sm="6" md="4">
                                 <MudSelect T="string"
                                            @bind-Value="_config.Rfid.Reader"
-                                           Label="@DeviceSettingsUiStrings.RfidReaderLabel"
+                                           Label="@L["Settings.Box.RfidReaderLabel"]"
                                            Variant="Variant.Outlined">
-                                    <MudSelectItem T="string" Value="@("auto")">@DeviceSettingsUiStrings.RfidReaderAuto</MudSelectItem>
-                                    <MudSelectItem T="string" Value="@("rc522")">@DeviceSettingsUiStrings.RfidReaderRc522</MudSelectItem>
-                                    <MudSelectItem T="string" Value="@("usb-hid")">@DeviceSettingsUiStrings.RfidReaderUsbHid</MudSelectItem>
-                                    <MudSelectItem T="string" Value="@("usb-serial")">@DeviceSettingsUiStrings.RfidReaderUsbSerial</MudSelectItem>
-                                    <MudSelectItem T="string" Value="@("simulated")">@DeviceSettingsUiStrings.RfidReaderSimulated</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@("auto")">@L["Settings.Box.RfidReaderAuto"]</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@("rc522")">@L["Settings.Box.RfidReaderRc522"]</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@("usb-hid")">@L["Settings.Box.RfidReaderUsbHid"]</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@("usb-serial")">@L["Settings.Box.RfidReaderUsbSerial"]</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@("simulated")">@L["Settings.Box.RfidReaderSimulated"]</MudSelectItem>
                                 </MudSelect>
                             </MudItem>
                             <MudItem xs="12" sm="6" md="4">
                                 <MudSelect T="string"
                                            @bind-Value="_config.Rfid.UidFormat"
-                                           Label="@DeviceSettingsUiStrings.RfidUidFormatLabel"
+                                           Label="@L["Settings.Box.RfidUidFormatLabel"]"
                                            Variant="Variant.Outlined">
-                                    <MudSelectItem T="string" Value="@("auto")">@DeviceSettingsUiStrings.RfidUidFormatAuto</MudSelectItem>
-                                    <MudSelectItem T="string" Value="@("hex")">@DeviceSettingsUiStrings.RfidUidFormatHex</MudSelectItem>
-                                    <MudSelectItem T="string" Value="@("reverse_hex")">@DeviceSettingsUiStrings.RfidUidFormatReverseHex</MudSelectItem>
-                                    <MudSelectItem T="string" Value="@("decimal")">@DeviceSettingsUiStrings.RfidUidFormatDecimal</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@("auto")">@L["Settings.Box.RfidUidFormatAuto"]</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@("hex")">@L["Settings.Box.RfidUidFormatHex"]</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@("reverse_hex")">@L["Settings.Box.RfidUidFormatReverseHex"]</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@("decimal")">@L["Settings.Box.RfidUidFormatDecimal"]</MudSelectItem>
                                 </MudSelect>
                             </MudItem>
                             <MudItem xs="12" sm="6" md="4">
                                 <MudNumericField T="double"
                                                  @bind-Value="_config.Rfid.RemovalTimeoutSeconds"
-                                                 Label="@DeviceSettingsUiStrings.RfidRemovalTimeoutLabel"
-                                                 HelperText="@DeviceSettingsUiStrings.RfidRemovalTimeoutHelper"
+                                                 Label="@L["Settings.Box.RfidRemovalTimeoutLabel"]"
+                                                 HelperText="@L["Settings.Box.RfidRemovalTimeoutHelper"]"
                                                  Min="0"
                                                  Max="3600"
                                                  Step="1"
@@ -456,15 +459,15 @@
                             <MudItem xs="12" md="6">
                                 <MudTextField T="string"
                                               @bind-Value="_config.Rfid.DevicePath"
-                                              Label="@DeviceSettingsUiStrings.RfidDevicePathLabel"
-                                              HelperText="@DeviceSettingsUiStrings.RfidDevicePathHelper"
+                                              Label="@L["Settings.Box.RfidDevicePathLabel"]"
+                                              HelperText="@L["Settings.Box.RfidDevicePathHelper"]"
                                               Clearable="true"
                                               Variant="Variant.Outlined" />
                             </MudItem>
                             <MudItem xs="6" md="2">
                                 <MudTextField T="string"
                                               @bind-Value="_config.Rfid.VendorId"
-                                              Label="@DeviceSettingsUiStrings.RfidVendorIdLabel"
+                                              Label="@L["Settings.Box.RfidVendorIdLabel"]"
                                               Placeholder="08ff"
                                               Clearable="true"
                                               Variant="Variant.Outlined" />
@@ -472,7 +475,7 @@
                             <MudItem xs="6" md="2">
                                 <MudTextField T="string"
                                               @bind-Value="_config.Rfid.ProductId"
-                                              Label="@DeviceSettingsUiStrings.RfidProductIdLabel"
+                                              Label="@L["Settings.Box.RfidProductIdLabel"]"
                                               Placeholder="0009"
                                               Clearable="true"
                                               Variant="Variant.Outlined" />
@@ -480,7 +483,7 @@
                             <MudItem xs="12" md="2">
                                 <MudNumericField T="int"
                                                  @bind-Value="_config.Rfid.BaudRate"
-                                                 Label="@DeviceSettingsUiStrings.RfidBaudRateLabel"
+                                                 Label="@L["Settings.Box.RfidBaudRateLabel"]"
                                                  Min="1200"
                                                  Max="921600"
                                                  Disabled="@(_config.Rfid.Reader is not ("auto" or "usb-serial"))"
@@ -499,7 +502,7 @@
                        StartIcon="@Icons.Material.Rounded.Save"
                        Disabled="_savingConfig"
                        OnClick="SaveConfigAsync">
-                @(_savingConfig ? "Wird gespeichert …" : "Einstellungen speichern")
+                @(_savingConfig ? L["Settings.SavingSettings"] : L["Settings.SaveSettingsButton"])
             </MudButton>
         </div>
     }
@@ -596,6 +599,21 @@
             StateHasChanged();
         });
     }
+
+    private static TimeSpan? ParseTimeSpan(string? hhmm)
+    {
+        if (!string.IsNullOrWhiteSpace(hhmm) &&
+            TimeOnly.TryParseExact(hhmm.Trim(), "HH:mm", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var t))
+        {
+            return t.ToTimeSpan();
+        }
+        return null;
+    }
+
+    private static string FormatTimeSpan(TimeSpan? time, string fallback)
+        => time.HasValue
+            ? TimeOnly.FromTimeSpan(time.Value).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)
+            : fallback;
 
     public void Dispose()
     {

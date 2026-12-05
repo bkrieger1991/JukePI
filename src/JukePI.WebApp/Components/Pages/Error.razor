@@ -1,17 +1,18 @@
 @page "/Error"
 @attribute [AllowAnonymous]
+@inject ILocalizer L
 
-<PageTitle>Fehler – JukePI</PageTitle>
+<PageTitle>@L["ErrorPage.PageTitle"]</PageTitle>
 
 <MudContainer MaxWidth="MaxWidth.Small" Class="py-12">
     <MudPaper Class="pa-8 text-center" Elevation="2" Style="border: 1px solid #2E374A;">
         <MudIcon Icon="@Icons.Material.Rounded.ErrorOutline" Size="Size.Large" Color="Color.Error" Class="mb-3" />
-        <MudText Typo="Typo.h5" Class="mb-2">Ein Fehler ist aufgetreten</MudText>
+        <MudText Typo="Typo.h5" Class="mb-2">@L["ErrorPage.Heading"]</MudText>
         <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-6">
-            Etwas ist schiefgelaufen. Bitte versuche es noch einmal.
+            @L["ErrorPage.Message"]
         </MudText>
         <MudButton Href="/" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Rounded.Home">
-            Zur Übersicht
+            @L["Pair.GoToDashboard"]
         </MudButton>
     </MudPaper>
 </MudContainer>

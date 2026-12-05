@@ -40,7 +40,6 @@ require_path() {
 require_path "src/JukePI.Pi/JukePI.Pi.csproj"
 require_path "assets"
 require_path "alarms"
-require_path "scripts/setup_piper.sh"
 require_path "scripts/uninstall.sh"
 require_path "jukepi-install.sh"
 require_path "config.json"
@@ -72,15 +71,11 @@ if [[ -z "$SOFTWARE_VERSION" ]]; then
 fi
 printf '%s\n' "$SOFTWARE_VERSION" > "$STAGE_DIR/bin/version.txt"
 
-# Strip any accidentally bundled Piper ONNX models to keep OTA/setup bundle lightweight
-find "$STAGE_DIR/bin/assets" -type f \( -name "*.onnx" -o -name "*.onnx.json" \) -delete
-
 cp -a "$REPO_ROOT/alarms/." "$STAGE_DIR/alarms/"
-cp "$REPO_ROOT/scripts/setup_piper.sh" "$STAGE_DIR/scripts/setup_piper.sh"
 cp "$REPO_ROOT/scripts/uninstall.sh" "$STAGE_DIR/scripts/uninstall.sh"
 cp "$REPO_ROOT/jukepi-install.sh" "$STAGE_DIR/jukepi-install.sh"
 
-for sh_file in "$STAGE_DIR/jukepi-install.sh" "$STAGE_DIR/scripts/setup_piper.sh" "$STAGE_DIR/scripts/uninstall.sh"; do
+for sh_file in "$STAGE_DIR/jukepi-install.sh" "$STAGE_DIR/scripts/uninstall.sh"; do
     normalize_lf "$sh_file"
     chmod 0755 "$sh_file"
 done

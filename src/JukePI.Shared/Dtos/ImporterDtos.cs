@@ -74,7 +74,9 @@ public sealed class ImporterMeResponse
         string householdName,
         string tokenName,
         CloudQuotaDto quota,
-        List<CloudDeviceDto> devices)
+        List<CloudDeviceDto> devices,
+        string language = "de",
+        string timeFormat = "24h")
     {
         Ok = ok;
         HouseholdId = householdId;
@@ -82,6 +84,8 @@ public sealed class ImporterMeResponse
         TokenName = tokenName;
         Quota = quota;
         Devices = devices;
+        Language = language;
+        TimeFormat = timeFormat;
     }
 
     [JsonPropertyName("ok")]
@@ -95,6 +99,12 @@ public sealed class ImporterMeResponse
 
     [JsonPropertyName("token_name")]
     public string TokenName { get; set; } = string.Empty;
+
+    [JsonPropertyName("language")]
+    public string Language { get; set; } = "de";
+
+    [JsonPropertyName("time_format")]
+    public string TimeFormat { get; set; } = "24h";
 
     [JsonPropertyName("quota")]
     public CloudQuotaDto Quota { get; set; } = new();

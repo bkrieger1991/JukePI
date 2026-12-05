@@ -121,6 +121,8 @@ public sealed partial class StateMachine
     public AnnouncementManager AnnouncementManager { get; }
     public ISleepTimerService SleepTimerService { get; }
     public ISleepTrainerScheduler SleepTrainerScheduler { get; }
+    public UI.PiTranslationSource Translations { get; }
+    private readonly bool _ownsTranslations;
 
     private IPlaybackBackend ActivePlaybackBackend
         => (CurrentAlbum is { IsSpotify: true } && SpotifyBackend is not null)
@@ -164,7 +166,8 @@ public sealed partial class StateMachine
         AnnouncementManager? announcementManager = null,
         ISleepTimerService? sleepTimerService = null,
         ISleepTrainerScheduler? sleepTrainerScheduler = null,
-        ISpotifyPlaybackBackend? spotifyBackend = null)
+        ISpotifyPlaybackBackend? spotifyBackend = null,
+        UI.PiTranslationSource? translations = null)
     {
         ConfigManager = configManager;
         LibraryScanner = libraryScanner;
@@ -175,7 +178,9 @@ public sealed partial class StateMachine
         AlarmManager = alarmManager ?? new AlarmManager(
             Path.Combine(Path.GetDirectoryName(Path.GetFullPath(configManager.ConfigPath)) ?? ".", "alarms.json"),
             PiPaths.ResolveAlarmsDir());
-        AnnouncementManager = announcementManager ?? new AnnouncementManager();
+        _ownsTranslations = translations is null;
+        Translations = translations ?? new UI.PiTranslationSource(configManager);
+        AnnouncementManager = announcementManager ?? new AnnouncementManager(localizer: Translations);
         SleepTimerService = sleepTimerService ?? new SleepTimerService();
         SleepTrainerScheduler = sleepTrainerScheduler ?? new SleepTrainerScheduler();
 
@@ -855,7 +860,7 @@ public sealed partial class StateMachine
                     {
                         IsPlaying = false;
                         RadioState = "error";
-                        ErrorMessage = "Webradio ist gerade ausgeschaltet.";
+                        ErrorMessage = Translations["Error.RadioDisabled"];
                         return;
                     }
                     if (!IsPlaying)
@@ -870,13 +875,13 @@ public sealed partial class StateMachine
                     if (!cfg.Spotify.Enabled)
                     {
                         IsPlaying = false;
-                        ErrorMessage = UI.PiUiStrings.SpotifyDisabledError;
+                        ErrorMessage = Translations["Error.SpotifyDisabled"];
                         return;
                     }
                     if (SpotifyBackend is null || !SpotifyBackend.IsLinked)
                     {
                         IsPlaying = false;
-                        ErrorMessage = UI.PiUiStrings.SpotifyNotLinkedError;
+                        ErrorMessage = Translations["Error.SpotifyNotLinked"];
                         return;
                     }
                     if (!IsPlaying)
@@ -891,7 +896,7 @@ public sealed partial class StateMachine
                         else if (!SpotifyBackend.LoadSpotifyContext(CurrentAlbum.SpotifyUri ?? string.Empty))
                         {
                             IsPlaying = false;
-                            ErrorMessage = SpotifyBackend.LastErrorMessage ?? UI.PiUiStrings.SpotifyOfflineError;
+                            ErrorMessage = SpotifyBackend.LastErrorMessage ?? Translations["Error.SpotifyOffline"];
                             return;
                         }
                         IsPlaying = true;
@@ -980,7 +985,7 @@ public sealed partial class StateMachine
             TagRemovedTime = currentTime;
             _graceExpiredCommitted = false;
             _sleepTimerPausedTagId = null;
-            if (ErrorMessage == "Webradio ist gerade ausgeschaltet.")
+            if (ErrorMessage == Translations["Error.RadioDisabled"])
                 ErrorMessage = null;
 
             if (_announcement is not null || _activeAlarm is not null)
@@ -1163,7 +1168,7 @@ public sealed partial class StateMachine
             {
                 if (IsPlaying) PauseAndSavePosition(currentTime);
                 RadioState = "error";
-                ErrorMessage = "Webradio ist gerade ausgeschaltet.";
+                ErrorMessage = Translations["Error.RadioDisabled"];
                 DisplayManager.Update(isActivePlayback: false, currentTime);
                 return;
             }
@@ -1185,7 +1190,7 @@ public sealed partial class StateMachine
             {
                 if (IsPlaying) PauseAndSavePosition(currentTime);
                 SpotifyBackend?.Stop();
-                ErrorMessage = UI.PiUiStrings.SpotifyDisabledError;
+                ErrorMessage = Translations["Error.SpotifyDisabled"];
                 DisplayManager.Update(isActivePlayback: false, currentTime);
                 MaybeEmitStatusSnapshot(currentTime);
                 return;
@@ -1243,7 +1248,7 @@ public sealed partial class StateMachine
             if ((!TagPresent && !IsBrowsePlayback) || CurrentAlbum is not { IsRadio: true } || IsBedtime(currentTime)) return;
             if (!ConfigManager.GetConfig().Radio.Enabled)
             {
-                ErrorMessage = "Webradio ist gerade ausgeschaltet.";
+                ErrorMessage = Translations["Error.RadioDisabled"];
                 return;
             }
             _sleepTimerPausedTagId = null;
@@ -1272,7 +1277,7 @@ public sealed partial class StateMachine
                 {
                     if (!ConfigManager.GetConfig().Radio.Enabled)
                     {
-                        ErrorMessage = "Webradio ist gerade ausgeschaltet.";
+                        ErrorMessage = Translations["Error.RadioDisabled"];
                         return;
                     }
                     _sleepTimerPausedTagId = null;
@@ -1300,12 +1305,12 @@ public sealed partial class StateMachine
                     var cfg = ConfigManager.GetConfig();
                     if (!cfg.Spotify.Enabled)
                     {
-                        ErrorMessage = UI.PiUiStrings.SpotifyDisabledError;
+                        ErrorMessage = Translations["Error.SpotifyDisabled"];
                         return;
                     }
                     if (SpotifyBackend is null || !SpotifyBackend.IsLinked)
                     {
-                        ErrorMessage = UI.PiUiStrings.SpotifyNotLinkedError;
+                        ErrorMessage = Translations["Error.SpotifyNotLinked"];
                         return;
                     }
                     _sleepTimerPausedTagId = null;
@@ -1321,7 +1326,7 @@ public sealed partial class StateMachine
                     }
                     else if (!SpotifyBackend.LoadSpotifyContext(CurrentAlbum.SpotifyUri ?? string.Empty))
                     {
-                        ErrorMessage = SpotifyBackend.LastErrorMessage ?? UI.PiUiStrings.SpotifyOfflineError;
+                        ErrorMessage = SpotifyBackend.LastErrorMessage ?? Translations["Error.SpotifyOffline"];
                         return;
                     }
                     IsPlaying = true;
@@ -1380,7 +1385,7 @@ public sealed partial class StateMachine
             {
                 if (!ConfigManager.GetConfig().Radio.Enabled)
                 {
-                    ErrorMessage = "Webradio ist gerade ausgeschaltet.";
+                    ErrorMessage = Translations["Error.RadioDisabled"];
                     return false;
                 }
                 if (album.Stations.Count == 0) return false;
@@ -1752,6 +1757,8 @@ public sealed partial class StateMachine
                 StatisticsManager.EndAlbumSession(currentTime, SavedTimePos, Duration);
             }
             SpotifyBackend?.StopBackend();
+            if (_ownsTranslations)
+                Translations.Dispose();
         }
     }
 
@@ -1826,7 +1833,7 @@ public sealed partial class StateMachine
             if (!cfg.Spotify.Enabled)
             {
                 IsPlaying = false;
-                ErrorMessage = UI.PiUiStrings.SpotifyDisabledError;
+                ErrorMessage = Translations["Error.SpotifyDisabled"];
                 TrackArtist = album.Interpret;
                 TrackTitle = album.Titel;
                 TrackAlbum = album.Titel;
@@ -1836,7 +1843,7 @@ public sealed partial class StateMachine
             if (SpotifyBackend is null || !SpotifyBackend.IsLinked)
             {
                 IsPlaying = false;
-                ErrorMessage = UI.PiUiStrings.SpotifyNotLinkedError;
+                ErrorMessage = Translations["Error.SpotifyNotLinked"];
                 TrackArtist = album.Interpret;
                 TrackTitle = album.Titel;
                 TrackAlbum = album.Titel;
@@ -1854,7 +1861,7 @@ public sealed partial class StateMachine
             if (!SpotifyBackend.LoadSpotifyContext(album.SpotifyUri ?? string.Empty))
             {
                 IsPlaying = false;
-                ErrorMessage = SpotifyBackend.LastErrorMessage ?? UI.PiUiStrings.SpotifyOfflineError;
+                ErrorMessage = SpotifyBackend.LastErrorMessage ?? Translations["Error.SpotifyOffline"];
                 return false;
             }
 
@@ -1880,7 +1887,7 @@ public sealed partial class StateMachine
                 PlaybackBackend.Stop();
                 IsPlaying = false;
                 RadioState = "error";
-                ErrorMessage = "Webradio ist gerade ausgeschaltet.";
+                ErrorMessage = Translations["Error.RadioDisabled"];
                 TrackArtist = album.Interpret;
                 TrackTitle = album.Titel;
                 TrackAlbum = album.Titel;
@@ -1951,7 +1958,7 @@ public sealed partial class StateMachine
         if (stations.Count == 0)
         {
             RadioState = "error";
-            RadioErrorMessage = "Kein gültiger Livestream hinterlegt.";
+            RadioErrorMessage = Translations["Error.RadioNoStream"];
             IsPlaying = false;
             return;
         }
@@ -1986,7 +1993,7 @@ public sealed partial class StateMachine
         else
         {
             RadioState = "error";
-            RadioErrorMessage = "Ungültige Stream-Adresse.";
+            RadioErrorMessage = Translations["Error.RadioInvalidUrl"];
             IsPlaying = false;
         }
     }
@@ -2026,7 +2033,7 @@ public sealed partial class StateMachine
                     PlaybackBackend.Stop();
                     IsPlaying = false;
                     RadioState = "error";
-                    RadioErrorMessage = "Sender schläft gerade oder kein WLAN.";
+                    RadioErrorMessage = Translations["Error.RadioOffline"];
                     StatisticsManager.OnPlaybackPaused(currentTime, TimePos, 0.0);
                 }
             }
@@ -2333,7 +2340,7 @@ public sealed partial class StateMachine
             if (!cfg.Radio.Enabled)
             {
                 RadioState = "error";
-                ErrorMessage = "Webradio ist gerade ausgeschaltet.";
+                ErrorMessage = Translations["Error.RadioDisabled"];
                 return;
             }
             StartRadioStation(ann.SavedRadioStationIndex, currentTime, resetRetries: true);
@@ -2345,12 +2352,12 @@ public sealed partial class StateMachine
         {
             if (!cfg.Spotify.Enabled)
             {
-                ErrorMessage = UI.PiUiStrings.SpotifyDisabledError;
+                ErrorMessage = Translations["Error.SpotifyDisabled"];
                 return;
             }
             if (SpotifyBackend is null || !SpotifyBackend.IsLinked)
             {
-                ErrorMessage = UI.PiUiStrings.SpotifyNotLinkedError;
+                ErrorMessage = Translations["Error.SpotifyNotLinked"];
                 return;
             }
 
@@ -2361,7 +2368,7 @@ public sealed partial class StateMachine
             }
             else if (!SpotifyBackend.LoadSpotifyContext(CurrentAlbum.SpotifyUri ?? string.Empty))
             {
-                ErrorMessage = SpotifyBackend.LastErrorMessage ?? UI.PiUiStrings.SpotifyOfflineError;
+                ErrorMessage = SpotifyBackend.LastErrorMessage ?? Translations["Error.SpotifyOffline"];
                 return;
             }
             IsPlaying = true;

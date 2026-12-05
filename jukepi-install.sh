@@ -271,16 +271,12 @@ apply_jukepi_config_overrides() {
   tmp_cfg="$(mktemp)"
   run_root cp "$config_file" "$tmp_cfg"
 
-  local default_piper="${app_dir%/}/assets/piper/de_DE-thorsten-medium.onnx"
   jq \
     --arg url "${cloud_url}" \
     --arg name "${device_name}" \
-    --arg piper "${default_piper}" \
-    --arg is_new "${config_is_new}" \
     '
       (if ($url | gsub("^\\s+|\\s+$"; "")) != "" then .cloud = ((.cloud // {}) + {server_url: ($url | gsub("^\\s+|\\s+$"; "") | sub("/+$"; ""))}) else . end)
       | (if ($name | gsub("^\\s+|\\s+$"; "")) != "" then .device_name = ($name | gsub("^\\s+|\\s+$"; "")) else . end)
-      | (if $is_new == "1" then .announcement = ((.announcement // {}) + {piper_model: $piper}) else . end)
     ' "$tmp_cfg" > "${tmp_cfg}.out"
   mv "${tmp_cfg}.out" "$tmp_cfg"
 
@@ -394,8 +390,6 @@ else
   OPTIONAL_APT_PACKAGES=(
     plymouth-label
     unclutter
-    espeak-ng
-    libttspico-utils
   )
   MISSING_APT=()
   for pkg in "${APT_PACKAGES[@]}"; do
@@ -483,7 +477,7 @@ fi
 # [3/7] Directories (/opt/jukepi + /var/lib/jukepi), config.json & sudoers
 # ---------------------------------------------------------------------------
 echo "==> [3/7] Preparing FHS directories ($APP_DIR, $DATA_DIR), binary, config.json, and sudoers..."
-run_root mkdir -p "$DATA_DIR/music" "$DATA_DIR/alarms" "$APP_DIR" "$APP_DIR/assets" "$APP_DIR/assets/piper" "$APP_DIR/scripts"
+run_root mkdir -p "$DATA_DIR/music" "$DATA_DIR/alarms" "$APP_DIR" "$APP_DIR/assets" "$APP_DIR/scripts"
 run_root chmod 0755 "$DATA_DIR" "$DATA_DIR/music" "$DATA_DIR/alarms" "$APP_DIR"
 
 if [[ "$SCRIPT_DIR" != "$APP_DIR" ]]; then
@@ -597,10 +591,12 @@ if [[ ! -f "$APP_CONFIG_FILE" ]]; then
     "enabled": true,
     "min_volume": 60,
     "chime_enabled": true,
-    "display_hold_seconds": 6,
-    "tts_engine": "chime_only",
-    "piper_model": "${APP_DIR}/assets/piper/de_DE-thorsten-medium.onnx",
-    "piper_length_scale": 1.0
+    "display_hold_seconds": 6
+  },
+  "ui": {
+    "tiles_enabled": true,
+    "language": "de",
+    "time_format": "24h"
   },
   "audio_normalization": {
     "enabled": true,
@@ -632,9 +628,6 @@ done
 if [[ -f "$APP_DIR/JukePI.Pi" ]]; then
   run_root chmod +x "$APP_DIR/JukePI.Pi"
   run_root ln -sfn "$APP_DIR/JukePI.Pi" /usr/local/bin/jukepi
-fi
-if [[ -f "$APP_DIR/scripts/setup_piper.sh" ]]; then
-  run_root chmod +x "$APP_DIR/scripts/setup_piper.sh"
 fi
 if [[ -f "$APP_DIR/scripts/uninstall.sh" ]]; then
   run_root chmod +x "$APP_DIR/scripts/uninstall.sh"
@@ -951,7 +944,7 @@ Environment=JUKEPI_HOME=${JUKEPI_USER_HOME}
 Environment=DISPLAY=:0
 Environment=XDG_RUNTIME_DIR=/run/user/${JUKEPI_UID}
 Environment=WAYLAND_DISPLAY=wayland-0
-Environment=PATH=/opt/piper:${JUKEPI_USER_HOME}/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=PATH=${JUKEPI_USER_HOME}/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 ExecStartPre=-/usr/bin/pkill -f wf-panel-pi
 ExecStartPre=-/usr/bin/pkill -f lxpanel
 ExecStart=${APP_DIR}/JukePI.Pi

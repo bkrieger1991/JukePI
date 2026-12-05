@@ -131,7 +131,7 @@ public sealed class SleepTimerTests : IDisposable
         var alarmDir = Path.Combine(_tempRoot, "alarms");
         Directory.CreateDirectory(alarmDir);
         var alarmMgr = new AlarmManager(Path.Combine(_tempRoot, "alarms.json"), alarmDir);
-        var annMgr = new AnnouncementManager(Path.Combine(_tempRoot, "announce"), Path.Combine(_tempRoot, "piper"));
+        var annMgr = new AnnouncementManager(Path.Combine(_tempRoot, "announce"));
         var sleepTimer = new SleepTimerService(clock);
 
         var fsm = new StateMachine(cfgMgr, lib, audio, display, stats, alarmMgr, annMgr, sleepTimer);

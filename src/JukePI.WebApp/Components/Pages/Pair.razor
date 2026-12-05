@@ -7,18 +7,19 @@
 @inject IProvisioningService ProvisioningService
 @inject IPiBundleProvider BundleProvider
 @inject IHouseholdContext HouseholdContext
+@inject ILocalizer L
 @inject IDeviceEventBus EventBus
 @inject IOptions<CloudOptions> CloudOptionsAccessor
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 @inject ISnackbar Snackbar
 
-<PageTitle>JukePI einrichten &amp; koppeln – JukePI</PageTitle>
+<PageTitle>@L["Pair.PageTitle"]</PageTitle>
 
 <MudContainer MaxWidth="MaxWidth.Medium" Class="px-0">
-    <MudText Typo="Typo.h4" Style="font-weight: 700;" Class="mb-2">JukePI einrichten &amp; koppeln</MudText>
+    <MudText Typo="Typo.h4" Style="font-weight: 700;" Class="mb-2">@L["Pair.Heading"]</MudText>
     <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
-        Richte eine neue JukePI ein oder kopple eine vorhandene Box per Code oder QR-Code.
+        @L["Pair.Subtitle"]
     </MudText>
 
     <MudTabs @bind-ActivePanelIndex="_activeTabIndex"
@@ -28,21 +29,21 @@
              TabPanelsClass="pt-4"
              Style="border: 1px solid #2E374A; background: #161A23;">
         @* Tab 0: New Box 1-Command Setup *@
-        <MudTabPanel Text="Neue Box einrichten" Icon="@Icons.Material.Rounded.Terminal">
+        <MudTabPanel Text="@L["Pair.TabNewBox"]" Icon="@Icons.Material.Rounded.Terminal">
             <div class="px-4 pb-5">
                 <MudPaper Class="pa-4 mb-4" Elevation="0" Style="border: 1px solid #2E374A; background: #12151C;">
                     <MudText Typo="Typo.subtitle2" Style="font-weight: 600;" Class="mb-2">
-                        So richtest du eine neue Box ein
+                        @L["Pair.StepsTitle"]
                     </MudText>
                     <MudStack Spacing="1">
                         <MudText Typo="Typo.body2" Color="Color.Secondary">
-                            <strong>1.</strong> Raspberry Pi OS (<em>with desktop</em>, Bookworm) mit dem Raspberry Pi Imager auf eine SD-Karte schreiben (WLAN &amp; SSH aktivieren).
+                            <strong>1.</strong> @L["Pair.Step1"]
                         </MudText>
                         <MudText Typo="Typo.body2" Color="Color.Secondary">
-                            <strong>2.</strong> Unten einen Namen für die Box vergeben und den Installations-Befehl erstellen.
+                            <strong>2.</strong> @L["Pair.Step2"]
                         </MudText>
                         <MudText Typo="Typo.body2" Color="Color.Secondary">
-                            <strong>3.</strong> Befehl einmalig per SSH auf dem Raspberry Pi ausführen – Einrichtung und Kopplung laufen danach automatisch ab.
+                            <strong>3.</strong> @L["Pair.Step3"]
                         </MudText>
                     </MudStack>
                 </MudPaper>
@@ -50,7 +51,7 @@
                 @if (!_bundleAvailable)
                 {
                     <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Class="mb-4">
-                        Die automatische Einrichtung ist auf diesem Server aktuell nicht verfügbar.
+                        @L["Pair.BundleUnavailable"]
                     </MudAlert>
                 }
 
@@ -65,47 +66,38 @@
                 {
                     <MudStack Spacing="3">
                         <MudTextField @bind-Value="_setupDeviceName"
-                                      Label="Name der JukePI"
-                                      Placeholder="z. B. Kinderzimmer"
+                                      Label="@L["Pair.BoxNameLabel"]"
+                                      Placeholder="@L["Pair.BoxNamePlaceholder"]"
                                       Variant="Variant.Outlined"
                                       MaxLength="100"
                                       Adornment="Adornment.Start"
                                       AdornmentIcon="@Icons.Material.Rounded.Speaker"
-                                      HelperText="Wird direkt auf dem Raspberry Pi und in deiner Übersicht übernommen." />
+                                      HelperText="@L["Pair.BoxNameHelper"]" />
 
                         <MudPaper Class="pa-3" Elevation="0" Style="border: 1px solid #2E374A;">
                             <MudStack Spacing="2">
                                 <div>
-                                    <MudSwitch @bind-Value="_installPiper"
-                                               Color="Color.Primary"
-                                               Label="Sprachausgabe für Durchsagen mitinstallieren" />
-                                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="ml-12 d-block" Style="margin-top: -6px;">
-                                        Optional: Deutsche Stimme zum Vorlesen von Durchsagen (ca. 65 MB; sonst standardmäßig „Nur Gong“, später jederzeit automatisch nachladbar).
-                                    </MudText>
-                                </div>
-                                <MudDivider />
-                                <div>
                                     <MudSwitch @bind-Value="_autoReboot"
                                                Color="Color.Primary"
-                                               Label="Nach Einrichtung automatisch neu starten" />
+                                               Label="@L["Pair.AutoRebootLabel"]" />
                                     <MudText Typo="Typo.caption" Color="Color.Secondary" Class="ml-12 d-block" Style="margin-top: -6px;">
-                                        Die Box startet nach der Einrichtung automatisch neu
+                                        @L["Pair.AutoRebootHelper"]
                                     </MudText>
                                 </div>
                                 <MudDivider />
                                 <div>
                                     <MudSwitch @bind-Value="_installSpotify"
                                                Color="Color.Primary"
-                                               Label="Spotify-Unterstützung mitinstallieren (go-librespot)" />
+                                               Label="@L["Pair.InstallSpotifyLabel"]" />
                                     <MudText Typo="Typo.caption" Color="Color.Secondary" Class="ml-12 d-block" Style="margin-top: -6px;">
-                                        Optional: Installiert den go-librespot-Daemon für Spotify-Streaming-Kacheln (Spotify Premium erforderlich).
+                                        @L["Pair.InstallSpotifyHelper"]
                                     </MudText>
                                 </div>
                             </MudStack>
                         </MudPaper>
 
                         <MudText Typo="Typo.caption" Color="Color.Secondary">
-                            Ziel-Haushalt: <strong>@HouseholdContext.HouseholdName</strong>
+                            @L["Pair.TargetHousehold"] <strong>@HouseholdContext.HouseholdName</strong>
                         </MudText>
 
                         <MudButton Variant="Variant.Filled"
@@ -115,7 +107,7 @@
                                    Disabled="@(_generatingSetup || !_bundleAvailable)"
                                    StartIcon="@Icons.Material.Rounded.Terminal"
                                    OnClick="GenerateSetupCommandAsync">
-                            @(_generatingSetup ? "Wird erstellt …" : "Installations-Befehl erstellen")
+                            @(_generatingSetup ? L["Pair.GeneratingCommand"] : L["Pair.GenerateCommandButton"])
                         </MudButton>
                     </MudStack>
                 }
@@ -124,7 +116,7 @@
                     <MudStack Spacing="4">
                         <div>
                             <MudText Typo="Typo.subtitle2" Style="font-weight: 600;" Class="mb-2">
-                                Einmaliger Installations-Befehl für „@(_generatedToken?.DeviceName ?? _setupDeviceName)“
+                                @L.Format("Pair.OneTimeCommandTitle", _generatedToken?.DeviceName ?? _setupDeviceName)
                             </MudText>
                             <div style="background: #12151C; border: 1px solid #2E374A; border-radius: 8px; padding: 14px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.85rem; line-height: 1.5; word-break: break-all; user-select: all; color: #E2E8F0;">
                                 @_generatedCommand
@@ -137,7 +129,7 @@
                                        Size="Size.Large"
                                        StartIcon="@Icons.Material.Rounded.ContentCopy"
                                        OnClick="CopySetupCommandAsync">
-                                Befehl kopieren
+                                @L["Pair.CopyCommandButton"]
                             </MudButton>
                             @if (_setupPhase != SetupProgressPhase.Online)
                             {
@@ -146,7 +138,7 @@
                                            Size="Size.Large"
                                            StartIcon="@Icons.Material.Rounded.Add"
                                            OnClick="ResetSetupForm">
-                                    Neuen Befehl erstellen
+                                    @L["Pair.CreateNewCommandButton"]
                                 </MudButton>
                             }
                         </MudStack>
@@ -159,10 +151,10 @@
                                     <div class="d-flex align-center gap-2">
                                         <MudIcon Icon="@Icons.Material.Rounded.HourglassTop" Color="Color.Primary" Size="Size.Small" />
                                         <MudText Typo="Typo.body2">
-                                            Warte auf die Einrichtung …
+                                            @L["Pair.WaitingForSetup"]
                                             @if (_generatedToken is not null)
                                             {
-                                                <span>(gültig bis @_generatedToken.ExpiresAt.ToLocalTime().ToString("HH:mm") Uhr)</span>
+                                                <span>@L.Format("Pair.ValidUntil", LocaleTimeFormatter.FormatClock(_generatedToken.ExpiresAt.ToLocalTime(), HouseholdContext.TimeFormat, L.Culture))</span>
                                             }
                                         </MudText>
                                     </div>
@@ -177,16 +169,16 @@
                                     <div class="d-flex align-center gap-2">
                                         <MudIcon Icon="@Icons.Material.Rounded.CheckCircle" Color="Color.Success" />
                                         <MudText Typo="Typo.h6">
-                                            JukePI „@_setupPairedDeviceName“ erfolgreich eingerichtet &amp; gekoppelt!
+                                            @L.Format("Pair.PairedSuccessHeading", _setupPairedDeviceName)
                                         </MudText>
                                     </div>
                                     <MudText Typo="Typo.body2" Color="Color.Secondary">
-                                        Warte auf Verbindung nach Neustart …
+                                        @L["Pair.WaitingAfterReboot"]
                                     </MudText>
                                     <MudProgressLinear Color="Color.Success" Indeterminate="true" Rounded="true" />
                                     <div>
                                         <MudButton Href="/" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Rounded.Dashboard">
-                                            Zur Übersicht
+                                            @L["Pair.GoToDashboard"]
                                         </MudButton>
                                     </div>
                                 </MudStack>
@@ -196,19 +188,18 @@
                         {
                             <MudPaper Class="pa-5 text-center" Elevation="2" Style="border: 1px solid #22C55E;">
                                 <MudChip T="string" Color="Color.Success" Variant="Variant.Filled" Size="Size.Small" Class="mb-3">
-                                    ● Online
+                                    ● @L["Common.Online"]
                                 </MudChip>
-                                <MudText Typo="Typo.h5" Class="mb-2">Deine JukePI ist einsatzbereit!</MudText>
+                                <MudText Typo="Typo.h5" Class="mb-2">@L["Pair.OnlineHeading"]</MudText>
                                 <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-5">
-                                    <strong>„@_setupPairedDeviceName“</strong> ist mit dem Haushalt
-                                    <strong>@HouseholdContext.HouseholdName</strong> verbunden und online.
+                                    @L.Format("Pair.OnlineDescription", _setupPairedDeviceName, HouseholdContext.HouseholdName)
                                 </MudText>
                                 <MudStack Row="true" Justify="Justify.Center" Spacing="2" Class="flex-wrap">
                                     <MudButton Href="/" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Rounded.Dashboard">
-                                        Zur Übersicht
+                                        @L["Pair.GoToDashboard"]
                                     </MudButton>
                                     <MudButton OnClick="ResetSetupForm" Variant="Variant.Outlined" Color="Color.Default" StartIcon="@Icons.Material.Rounded.Add">
-                                        Weitere Box einrichten
+                                        @L["Pair.SetupAnotherBox"]
                                     </MudButton>
                                 </MudStack>
                             </MudPaper>
@@ -220,7 +211,7 @@
                 {
                     <MudDivider Class="my-5" />
                     <MudText Typo="Typo.subtitle2" Style="font-weight: 600;" Class="mb-2">
-                        Offene Installations-Befehle (@_activeTokens.Count)
+                        @L.Format("Pair.OpenCommandsHeading", _activeTokens.Count)
                     </MudText>
                     <MudStack Spacing="2">
                         @foreach (var token in _activeTokens)
@@ -229,12 +220,11 @@
                                 <div>
                                     <MudText Typo="Typo.body2" Style="font-weight: 600;">@token.DeviceName</MudText>
                                     <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                        Gültig bis @token.ExpiresAt.ToLocalTime().ToString("dd.MM. HH:mm") Uhr
-                                        · @(token.InstallPiper ? "mit Sprachausgabe" : "ohne Sprachausgabe")
-                                        · @(token.AutoReboot ? "mit Neustart" : "ohne Neustart")
+                                        @L.Format("Pair.TokenValidUntil", $"{token.ExpiresAt.ToLocalTime().ToString("d", L.Culture)} {LocaleTimeFormatter.FormatClock(token.ExpiresAt.ToLocalTime(), HouseholdContext.TimeFormat, L.Culture)}")
+                                        · @(token.AutoReboot ? L["Pair.WithReboot"] : L["Pair.WithoutReboot"])
                                     </MudText>
                                 </div>
-                                <MudTooltip Text="Installations-Befehl sofort widerrufen">
+                                <MudTooltip Text="@L["Pair.RevokeTokenTooltip"]">
                                     <MudIconButton Icon="@Icons.Material.Rounded.DeleteOutline"
                                                    Color="Color.Error"
                                                    Size="Size.Small"
@@ -248,27 +238,26 @@
         </MudTabPanel>
 
         @* Tab 1: Existing Box Pairing (Code / QR) - 100% preserved *@
-        <MudTabPanel Text="Vorhandene Box koppeln (Code / QR)" Icon="@Icons.Material.Rounded.QrCode2">
+        <MudTabPanel Text="@L["Pair.TabExistingBox"]" Icon="@Icons.Material.Rounded.QrCode2">
             <div class="px-4 pb-5">
                 <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
-                    Gib den 6-stelligen Kopplungscode vom Display deiner JukePI ein oder scanne den dort angezeigten QR-Code.
+                    @L["Pair.ExistingBoxIntro"]
                 </MudText>
 
                 @if (_pairedDevice is not null)
                 {
                     <MudPaper Class="pa-6 text-center" Elevation="2" Style="border: 1px solid #22C55E;">
                         <MudIcon Icon="@Icons.Material.Rounded.CheckCircle" Size="Size.Large" Color="Color.Success" Class="mb-3" />
-                        <MudText Typo="Typo.h5" Class="mb-2">Kopplung erfolgreich!</MudText>
+                        <MudText Typo="Typo.h5" Class="mb-2">@L["Pair.PairingSuccessTitle"]</MudText>
                         <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-6">
-                            Deine JukePI <strong>„@_pairedDevice.Name“</strong> ist jetzt mit dem Haushalt
-                            <strong>@HouseholdContext.HouseholdName</strong> verbunden.
+                            @L.Format("Pair.PairingSuccessDetail", _pairedDevice.Name, HouseholdContext.HouseholdName)
                         </MudText>
                         <MudStack Row="true" Justify="Justify.Center" Spacing="2">
                             <MudButton Href="/" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Rounded.Dashboard">
-                                Zur Übersicht
+                                @L["Pair.GoToDashboard"]
                             </MudButton>
                             <MudButton OnClick="ResetForm" Variant="Variant.Outlined" Color="Color.Default">
-                                Weitere Box koppeln
+                                @L["Pair.PairAnotherBox"]
                             </MudButton>
                         </MudStack>
                     </MudPaper>
@@ -285,26 +274,26 @@
                             }
 
                             <MudTextField @bind-Value="_codeInput"
-                                          Label="6-stelliger Kopplungscode"
+                                          Label="@L["Pair.CodeFieldLabel"]"
                                           Placeholder="482-917"
                                           Variant="Variant.Outlined"
                                           Immediate="true"
                                           MaxLength="9"
                                           Adornment="Adornment.Start"
                                           AdornmentIcon="@Icons.Material.Rounded.QrCode2"
-                                          HelperText="Wird auf dem Display der JukePI angezeigt (z. B. 482-917)." />
+                                          HelperText="@L["Pair.CodeFieldHelper"]" />
 
                             <MudTextField @bind-Value="_deviceName"
-                                          Label="Name der JukePI"
-                                          Placeholder="z. B. Kinderzimmer"
+                                          Label="@L["Pair.BoxNameLabel"]"
+                                          Placeholder="@L["Pair.BoxNamePlaceholder"]"
                                           Variant="Variant.Outlined"
                                           MaxLength="100"
                                           Adornment="Adornment.Start"
                                           AdornmentIcon="@Icons.Material.Rounded.Speaker"
-                                          HelperText="Hilft dir bei mehreren Boxen den Überblick zu behalten." />
+                                          HelperText="@L["Pair.BoxNameHelperExisting"]" />
 
                             <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                Ziel-Haushalt: <strong>@HouseholdContext.HouseholdName</strong>
+                                @L["Pair.TargetHousehold"] <strong>@HouseholdContext.HouseholdName</strong>
                             </MudText>
 
                             <MudButton Variant="Variant.Filled"
@@ -314,7 +303,7 @@
                                        Disabled="_submitting"
                                        StartIcon="@Icons.Material.Rounded.Link"
                                        OnClick="ApprovePairingAsync">
-                                @(_submitting ? "Wird gekoppelt …" : "JukePI jetzt koppeln")
+                                @(_submitting ? L["Pair.PairingNow"] : L["Pair.PairNowButton"])
                             </MudButton>
                         </MudStack>
                     </MudPaper>
@@ -341,7 +330,6 @@
     // Tab 0 (1-command setup) state
     private bool _bundleAvailable;
     private string _setupDeviceName = "JukePI";
-    private bool _installPiper;
     private bool _autoReboot = true;
     private bool _installSpotify;
     private bool _generatingSetup;
@@ -454,14 +442,13 @@
                 scope.HouseholdId,
                 scope.UserId,
                 _setupDeviceName,
-                _installPiper,
                 _autoReboot);
 
             if (result.Succeeded && !string.IsNullOrEmpty(result.RawToken) && result.Token is not null)
             {
                 var serverUrl = ResolvePublicServerUrl();
                 _generatedToken = result.Token;
-                _generatedCommand = BuildInstallCommand(serverUrl, result.RawToken, _installPiper, _autoReboot, _installSpotify);
+                _generatedCommand = BuildInstallCommand(serverUrl, result.RawToken, _autoReboot, _installSpotify);
                 _setupPhase = SetupProgressPhase.Waiting;
                 _setupPairedDeviceId = null;
                 _setupPairedDeviceName = string.Empty;
@@ -527,7 +514,6 @@
         _setupPairedDeviceName = string.Empty;
         _setupErrorMessage = null;
         _setupDeviceName = "JukePI";
-        _installPiper = false;
         _autoReboot = true;
         _installSpotify = false;
     }
@@ -548,7 +534,6 @@
     public static string BuildInstallCommand(
         string serverUrl,
         string rawToken,
-        bool installPiper,
         bool autoReboot,
         bool installSpotify = false)
     {
@@ -559,11 +544,6 @@
             $"--token {rawToken}",
             $"--server {cleanUrl}"
         };
-
-        if (installPiper)
-        {
-            parts.Add("--with-piper");
-        }
 
         if (!autoReboot)
         {

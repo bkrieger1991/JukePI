@@ -64,7 +64,6 @@ public sealed class PhaseS1ProvisioningServiceTests
             householdA.Id,
             userB.Id,
             "Fremde Box",
-            installPiper: true,
             autoReboot: true);
         Assert.False(unauthorizedCreate.Succeeded);
         Assert.Null(unauthorizedCreate.RawToken);
@@ -74,7 +73,6 @@ public sealed class PhaseS1ProvisioningServiceTests
             householdA.Id,
             userA.Id,
             "Kinderzimmer",
-            installPiper: true,
             autoReboot: true);
         Assert.True(created1.Succeeded);
         Assert.NotNull(created1.RawToken);
@@ -82,25 +80,21 @@ public sealed class PhaseS1ProvisioningServiceTests
         Assert.NotNull(created1.Token);
         Assert.Equal("Kinderzimmer", created1.Token.DeviceName);
         Assert.Equal("Mama A", created1.Token.CreatedByName);
-        Assert.True(created1.Token.InstallPiper);
         Assert.True(created1.Token.AutoReboot);
 
         var created2 = await service.CreateTokenAsync(
             householdA.Id,
             userA.Id,
             "Wohnzimmer",
-            installPiper: false,
             autoReboot: false);
         Assert.True(created2.Succeeded);
         Assert.NotNull(created2.Token);
-        Assert.False(created2.Token.InstallPiper);
         Assert.False(created2.Token.AutoReboot);
 
         var createdB = await service.CreateTokenAsync(
             householdB.Id,
             userB.Id,
             "Box B",
-            installPiper: true,
             autoReboot: true);
         Assert.True(createdB.Succeeded);
 
@@ -149,7 +143,6 @@ public sealed class PhaseS1ProvisioningServiceTests
             household.Id,
             user.Id,
             "Kinderzimmer",
-            installPiper: true,
             autoReboot: true);
         Assert.True(created.Succeeded);
         var rawToken = created.RawToken!;
@@ -235,8 +228,8 @@ public sealed class PhaseS1ProvisioningServiceTests
         var (household, user) = await SeedHouseholdAsync(fixture, "Haushalt Test", "Admin");
         var service = CreateService(fixture);
 
-        var createdRevoked = await service.CreateTokenAsync(household.Id, user.Id, "Box Revoked", true, true);
-        var createdExpired = await service.CreateTokenAsync(household.Id, user.Id, "Box Expired", true, true);
+        var createdRevoked = await service.CreateTokenAsync(household.Id, user.Id, "Box Revoked", true);
+        var createdExpired = await service.CreateTokenAsync(household.Id, user.Id, "Box Expired", true);
         Assert.True(createdRevoked.Succeeded);
         Assert.True(createdExpired.Succeeded);
 
@@ -289,7 +282,7 @@ public sealed class PhaseS1ProvisioningServiceTests
         });
 
         var setupService = CreateService(fixture, eventBus: eventBus);
-        var created = await setupService.CreateTokenAsync(household.Id, user.Id, "Race Box", true, true);
+        var created = await setupService.CreateTokenAsync(household.Id, user.Id, "Race Box", true);
         Assert.True(created.Succeeded);
         var rawToken = created.RawToken!;
 
@@ -319,8 +312,8 @@ public sealed class PhaseS1ProvisioningServiceTests
             fixture,
             setupOptions: new SetupOptions { MaxActiveTokensPerHousehold = 2, TokenTtlMinutes = 2 }); // clamped to 5 min
 
-        var t1 = await service.CreateTokenAsync(household.Id, user.Id, "Box 1", true, true);
-        var t2 = await service.CreateTokenAsync(household.Id, user.Id, "Box 2", true, true);
+        var t1 = await service.CreateTokenAsync(household.Id, user.Id, "Box 1", true);
+        var t2 = await service.CreateTokenAsync(household.Id, user.Id, "Box 2", true);
         Assert.True(t1.Succeeded);
         Assert.True(t2.Succeeded);
 
@@ -328,13 +321,13 @@ public sealed class PhaseS1ProvisioningServiceTests
         Assert.True(t1.Token!.ExpiresAt >= t1.Token.CreatedAt.AddMinutes(4.9));
 
         // Third active token is rejected with German message.
-        var t3 = await service.CreateTokenAsync(household.Id, user.Id, "Box 3", true, true);
+        var t3 = await service.CreateTokenAsync(household.Id, user.Id, "Box 3", true);
         Assert.False(t3.Succeeded);
         Assert.Contains("2 aktive Installations-Befehle", t3.Message);
 
         // Revoking one frees a slot.
         Assert.True(await service.RevokeTokenAsync(household.Id, t1.Token.Id));
-        var t4 = await service.CreateTokenAsync(household.Id, user.Id, "Box 4", true, true);
+        var t4 = await service.CreateTokenAsync(household.Id, user.Id, "Box 4", true);
         Assert.True(t4.Succeeded);
     }
 

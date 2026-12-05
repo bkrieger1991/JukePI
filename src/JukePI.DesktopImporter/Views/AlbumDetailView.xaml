@@ -12,7 +12,7 @@
         <!-- Top Back & Provider Bar -->
         <Grid Grid.Row="0" Margin="0,0,0,12">
             <Button Style="{StaticResource GhostButton}"
-                    Content="← Zurück zur Suche"
+                    Content="{Binding L[Detail.BackToSearch]}"
                     HorizontalAlignment="Left"
                     Command="{Binding GoBackCommand}" />
             <Border CornerRadius="6"
@@ -67,12 +67,12 @@
                                 </Grid.ColumnDefinitions>
                                 <Button Grid.Column="0"
                                         Style="{StaticResource AccentSubtleButton}"
-                                        Content="Bild"
+                                        Content="{Binding L[Detail.PickImageButton]}"
                                         Padding="6,5"
                                         Command="{Binding PickCoverImageCommand}" />
                                 <Button Grid.Column="2"
                                         Style="{StaticResource SecondaryButton}"
-                                        Content="Online"
+                                        Content="{Binding L[Detail.LookupOnlineButton]}"
                                         FontSize="12"
                                         Padding="6,5"
                                         Command="{Binding LookupCoverOnlineCommand}" />
@@ -88,12 +88,12 @@
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0">
-                                    <TextBlock Text="Titel" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,5" />
-                                    <TextBox Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}" Tag="Album-Titel" />
+                                    <TextBlock Text="{Binding L[Detail.TitleLabel]}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,5" />
+                                    <TextBox Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}" Tag="{Binding L[Detail.TitlePlaceholder]}" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
-                                    <TextBlock Text="Interpret / Autor" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,5" />
-                                    <TextBox Text="{Binding Artist, UpdateSourceTrigger=PropertyChanged}" Tag="Künstler oder Autor" />
+                                    <TextBlock Text="{Binding L[Detail.ArtistLabel]}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,5" />
+                                    <TextBox Text="{Binding Artist, UpdateSourceTrigger=PropertyChanged}" Tag="{Binding L[Detail.ArtistPlaceholder]}" />
                                 </StackPanel>
                             </Grid>
 
@@ -106,18 +106,18 @@
 
                                 <StackPanel Grid.Column="0" VerticalAlignment="Center">
                                     <CheckBox IsChecked="{Binding Audiobook}"
-                                              Content="Als Hörbuch behandeln (Wiedergabeposition merken)"
+                                              Content="{Binding L[Detail.AudiobookCheck]}"
                                               Margin="0,0,0,8" />
                                     <CheckBox IsChecked="{Binding NormalizeReplayGain}"
-                                              Content="Lautstärke lokal normalisieren (ReplayGain 2.0, -18 LUFS)"
+                                              Content="{Binding L[Detail.NormalizeCheck]}"
                                               Margin="0,0,0,8" />
                                     <CheckBox IsChecked="{Binding ChapterSplitEnabled}"
-                                              Content="Kapitel automatisch in einzelne Tracks schneiden"
+                                              Content="{Binding L[Detail.ChapterSplitCheck]}"
                                               Visibility="{Binding SupportsChapterSplit, Converter={StaticResource BoolToVis}}" />
                                 </StackPanel>
 
                                 <StackPanel Grid.Column="2">
-                                    <TextBlock Text="Ziel-Bitrate (schont 5-GiB-Quota)"
+                                    <TextBlock Text="{Binding L[Detail.BitrateLabel]}"
                                                FontSize="12"
                                                FontWeight="SemiBold"
                                                Foreground="{StaticResource TextSecondaryBrush}"
@@ -137,10 +137,10 @@
                         Visibility="{Binding HasOtherVersions, Converter={StaticResource BoolToVis}}">
                     <StackPanel>
                         <StackPanel Margin="0,0,0,10">
-                            <TextBlock Text="Alternative Versionen dieses Albums"
+                            <TextBlock Text="{Binding L[Detail.OtherVersionsHeading]}"
                                        FontSize="14"
                                        FontWeight="Bold" />
-                            <TextBlock Text="YouTube Music fasst mehrere Editionen (z. B. Standard &amp; Deluxe) oft zusammen. Klicke eine andere Version an, um sie direkt zu laden:"
+                            <TextBlock Text="{Binding L[Detail.OtherVersionsSubtitle]}"
                                        FontSize="12"
                                        Foreground="{StaticResource TextSecondaryBrush}"
                                        Margin="0,2,0,0" />
@@ -185,7 +185,7 @@
                                             </StackPanel>
 
                                             <TextBlock Grid.Column="2"
-                                                       Text="Öffnen →"
+                                                       Text="{Binding DataContext.L[Detail.OpenVersionLink], RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                        FontSize="11.5"
                                                        FontWeight="SemiBold"
                                                        Foreground="{StaticResource PrimaryHoverBrush}"
@@ -203,16 +203,16 @@
                     <StackPanel>
                         <Grid Margin="0,0,0,10">
                             <StackPanel>
-                                <TextBlock Text="Ziel-JukePIen &amp; NFC-Kachel (Cloud-Synchronisation)"
+                                <TextBlock Text="{Binding L[Detail.TargetDevicesHeading]}"
                                            FontSize="14"
                                            FontWeight="Bold" />
-                                <TextBlock Text="Wähle aus, auf welche Boxen das Album direkt synchronisiert werden soll. Optional kannst du pro Box direkt eine NFC-Kachel zuweisen."
+                                <TextBlock Text="{Binding L[Detail.TargetDevicesSubtitle]}"
                                            FontSize="12"
                                            Foreground="{StaticResource TextSecondaryBrush}"
                                            Margin="0,2,0,0" />
                             </StackPanel>
                             <Button Style="{StaticResource AccentSubtleButton}"
-                                    Content="↻ Letzte Kacheln abrufen"
+                                    Content="{Binding L[Detail.RefreshTagsButton]}"
                                     HorizontalAlignment="Right"
                                     VerticalAlignment="Top"
                                     Command="{Binding RefreshDevicesCommand}"
@@ -225,7 +225,7 @@
                                 BorderBrush="{StaticResource WarningBrush}"
                                 BorderThickness="1"
                                 Visibility="{Binding Connection.IsConnected, Converter={StaticResource BoolToVis}, ConverterParameter=invert}">
-                            <TextBlock Text="Noch nicht mit der JukePI Cloud gekoppelt. Du kannst das Album trotzdem lokal vorbereiten oder oben rechts über „☁ Cloud koppeln“ direkt verbinden."
+                            <TextBlock Text="{Binding L[Detail.NotConnectedBanner]}"
                                        FontSize="12"
                                        Foreground="#FCD34D"
                                        TextWrapping="Wrap" />
@@ -272,15 +272,15 @@
 
                                             <TextBox Grid.Column="1"
                                                      Text="{Binding TagId, UpdateSourceTrigger=PropertyChanged}"
-                                                     Tag="NFC-Kachel-ID (optional, z. B. 584191175012)"
+                                                     Tag="{Binding L[Detail.TagPlaceholder]}"
                                                      Margin="10,0" />
 
                                             <Button Grid.Column="2"
                                                     Style="{StaticResource AccentSubtleButton}"
-                                                    Content="⚡ Letzte Kachel übernehmen"
+                                                    Content="{Binding L[Detail.AdoptLastTagButton]}"
                                                     IsEnabled="{Binding HasUnknownTag}"
                                                     Command="{Binding ApplyLastUnknownTagCommand}"
-                                                    ToolTip="Übernimmt die zuletzt auf dieser JukePI gescannte unbekannte NFC-Kachel" />
+                                                    ToolTip="{Binding L[Detail.AdoptLastTagTooltip]}" />
                                         </Grid>
                                     </Border>
                                 </DataTemplate>
@@ -294,7 +294,7 @@
                     <StackPanel>
                         <Grid Margin="0,0,0,10">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="Titelliste" FontSize="14" FontWeight="Bold" />
+                                <TextBlock Text="{Binding L[Detail.TrackListHeading]}" FontSize="14" FontWeight="Bold" />
                                 <Border Margin="8,0,0,0"
                                         Padding="8,2"
                                         CornerRadius="6"
@@ -303,14 +303,14 @@
                                         <Run Text="{Binding SelectedTrackCount, Mode=OneWay}" />
                                         <Run Text=" / " />
                                         <Run Text="{Binding Tracks.Count, Mode=OneWay}" />
-                                        <Run Text=" ausgewählt" />
+                                        <Run Text="{Binding L[Detail.SelectedTracksSuffix], Mode=OneWay}" />
                                     </TextBlock>
                                 </Border>
                             </StackPanel>
 
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                <Button Style="{StaticResource GhostButton}" Content="Alle auswählen" FontSize="12" Command="{Binding SelectAllTracksCommand}" />
-                                <Button Style="{StaticResource GhostButton}" Content="Keine" FontSize="12" Command="{Binding DeselectAllTracksCommand}" />
+                                <Button Style="{StaticResource GhostButton}" Content="{Binding L[Detail.SelectAllButton]}" FontSize="12" Command="{Binding SelectAllTracksCommand}" />
+                                <Button Style="{StaticResource GhostButton}" Content="{Binding L[Detail.SelectNoneButton]}" FontSize="12" Command="{Binding DeselectAllTracksCommand}" />
                             </StackPanel>
                         </Grid>
 
@@ -425,24 +425,24 @@
                 <Grid>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
                         <Button Style="{StaticResource DangerButton}"
-                                Content="⏹ Abbrechen"
+                                Content="{Binding L[Detail.CancelButton]}"
                                 Command="{Binding CancelImportCommand}"
                                 Visibility="{Binding IsImporting, Converter={StaticResource BoolToVis}}"
                                 Margin="0,0,8,0" />
                         <Button Style="{StaticResource AccentSubtleButton}"
-                                Content="↻ Fehlgeschlagene Titel wiederholen"
+                                Content="{Binding L[Detail.RetryFailedButton]}"
                                 Command="{Binding RetryFailedTracksCommand}"
                                 Visibility="{Binding HasFailedTracks, Converter={StaticResource BoolToVis}}" />
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                         <Button Style="{StaticResource SecondaryButton}"
-                                Content="📦 Lokal vorbereiten"
+                                Content="{Binding L[Detail.PrepareLocallyButton]}"
                                 Command="{Binding PrepareLocallyCommand}"
                                 IsEnabled="{Binding IsImporting, Converter={StaticResource InverseBool}}"
                                 Margin="0,0,10,0" />
                         <Button Style="{StaticResource PrimaryButton}"
-                                Content="☁ Herunterladen &amp; in Cloud importieren"
+                                Content="{Binding L[Detail.UploadToCloudButton]}"
                                 Command="{Binding UploadToCloudCommand}"
                                 IsEnabled="{Binding IsImporting, Converter={StaticResource InverseBool}}" />
                     </StackPanel>

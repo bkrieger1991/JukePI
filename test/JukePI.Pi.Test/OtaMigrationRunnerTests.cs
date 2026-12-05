@@ -306,7 +306,7 @@ public sealed class OtaMigrationRunnerTests : IDisposable
     }
 
     [Fact]
-    public void CommandHandler_ApplyConfig_TriggersOnDemandMigrationsForSpotifyAndPiper()
+    public void CommandHandler_ApplyConfig_TriggersOnDemandMigrationForSpotifyOnly()
     {
         var appDir = Path.Combine(_tempRoot, "app_ondemand");
         var dataDir = Path.Combine(_tempRoot, "data_ondemand");
@@ -322,7 +322,7 @@ public sealed class OtaMigrationRunnerTests : IDisposable
             lib,
             new NoopPlaybackBackend(),
             alarmManager: new AlarmManager(Path.Combine(appDir, "alarms.json"), Path.Combine(dataDir, "alarms")),
-            announcementManager: new AnnouncementManager(Path.Combine(_tempRoot, "ann"), Path.Combine(appDir, "assets", "piper")));
+            announcementManager: new AnnouncementManager(Path.Combine(_tempRoot, "ann")));
 
         var runner = new RecordingMigrationRunner();
         var installedPaths = new HashSet<string>(StringComparer.Ordinal);
@@ -338,13 +338,13 @@ public sealed class OtaMigrationRunnerTests : IDisposable
             fileExistsProvider: path => installedPaths.Contains(path),
             runOnDemandSynchronously: true);
 
-        // 1) Default chime_only + spotify disabled -> triggers nothing
+        // 1) Spotify disabled + legacy tts_engine fields ignored -> triggers nothing
         handler.ApplyConfigPayload(JsonSerializer.SerializeToElement(new
         {
             config = new
             {
                 spotify = new { enabled = false },
-                announcement = new { enabled = true, tts_engine = "chime_only" }
+                announcement = new { enabled = true, tts_engine = "piper", piper_model = "/opt/jukepi/assets/piper/de_DE-thorsten-medium.onnx" }
             }
         }));
         Assert.Empty(runner.TriggeredScripts);
@@ -359,28 +359,15 @@ public sealed class OtaMigrationRunnerTests : IDisposable
         }));
         Assert.Equal(["001_ensure_spotify_if_enabled.sh"], runner.TriggeredScripts);
 
-        // 3) Switching tts_engine to piper without /opt/piper/piper triggers 002_ensure_piper_if_enabled.sh
+        // 3) Once go-librespot exists, nothing extra is triggered
         installedPaths.Add("/usr/local/bin/go-librespot");
         runner.TriggeredScripts.Clear();
         handler.ApplyConfigPayload(JsonSerializer.SerializeToElement(new
         {
             config = new
             {
-                announcement = new { enabled = true, tts_engine = "piper", piper_model = "/opt/jukepi/assets/piper/de_DE-thorsten-medium.onnx" }
-            }
-        }));
-        Assert.Equal(["002_ensure_piper_if_enabled.sh"], runner.TriggeredScripts);
-
-        // 4) Once binary + model exist, nothing extra is triggered
-        installedPaths.Add("/opt/piper/piper");
-        installedPaths.Add("/opt/jukepi/assets/piper/de_DE-thorsten-medium.onnx");
-        runner.TriggeredScripts.Clear();
-        handler.ApplyConfigPayload(JsonSerializer.SerializeToElement(new
-        {
-            config = new
-            {
                 spotify = new { enabled = true },
-                announcement = new { enabled = true, tts_engine = "piper" }
+                announcement = new { enabled = true }
             }
         }));
         Assert.Empty(runner.TriggeredScripts);
