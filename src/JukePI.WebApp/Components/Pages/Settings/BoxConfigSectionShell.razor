@@ -1,0 +1,163 @@
+@implements IDisposable
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject IHouseholdContext HouseholdContext
+@inject ILocalizer L
+@inject IDeviceCommandService CommandService
+@inject IDeviceEventBus EventBus
+@inject ISnackbar Snackbar
+
+<SettingsShell SectionTitle="@SectionTitle" ActiveDeviceName="@_device?.Name">
+    @if (_device is null)
+    {
+        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+            @L["Settings.NoDeviceBeforeLink"]
+            <MudLink Href="/pair">@L["Settings.NoDeviceLinkText"]</MudLink>@L["Settings.NoDeviceAfterBox"]
+        </MudAlert>
+    }
+    else
+    {
+        @if (!_device.IsOnline)
+        {
+            <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mb-4">
+                @L.Format("Settings.DeviceOfflineSyncNotice", _device.Name)
+            </MudAlert>
+        }
+
+        @if (ChildContent is not null)
+        {
+            @ChildContent(_config)
+        }
+
+        <div class="d-flex justify-end mt-4">
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       Size="Size.Large"
+                       StartIcon="@Icons.Material.Rounded.Save"
+                       Disabled="_savingConfig"
+                       OnClick="SaveConfigAsync">
+                @(_savingConfig ? L["Settings.SavingSettings"] : L["Settings.SaveSettingsButton"])
+            </MudButton>
+        </div>
+    }
+</SettingsShell>
+
+@code {
+    [Parameter]
+    public string SectionTitle { get; set; } = DeviceSettingsUiStrings.NavBoxSettings;
+
+    [Parameter]
+    public RenderFragment<DeviceConfigDto>? ChildContent { get; set; }
+
+    private Device? _device;
+    private DeviceConfigDto _config = new();
+    private bool _savingConfig;
+    private Guid? _loadedDeviceId;
+    private IDisposable? _eventSubscription;
+    private Guid? _subscribedHouseholdId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        HouseholdContext.StateChanged += OnContextChanged;
+        await LoadDataAsync(reloadConfigForm: true);
+    }
+
+    private async Task LoadDataAsync(bool reloadConfigForm)
+    {
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null)
+        {
+            ResetEventSubscription(null);
+            return;
+        }
+
+        ResetEventSubscription(scope.HouseholdId);
+        _device = await SettingsShell.ResolveActiveDeviceAsync(DbFactory, HouseholdContext, scope.HouseholdId);
+        if (_device is null)
+        {
+            _loadedDeviceId = null;
+            return;
+        }
+
+        if (reloadConfigForm || _loadedDeviceId != _device.Id)
+        {
+            _config = DeviceConfigDto.ParseOrDefault(_device.DesiredConfigJson, _device.Name);
+            _loadedDeviceId = _device.Id;
+        }
+    }
+
+    private async Task SaveConfigAsync()
+    {
+        if (_device is null) return;
+        var scope = await HouseholdContext.ResolveAsync();
+        if (scope is null) return;
+
+        _savingConfig = true;
+        try
+        {
+            _config.DeviceName = _device.Name;
+            var res = await CommandService.UpdateConfigAsync(scope.HouseholdId, _device.Id, _config);
+            Snackbar.Add(res.Message, res.Succeeded ? (res.DeliveredLive ? Severity.Success : Severity.Info) : Severity.Error);
+            await LoadDataAsync(reloadConfigForm: true);
+        }
+        finally
+        {
+            _savingConfig = false;
+        }
+    }
+
+    private void ResetEventSubscription(Guid? householdId)
+    {
+        if (_subscribedHouseholdId == householdId) return;
+        _eventSubscription?.Dispose();
+        _eventSubscription = null;
+        _subscribedHouseholdId = householdId;
+
+        if (householdId.HasValue)
+        {
+            _eventSubscription = EventBus.Subscribe(householdId.Value, OnDeviceEvent);
+        }
+    }
+
+    private void OnDeviceEvent(DeviceRealtimeEvent realtimeEvent)
+    {
+        if (realtimeEvent is DevicePresenceChangedEvent or DevicePairedEvent or DeviceUnpairedEvent or DeviceRenamedEvent or DeviceConfigUpdatedEvent)
+        {
+            _ = InvokeAsync(async () =>
+            {
+                await LoadDataAsync(reloadConfigForm: realtimeEvent is DevicePairedEvent or DeviceUnpairedEvent or DeviceRenamedEvent or DeviceConfigUpdatedEvent);
+                StateHasChanged();
+            });
+        }
+    }
+
+    private async void OnContextChanged()
+    {
+        await InvokeAsync(async () =>
+        {
+            await LoadDataAsync(reloadConfigForm: true);
+            StateHasChanged();
+        });
+    }
+
+    internal static TimeSpan? ParseTimeSpan(string? hhmm)
+    {
+        if (!string.IsNullOrWhiteSpace(hhmm) &&
+            TimeOnly.TryParseExact(hhmm.Trim(), "HH:mm", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var t))
+        {
+            return t.ToTimeSpan();
+        }
+        return null;
+    }
+
+    internal static string FormatTimeSpan(TimeSpan? time, string fallback)
+        => time.HasValue
+            ? TimeOnly.FromTimeSpan(time.Value).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)
+            : fallback;
+
+    public void Dispose()
+    {
+        HouseholdContext.StateChanged -= OnContextChanged;
+        _eventSubscription?.Dispose();
+    }
+}

@@ -19,21 +19,48 @@
     <MudItem xs="12" md="3">
         <MudPaper Elevation="1" Style="border: 1px solid #2E374A; background: #161A23;">
             <MudNavMenu Class="py-2" aria-label="@L["Settings.NavAriaLabel"]">
-                <MudNavLink Href="/settings" Match="NavLinkMatch.All" Icon="@Icons.Material.Rounded.Tune">
+                <MudText Typo="Typo.overline"
+                         Color="Color.Secondary"
+                         Class="px-4 pt-2 pb-1 d-block"
+                         Style="font-weight: 700; letter-spacing: 0.08em;">
                     @L["Settings.NavBoxSettings"]
+                </MudText>
+                <MudNavLink Href="/settings" Match="NavLinkMatch.All" Icon="@Icons.Material.Rounded.VolumeUp">
+                    @L["Settings.NavPlayback"]
+                </MudNavLink>
+                <MudNavLink Href="/settings/bedtime" Icon="@Icons.Material.Rounded.Bedtime">
+                    @L["Settings.NavBedtime"]
                 </MudNavLink>
                 <MudNavLink Href="/settings/sleep-trainer" Icon="@Icons.Material.Rounded.Nightlight">
                     @L["Settings.NavSleepTrainer"]
                 </MudNavLink>
-                <MudNavLink Href="/settings/spotify" Icon="@Icons.Material.Rounded.MusicNote">
-                    @L["Settings.NavSpotify"]
+                <MudNavLink Href="/settings/display" Icon="@Icons.Material.Rounded.DisplaySettings">
+                    @L["Settings.NavDisplay"]
                 </MudNavLink>
                 <MudNavLink Href="/settings/backgrounds" Icon="@Icons.Material.Rounded.Wallpaper">
                     @L["Settings.NavBackgrounds"]
                 </MudNavLink>
+                <MudNavLink Href="/settings/spotify" Icon="@Icons.Material.Rounded.MusicNote">
+                    @L["Settings.NavSpotify"]
+                </MudNavLink>
+                <MudNavLink Href="/settings/rfid" Icon="@Icons.Material.Rounded.Nfc">
+                    @L["Settings.NavRfid"]
+                </MudNavLink>
+                <MudNavLink Href="/settings/other" Icon="@Icons.Material.Rounded.Tune">
+                    @L["Settings.NavOther"]
+                </MudNavLink>
                 <MudNavLink Href="/settings/device" Icon="@Icons.Material.Rounded.Speaker">
                     @L["Settings.NavDevice"]
                 </MudNavLink>
+
+                <MudDivider Class="my-2" Style="border-color: #2E374A;" />
+
+                <MudText Typo="Typo.overline"
+                         Color="Color.Secondary"
+                         Class="px-4 pt-1 pb-1 d-block"
+                         Style="font-weight: 700; letter-spacing: 0.08em;">
+                    @L["Settings.NavGeneralGroup"]
+                </MudText>
                 <MudNavLink Href="/settings/household" Icon="@Icons.Material.Rounded.People">
                     @L["Settings.NavHousehold"]
                 </MudNavLink>

@@ -1,0 +1,86 @@
+@page "/settings/rfid"
+@attribute [Authorize]
+@inject ILocalizer L
+
+<BoxConfigSectionShell SectionTitle="@L["Settings.NavRfid"]" Context="config">
+    <MudCard Elevation="0" Style="border: 1px solid #2E374A;">
+        <MudCardHeader>
+            <CardHeaderAvatar>
+                <MudIcon Icon="@Icons.Material.Rounded.Nfc" Color="Color.Primary" />
+            </CardHeaderAvatar>
+            <CardHeaderContent>
+                <MudText Typo="Typo.h6">@L["Settings.Box.RfidCardTitle"]</MudText>
+            </CardHeaderContent>
+        </MudCardHeader>
+        <MudCardContent>
+            <MudGrid Spacing="2">
+                <MudItem xs="12" sm="6" md="4">
+                    <MudSelect T="string"
+                               @bind-Value="config.Rfid.Reader"
+                               Label="@L["Settings.Box.RfidReaderLabel"]"
+                               Variant="Variant.Outlined">
+                        <MudSelectItem T="string" Value="@("auto")">@L["Settings.Box.RfidReaderAuto"]</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("rc522")">@L["Settings.Box.RfidReaderRc522"]</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("usb-hid")">@L["Settings.Box.RfidReaderUsbHid"]</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("usb-serial")">@L["Settings.Box.RfidReaderUsbSerial"]</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("simulated")">@L["Settings.Box.RfidReaderSimulated"]</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="6" md="4">
+                    <MudSelect T="string"
+                               @bind-Value="config.Rfid.UidFormat"
+                               Label="@L["Settings.Box.RfidUidFormatLabel"]"
+                               Variant="Variant.Outlined">
+                        <MudSelectItem T="string" Value="@("auto")">@L["Settings.Box.RfidUidFormatAuto"]</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("hex")">@L["Settings.Box.RfidUidFormatHex"]</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("reverse_hex")">@L["Settings.Box.RfidUidFormatReverseHex"]</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("decimal")">@L["Settings.Box.RfidUidFormatDecimal"]</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="6" md="4">
+                    <MudNumericField T="double"
+                                     @bind-Value="config.Rfid.RemovalTimeoutSeconds"
+                                     Label="@L["Settings.Box.RfidRemovalTimeoutLabel"]"
+                                     HelperText="@L["Settings.Box.RfidRemovalTimeoutHelper"]"
+                                     Min="0"
+                                     Max="3600"
+                                     Step="1"
+                                     Variant="Variant.Outlined" />
+                </MudItem>
+                <MudItem xs="12" md="6">
+                    <MudTextField T="string"
+                                  @bind-Value="config.Rfid.DevicePath"
+                                  Label="@L["Settings.Box.RfidDevicePathLabel"]"
+                                  HelperText="@L["Settings.Box.RfidDevicePathHelper"]"
+                                  Clearable="true"
+                                  Variant="Variant.Outlined" />
+                </MudItem>
+                <MudItem xs="6" md="2">
+                    <MudTextField T="string"
+                                  @bind-Value="config.Rfid.VendorId"
+                                  Label="@L["Settings.Box.RfidVendorIdLabel"]"
+                                  Placeholder="08ff"
+                                  Clearable="true"
+                                  Variant="Variant.Outlined" />
+                </MudItem>
+                <MudItem xs="6" md="2">
+                    <MudTextField T="string"
+                                  @bind-Value="config.Rfid.ProductId"
+                                  Label="@L["Settings.Box.RfidProductIdLabel"]"
+                                  Placeholder="0009"
+                                  Clearable="true"
+                                  Variant="Variant.Outlined" />
+                </MudItem>
+                <MudItem xs="12" md="2">
+                    <MudNumericField T="int"
+                                     @bind-Value="config.Rfid.BaudRate"
+                                     Label="@L["Settings.Box.RfidBaudRateLabel"]"
+                                     Min="1200"
+                                     Max="921600"
+                                     Disabled="@(config.Rfid.Reader is not ("auto" or "usb-serial"))"
+                                     Variant="Variant.Outlined" />
+                </MudItem>
+            </MudGrid>
+        </MudCardContent>
+    </MudCard>
+</BoxConfigSectionShell>

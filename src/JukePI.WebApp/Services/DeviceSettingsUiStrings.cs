@@ -8,6 +8,12 @@ public static class DeviceSettingsUiStrings
     public const string PageHeading = "Einstellungen";
     public const string NavAriaLabel = "Einstellungen-Navigation";
     public const string NavBoxSettings = "Box-Einstellungen";
+    public const string NavGeneralGroup = "Allgemein";
+    public const string NavPlayback = "Wiedergabe";
+    public const string NavBedtime = "Schlafenszeit";
+    public const string NavDisplay = "Anzeige & Sprache";
+    public const string NavRfid = "RFID";
+    public const string NavOther = "Sonstiges";
     public const string NavSleepTrainer = "Schlaftrainer & Nachtlicht";
     public const string NavSpotify = "Spotify";
     public const string NavBackgrounds = "Hintergrundbilder";

@@ -1,0 +1,59 @@
+@page "/settings/bedtime"
+@attribute [Authorize]
+@inject IHouseholdContext HouseholdContext
+@inject ILocalizer L
+
+<BoxConfigSectionShell SectionTitle="@L["Settings.NavBedtime"]" Context="config">
+    <MudCard Elevation="0" Style="border: 1px solid #2E374A;">
+        <MudCardHeader>
+            <CardHeaderAvatar>
+                <MudIcon Icon="@Icons.Material.Rounded.Bedtime" Color="Color.Secondary" />
+            </CardHeaderAvatar>
+            <CardHeaderContent>
+                <MudText Typo="Typo.h6">@L["Settings.Box.UsageLimitsTitle"]</MudText>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Settings.Box.UsageLimitsSubtitle"]</MudText>
+            </CardHeaderContent>
+        </MudCardHeader>
+        <MudCardContent>
+            <MudStack Spacing="2">
+                <MudSwitch @bind-Value="config.UsageLimits.Enabled"
+                           Color="Color.Secondary"
+                           Label="@L["Settings.Box.UsageLimitsEnabled"]" />
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" sm="6">
+                        <MudTimePicker Time="@BoxConfigSectionShell.ParseTimeSpan(config.UsageLimits.MorningStart)"
+                                       TimeChanged="@(t => config.UsageLimits.MorningStart = BoxConfigSectionShell.FormatTimeSpan(t, config.UsageLimits.MorningStart))"
+                                       Label="@L["Settings.Box.MorningStart"]"
+                                       AmPm="@HouseholdContext.Is12Hour"
+                                       Disabled="@(!config.UsageLimits.Enabled)"
+                                       Variant="Variant.Outlined" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudTimePicker Time="@BoxConfigSectionShell.ParseTimeSpan(config.UsageLimits.EveningEnd)"
+                                       TimeChanged="@(t => config.UsageLimits.EveningEnd = BoxConfigSectionShell.FormatTimeSpan(t, config.UsageLimits.EveningEnd))"
+                                       Label="@L["Settings.Box.EveningEnd"]"
+                                       AmPm="@HouseholdContext.Is12Hour"
+                                       Disabled="@(!config.UsageLimits.Enabled)"
+                                       Variant="Variant.Outlined" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudTimePicker Time="@BoxConfigSectionShell.ParseTimeSpan(config.UsageLimits.WeekendMorningStart)"
+                                       TimeChanged="@(t => config.UsageLimits.WeekendMorningStart = BoxConfigSectionShell.FormatTimeSpan(t, config.UsageLimits.WeekendMorningStart))"
+                                       Label="@L["Settings.Box.WeekendMorningStart"]"
+                                       AmPm="@HouseholdContext.Is12Hour"
+                                       Disabled="@(!config.UsageLimits.Enabled)"
+                                       Variant="Variant.Outlined" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudTimePicker Time="@BoxConfigSectionShell.ParseTimeSpan(config.UsageLimits.WeekendEveningEnd)"
+                                       TimeChanged="@(t => config.UsageLimits.WeekendEveningEnd = BoxConfigSectionShell.FormatTimeSpan(t, config.UsageLimits.WeekendEveningEnd))"
+                                       Label="@L["Settings.Box.WeekendEveningEnd"]"
+                                       AmPm="@HouseholdContext.Is12Hour"
+                                       Disabled="@(!config.UsageLimits.Enabled)"
+                                       Variant="Variant.Outlined" />
+                    </MudItem>
+                </MudGrid>
+            </MudStack>
+        </MudCardContent>
+    </MudCard>
+</BoxConfigSectionShell>

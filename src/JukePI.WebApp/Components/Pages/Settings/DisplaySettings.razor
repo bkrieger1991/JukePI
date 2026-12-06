@@ -1,0 +1,73 @@
+@page "/settings/display"
+@attribute [Authorize]
+@inject IHouseholdContext HouseholdContext
+@inject ILocalizer L
+
+<BoxConfigSectionShell SectionTitle="@L["Settings.NavDisplay"]" Context="config">
+    <MudCard Elevation="0" Style="border: 1px solid #2E374A;">
+        <MudCardHeader>
+            <CardHeaderAvatar>
+                <MudIcon Icon="@Icons.Material.Rounded.DisplaySettings" Color="Color.Info" />
+            </CardHeaderAvatar>
+            <CardHeaderContent>
+                <MudText Typo="Typo.h6">@L["Settings.Box.DisplayAndLocaleTitle"]</MudText>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Settings.Box.DisplayAndLocaleSubtitle"]</MudText>
+            </CardHeaderContent>
+        </MudCardHeader>
+        <MudCardContent>
+            <MudStack Spacing="2">
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" sm="6">
+                        <MudSelect T="string"
+                                   @bind-Value="config.Ui.Language"
+                                   Label="@L["Settings.Box.LanguageLabel"]"
+                                   Variant="Variant.Outlined">
+                            @foreach (var lang in SupportedLanguages.All)
+                            {
+                                <MudSelectItem T="string" Value="@lang.Code">@lang.NativeName (@lang.Code.ToUpperInvariant())</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudSelect T="string"
+                                   @bind-Value="config.Ui.TimeFormat"
+                                   Label="@L["Settings.Box.TimeFormatLabel"]"
+                                   Variant="Variant.Outlined">
+                            <MudSelectItem T="string" Value="@TimeFormatMode.Hour24">@L["Common.TimeFormat24h"]</MudSelectItem>
+                            <MudSelectItem T="string" Value="@TimeFormatMode.Hour12">@L["Common.TimeFormat12h"]</MudSelectItem>
+                        </MudSelect>
+                    </MudItem>
+                </MudGrid>
+                <MudSwitch @bind-Value="config.Display.SleepModeEnabled"
+                           Color="Color.Primary"
+                           Label="@L["Settings.Box.SleepModeEnabled"]" />
+                <MudSwitch @bind-Value="config.Display.AmbientUiEnabled"
+                           Color="Color.Primary"
+                           Label="@L["Settings.Box.AmbientUiEnabled"]" />
+                <MudNumericField T="int"
+                                 @bind-Value="config.Display.IdleTimeoutSeconds"
+                                 Label="@L["Settings.Box.IdleTimeoutLabel"]"
+                                 Min="10"
+                                 Max="3600"
+                                 Disabled="@(!config.Display.SleepModeEnabled)"
+                                 Variant="Variant.Outlined" />
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" sm="6">
+                        <MudTimePicker Time="@BoxConfigSectionShell.ParseTimeSpan(config.Display.DayMascotStart)"
+                                       TimeChanged="@(t => config.Display.DayMascotStart = BoxConfigSectionShell.FormatTimeSpan(t, config.Display.DayMascotStart))"
+                                       Label="@L["Settings.Box.DayMascotStart"]"
+                                       AmPm="@HouseholdContext.Is12Hour"
+                                       Variant="Variant.Outlined" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudTimePicker Time="@BoxConfigSectionShell.ParseTimeSpan(config.Display.DayMascotEnd)"
+                                       TimeChanged="@(t => config.Display.DayMascotEnd = BoxConfigSectionShell.FormatTimeSpan(t, config.Display.DayMascotEnd))"
+                                       Label="@L["Settings.Box.DayMascotEnd"]"
+                                       AmPm="@HouseholdContext.Is12Hour"
+                                       Variant="Variant.Outlined" />
+                    </MudItem>
+                </MudGrid>
+            </MudStack>
+        </MudCardContent>
+    </MudCard>
+</BoxConfigSectionShell>

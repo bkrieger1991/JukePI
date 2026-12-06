@@ -1,0 +1,98 @@
+@page "/settings/other"
+@attribute [Authorize]
+@inject ILocalizer L
+
+<BoxConfigSectionShell SectionTitle="@L["Settings.NavOther"]" Context="config">
+    <MudGrid Spacing="3">
+        @* Webradio *@
+        <MudItem xs="12" md="6">
+            <MudCard Elevation="0" Style="border: 1px solid #2E374A; height: 100%;">
+                <MudCardHeader>
+                    <CardHeaderAvatar>
+                        <MudIcon Icon="@Icons.Material.Rounded.Radio" Color="Color.Tertiary" />
+                    </CardHeaderAvatar>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">@L["Settings.Box.RadioCardTitle"]</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Settings.Box.RadioCardSubtitle"]</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <MudStack Spacing="2">
+                        <MudSwitch @bind-Value="config.Radio.Enabled"
+                                   Color="Color.Tertiary"
+                                   Label="@L["Settings.Box.RadioEnabled"]" />
+                        <MudGrid Spacing="2">
+                            <MudItem xs="4">
+                                <MudNumericField T="int"
+                                                 @bind-Value="config.Radio.ReconnectAttempts"
+                                                 Label="@L["Settings.Box.RadioReconnectAttempts"]"
+                                                 Min="0"
+                                                 Max="10"
+                                                 Variant="Variant.Outlined" />
+                            </MudItem>
+                            <MudItem xs="4">
+                                <MudNumericField T="int"
+                                                 @bind-Value="config.Radio.ReconnectDelaySeconds"
+                                                 Label="@L["Settings.Box.RadioReconnectDelay"]"
+                                                 Min="1"
+                                                 Max="30"
+                                                 Variant="Variant.Outlined" />
+                            </MudItem>
+                            <MudItem xs="4">
+                                <MudNumericField T="int"
+                                                 @bind-Value="config.Radio.ConnectTimeoutSeconds"
+                                                 Label="@L["Settings.Box.RadioConnectTimeout"]"
+                                                 Min="2"
+                                                 Max="60"
+                                                 Variant="Variant.Outlined" />
+                            </MudItem>
+                        </MudGrid>
+                    </MudStack>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        @* Durchsagen *@
+        <MudItem xs="12" md="6">
+            <MudCard Elevation="0" Style="border: 1px solid #2E374A; height: 100%;">
+                <MudCardHeader>
+                    <CardHeaderAvatar>
+                        <MudIcon Icon="@Icons.Material.Rounded.RecordVoiceOver" Color="Color.Warning" />
+                    </CardHeaderAvatar>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">@L["Settings.Box.AnnouncementsTitle"]</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Settings.Box.AnnouncementsSubtitle"]</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <MudStack Spacing="2">
+                        <MudSwitch @bind-Value="config.Announcement.Enabled"
+                                   Color="Color.Warning"
+                                   Label="@L["Settings.Box.AnnouncementsEnabled"]" />
+                        <MudSwitch @bind-Value="config.Announcement.ChimeEnabled"
+                                   Color="Color.Primary"
+                                   Label="@L["Settings.Box.ChimeEnabled"]" />
+                        <MudGrid Spacing="2">
+                            <MudItem xs="6">
+                                <MudNumericField T="int"
+                                                 @bind-Value="config.Announcement.MinVolume"
+                                                 Label="@L["Settings.Box.MinVolumeLabel"]"
+                                                 Min="0"
+                                                 Max="100"
+                                                 Variant="Variant.Outlined" />
+                            </MudItem>
+                            <MudItem xs="6">
+                                <MudNumericField T="int"
+                                                 @bind-Value="config.Announcement.DisplayHoldSeconds"
+                                                 Label="@L["Settings.Box.DisplayHoldSecondsLabel"]"
+                                                 Min="1"
+                                                 Max="60"
+                                                 Variant="Variant.Outlined" />
+                            </MudItem>
+                        </MudGrid>
+                    </MudStack>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+    </MudGrid>
+</BoxConfigSectionShell>

@@ -94,9 +94,14 @@ public sealed class TileToggleSettingsTests : IClassFixture<WebAppIntegrationTes
 
     [Theory]
     [InlineData("/settings", "Lautstärke")]
+    [InlineData("/settings/playback", "Lautstärkeausgleich")]
+    [InlineData("/settings/bedtime", "Schlafenszeit aktivieren")]
     [InlineData("/settings/sleep-trainer", "Schlaftrainer")]
+    [InlineData("/settings/display", "Anzeige, Sprache & Bedienung")]
     [InlineData("/settings/spotify", "Spotify-Streaming")]
     [InlineData("/settings/backgrounds", "Hintergrundbilder")]
+    [InlineData("/settings/rfid", "RFID-Leser")]
+    [InlineData("/settings/other", "Webradio")]
     [InlineData("/settings/device", "Software-Update")]
     [InlineData("/settings/household", "Cloud-Speicher")]
     [InlineData("/settings/importer", "API-Tokens")]
@@ -129,8 +134,14 @@ public sealed class TileToggleSettingsTests : IClassFixture<WebAppIntegrationTes
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
         var html = WebUtility.HtmlDecode(await resp.Content.ReadAsStringAsync());
 
-        // Every settings subpage renders the left vertical navigation menu
+        // Every settings subpage renders the grouped left vertical navigation menu
         Assert.Contains(DeviceSettingsUiStrings.NavBoxSettings, html);
+        Assert.Contains(DeviceSettingsUiStrings.NavGeneralGroup, html);
+        Assert.Contains(DeviceSettingsUiStrings.NavPlayback, html);
+        Assert.Contains(DeviceSettingsUiStrings.NavBedtime, html);
+        Assert.Contains(DeviceSettingsUiStrings.NavDisplay, html);
+        Assert.Contains(DeviceSettingsUiStrings.NavRfid, html);
+        Assert.Contains(DeviceSettingsUiStrings.NavOther, html);
         Assert.Contains(DeviceSettingsUiStrings.NavBackgrounds, html);
         Assert.Contains(DeviceSettingsUiStrings.NavDevice, html);
         Assert.Contains(DeviceSettingsUiStrings.NavHousehold, html);
@@ -170,7 +181,7 @@ public sealed class TileToggleSettingsTests : IClassFixture<WebAppIntegrationTes
         client.DefaultRequestHeaders.Add("X-Test-User-Sub", sub);
         client.DefaultRequestHeaders.Add("X-Test-User-Name", "Mama");
 
-        var resp = await client.GetAsync("/settings");
+        var resp = await client.GetAsync("/settings/rfid");
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
         var html = WebUtility.HtmlDecode(await resp.Content.ReadAsStringAsync());
         Assert.Contains(DeviceSettingsUiStrings.RfidCardTitle, html);

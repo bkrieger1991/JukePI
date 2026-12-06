@@ -1,0 +1,177 @@
+@page "/settings"
+@page "/settings/box"
+@page "/settings/playback"
+@attribute [Authorize]
+@inject ILocalizer L
+
+<BoxConfigSectionShell SectionTitle="@L["Settings.NavPlayback"]" Context="config">
+    <MudGrid Spacing="3">
+        @* Lautstärke & Wiedergabe *@
+        <MudItem xs="12" md="6">
+            <MudCard Elevation="0" Style="border: 1px solid #2E374A; height: 100%;">
+                <MudCardHeader>
+                    <CardHeaderAvatar>
+                        <MudIcon Icon="@Icons.Material.Rounded.VolumeUp" Color="Color.Primary" />
+                    </CardHeaderAvatar>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">@L["Settings.Box.VolumeCardTitle"]</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Settings.Box.VolumeCardSubtitle"]</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <MudStack Spacing="3">
+                        <div>
+                            <div class="d-flex justify-space-between">
+                                <MudText Typo="Typo.body2">@L["Settings.Box.MaxHardwareLimitLabel"]</MudText>
+                                <MudText Typo="Typo.body2" Color="Color.Primary"><strong>@config.Volume.MaxHardwareLimit %</strong></MudText>
+                            </div>
+                            <MudSlider T="int" @bind-Value="config.Volume.MaxHardwareLimit" Min="10" Max="100" Step="1" Color="Color.Primary" />
+                        </div>
+                        <div>
+                            <div class="d-flex justify-space-between">
+                                <MudText Typo="Typo.body2">@L["Settings.Box.StartupVolumeLabel"]</MudText>
+                                <MudText Typo="Typo.body2"><strong>@config.Volume.StartupVolume %</strong></MudText>
+                            </div>
+                            <MudSlider T="int" @bind-Value="config.Volume.StartupVolume" Min="0" Max="100" Step="1" Color="Color.Secondary" />
+                        </div>
+                        <MudGrid Spacing="2">
+                            <MudItem xs="6">
+                                <MudNumericField T="int"
+                                                 @bind-Value="config.Playback.GracePeriodSeconds"
+                                                 Label="@L["Settings.Box.GracePeriodLabel"]"
+                                                 Min="1"
+                                                 Max="300"
+                                                 Disabled="@(!config.Ui.TilesEnabled)"
+                                                 Variant="Variant.Outlined" />
+                            </MudItem>
+                            <MudItem xs="6">
+                                <MudNumericField T="int"
+                                                 @bind-Value="config.Playback.SeekStepSeconds"
+                                                 Label="@L["Settings.Box.SeekStepLabel"]"
+                                                 Min="1"
+                                                 Max="120"
+                                                 Variant="Variant.Outlined" />
+                            </MudItem>
+                        </MudGrid>
+                        <div>
+                            <MudSwitch @bind-Value="config.Ui.TilesEnabled"
+                                       Color="Color.Primary"
+                                       Label="@L["Settings.Box.TilesEnabledSwitchLabel"]" />
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                @L["Settings.Box.TilesEnabledHelperText"]
+                            </MudText>
+                        </div>
+                    </MudStack>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        @* Lautstärkeausgleich & Übertragung *@
+        <MudItem xs="12" md="6">
+            <MudCard Elevation="0" Style="border: 1px solid #2E374A; height: 100%;">
+                <MudCardHeader>
+                    <CardHeaderAvatar>
+                        <MudIcon Icon="@Icons.Material.Rounded.GraphicEq" Color="Color.Primary" />
+                    </CardHeaderAvatar>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">@L["Settings.Box.NormalizationCardTitle"]</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Settings.Box.NormalizationCardSubtitle"]</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <MudStack Spacing="2">
+                        <MudSwitch @bind-Value="config.AudioNormalization.Enabled"
+                                   Color="Color.Primary"
+                                   Label="@L["Settings.Box.NormalizationEnabled"]" />
+                        <MudGrid Spacing="2">
+                            <MudItem xs="6">
+                                <MudSelect T="string"
+                                           @bind-Value="config.AudioNormalization.Mode"
+                                           Label="@L["Settings.Box.NormalizationModeLabel"]"
+                                           Variant="Variant.Outlined">
+                                    <MudSelectItem T="string" Value="@("album")">@L["Settings.Box.NormalizationModeAlbum"]</MudSelectItem>
+                                    <MudSelectItem T="string" Value="@("track")">@L["Settings.Box.NormalizationModeTrack"]</MudSelectItem>
+                                </MudSelect>
+                            </MudItem>
+                            <MudItem xs="6">
+                                <MudNumericField T="double"
+                                                 @bind-Value="config.AudioNormalization.TargetLufs"
+                                                 Label="@L["Settings.Box.TargetLufsLabel"]"
+                                                 Min="-30"
+                                                 Max="-8"
+                                                 Step="0.5"
+                                                 Variant="Variant.Outlined" />
+                            </MudItem>
+                            <MudItem xs="6">
+                                <MudNumericField T="double"
+                                                 @bind-Value="config.AudioNormalization.PreampDb"
+                                                 Label="@L["Settings.Box.PreampDbLabel"]"
+                                                 Min="-15"
+                                                 Max="15"
+                                                 Step="0.5"
+                                                 Variant="Variant.Outlined" />
+                            </MudItem>
+                            <MudItem xs="6">
+                                <MudNumericField T="double"
+                                                 @bind-Value="config.AudioNormalization.UntaggedFallbackDb"
+                                                 Label="@L["Settings.Box.UntaggedFallbackDbLabel"]"
+                                                 Min="-15"
+                                                 Max="15"
+                                                 Step="0.5"
+                                                 Variant="Variant.Outlined" />
+                            </MudItem>
+                        </MudGrid>
+                        <MudSwitch @bind-Value="config.AudioNormalization.RadioLevelingEnabled"
+                                   Color="Color.Primary"
+                                   Label="@L["Settings.Box.RadioLevelingEnabled"]" />
+                        <MudGrid Spacing="2">
+                            <MudItem xs="6">
+                                <MudNumericField T="double"
+                                                 @bind-Value="config.AudioNormalization.RadioGainDb"
+                                                 Label="@L["Settings.Box.RadioGainDbLabel"]"
+                                                 Min="-15"
+                                                 Max="6"
+                                                 Step="0.5"
+                                                 Variant="Variant.Outlined" />
+                            </MudItem>
+                            <MudItem xs="6" Class="d-flex align-center">
+                                <MudSwitch @bind-Value="config.AudioNormalization.PreventClipping"
+                                           Color="Color.Primary"
+                                           Label="@L["Settings.Box.PreventClipping"]" />
+                            </MudItem>
+                        </MudGrid>
+
+                        <MudDivider Class="my-2" />
+                        <MudText Typo="Typo.subtitle2">@L["Settings.Box.CloudSectionHeading"]</MudText>
+                        <MudGrid Spacing="2">
+                            <MudItem xs="4">
+                                <MudNumericField T="int"
+                                                 @bind-Value="config.Cloud.HeartbeatIntervalSeconds"
+                                                 Label="@L["Settings.Box.HeartbeatIntervalLabel"]"
+                                                 Min="5"
+                                                 Max="300"
+                                                 Variant="Variant.Outlined" />
+                            </MudItem>
+                            <MudItem xs="4">
+                                <MudNumericField T="int"
+                                                 @bind-Value="config.Cloud.MaxDownloadRateKbps"
+                                                 Label="@L["Settings.Box.MaxDownloadRateLabel"]"
+                                                 Min="0"
+                                                 Max="100000"
+                                                 Variant="Variant.Outlined" />
+                            </MudItem>
+                            <MudItem xs="4">
+                                <MudNumericField T="int"
+                                                 @bind-Value="config.Cloud.MinFreeDiskMb"
+                                                 Label="@L["Settings.Box.MinFreeDiskLabel"]"
+                                                 Min="50"
+                                                 Max="50000"
+                                                 Variant="Variant.Outlined" />
+                            </MudItem>
+                        </MudGrid>
+                    </MudStack>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+    </MudGrid>
+</BoxConfigSectionShell>
