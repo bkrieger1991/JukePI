@@ -7,6 +7,11 @@ Thank you for your interest in contributing to JukePI! Please follow the guideli
 - [.NET 10 SDK](https://dotnet.microsoft.com/) (or newer preview SDK supporting `net10.0`)
 - Docker Desktop / Engine (for testing `Dockerfile` and `docker-compose.yml` changes)
 - Windows (optional): only required to build/test `src/JukePI.DesktopImporter` (`.NET 10` WPF)
+  - External media tools (`yt-dlp.exe`, `ffmpeg.exe`, `ffprobe.exe`, `deno.exe`) are not committed to Git. To fetch them locally into `src/JukePI.DesktopImporter/resources/bin/` (matching CI release builds), run:
+    ```powershell
+    .\scripts\fetch-desktop-media-tools.ps1
+    ```
+    *(Alternatively, `BinaryLocator` also detects `yt-dlp`, `ffmpeg`, `ffprobe`, and `deno` if they are installed on your system `PATH` or via `winget`.)*
 
 ## Running the Test Suites
 

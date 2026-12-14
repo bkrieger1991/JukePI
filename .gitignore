@@ -113,6 +113,5 @@ pi-bundle/
 **/storage/
 TestResults/
 
-!src/JukePI.DesktopImporter/resources/bin/
-src/JukePI.DesktopImporter/resources/bin/*
-!src/JukePI.DesktopImporter/resources/bin/yt-dlp.exe
+# Desktop Media-Importer external binaries (fetched via scripts/fetch-desktop-media-tools.ps1 or CI)
+src/JukePI.DesktopImporter/resources/bin/
