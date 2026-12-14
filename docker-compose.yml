@@ -1,64 +1,39 @@
-services:
-  # Optional PostgreSQL 16 service (--profile postgres or --profile local-db).
-  # By default, JukePI uses embedded SQLite stored in /data/jukepi.db.
-  # To use PostgreSQL instead, set Database__Provider=Postgres and ConnectionStrings__Default in .env.
-  postgres:
-    image: postgres:16-alpine
-    profiles: ["postgres", "local-db"]
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB:-jukepi}
-      POSTGRES_USER: ${POSTGRES_USER:-jukepi}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
-    volumes:
-      - pg_data:/var/lib/postgresql/data
-    ports:
-      - "127.0.0.1:5432:5432"
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-jukepi} -d ${POSTGRES_DB:-jukepi}"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
+# =============================================================================
+# JukePI — Minimal DIY Docker Compose Setup (SQLite + Local Accounts)
+# =============================================================================
+# Quick Start:
+#   cp .env.example .env
+#   docker compose up -d
+#
+# Everything works out of the box with zero external dependencies:
+#   - Embedded SQLite database persisted in the `jukepi_data` volume (/data)
+#   - Built-in local parent accounts (first-run setup wizard at /setup)
+#
+# Need PostgreSQL, OIDC (Keycloak/Authentik/Pocket ID), reverse-proxy binding,
+# or advanced quotas? See `docker-compose.full.yml` and `.env.full.example`.
+# =============================================================================
 
+services:
   web:
+    # Builds locally from this repository. To pull a prebuilt image instead,
+    # comment out `build:` and uncomment `image:` below.
     build:
       context: .
       dockerfile: Dockerfile
+    # image: ghcr.io/bkrieger1991/jukepi:latest
     restart: unless-stopped
     environment:
-      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
-      Database__Provider: ${Database__Provider:-Sqlite}
-      ConnectionStrings__Default: ${ConnectionStrings__Default:-Data Source=/data/jukepi.db}
-      Database__AutoMigrate: ${Database__AutoMigrate:-true}
-      Database__SqliteBusyTimeoutMs: ${Database__SqliteBusyTimeoutMs:-5000}
-      Cloud__PublicBaseUrl: ${Cloud__PublicBaseUrl:-https://jukepi.example.com}
-      Auth__Mode: ${Auth__Mode:-Local}
-      Auth__Local__AllowRegistration: ${Auth__Local__AllowRegistration:-false}
-      Auth__Local__MinPasswordLength: ${Auth__Local__MinPasswordLength:-8}
-      Auth__Local__MaxFailedLoginAttempts: ${Auth__Local__MaxFailedLoginAttempts:-5}
-      Auth__Local__LockoutMinutes: ${Auth__Local__LockoutMinutes:-15}
-      Auth__Local__EmergencyResetEmail: ${Auth__Local__EmergencyResetEmail:-}
-      Auth__Local__EmergencyResetPassword: ${Auth__Local__EmergencyResetPassword:-}
-      Auth__Oidc__Authority: ${Auth__Oidc__Authority:-}
-      Auth__Oidc__ClientId: ${Auth__Oidc__ClientId:-}
-      Auth__Oidc__ClientSecret: ${Auth__Oidc__ClientSecret:-}
-      Auth__Oidc__Scopes: ${Auth__Oidc__Scopes:-openid profile email}
-      Auth__Oidc__RequireHttpsMetadata: ${Auth__Oidc__RequireHttpsMetadata:-true}
-      Auth__Oidc__MetadataAddress: ${Auth__Oidc__MetadataAddress:-}
-      Storage__RootPath: /data/storage
-      Storage__DataProtectionKeysPath: /data/dpkeys
-      Storage__DefaultQuotaBytes: ${Storage__DefaultQuotaBytes:-5368709120}
-      Media__FfmpegPath: ${Media__FfmpegPath:-ffmpeg}
-      Media__FfprobePath: ${Media__FfprobePath:-ffprobe}
-      Setup__TokenTtlMinutes: ${Setup__TokenTtlMinutes:-60}
-      Setup__MaxActiveTokensPerHousehold: ${Setup__MaxActiveTokensPerHousehold:-5}
+      # URL used by the Raspberry Pi and browser to reach this server.
+      # For home LAN testing, use your server's IP (e.g. http://192.168.178.10:8080)
+      # or your reverse-proxy domain (e.g. https://jukepi.example.com).
+      Cloud__PublicBaseUrl: ${Cloud__PublicBaseUrl:-http://localhost:8080}
+      # Generous DIY default: 20 GiB per household (21474836480 bytes)
+      Storage__DefaultQuotaBytes: ${Storage__DefaultQuotaBytes:-21474836480}
     volumes:
       - jukepi_data:/data
     ports:
-      - "127.0.0.1:${WEB_HTTP_PORT:-8080}:8080"
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+      # Accessible on your local network so phones and your Raspberry Pi can connect.
+      - "${WEB_HTTP_PORT:-8080}:8080"
 
 volumes:
-  pg_data:
   jukepi_data:

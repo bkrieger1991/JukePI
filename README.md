@@ -1,70 +1,137 @@
+<div align="center">
+
+![JukePI](docs/screenshots/jukepi.jpg)
+
 # JukePI
 
-**Self-hosted kids' audio jukebox ecosystem for Raspberry Pi & Cloud.**
+**A friendly, self-hosted kids' audio jukebox for Raspberry Pi & Docker.**
 
-JukePI turns a Raspberry Pi with a 5-inch (`800×480`) touchscreen into an offline-capable, parent-managed audio appliance — with optional RFID/NFC tiles *or* touch-only library browsing, multi-household cloud management, sleep trainer, sleep timer, voice announcements, and optional Spotify streaming tiles.
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![.NET 10](https://img.shields.io/badge/.NET-10-512BD4.svg)](https://dotnet.microsoft.com/)
+[![Platform: Raspberry Pi](https://img.shields.io/badge/Platform-Raspberry%20Pi%20OS%2064--bit-C51A4A.svg)](https://www.raspberrypi.com/)
+[![Languages: EN / DE](https://img.shields.io/badge/UI%20Languages-English%20%7C%20Deutsch-2ea44f.svg)](#features)
 
-> **Language Note:** All source code, technical documentation, and commit messages are written in **English**. The end-user interfaces (Raspberry Pi touchscreen UI, Cloud WebApp, and Windows Desktop Media-Importer) are localized in **German**.
+[What is JukePI?](#what-is-jukepi) · [Screenshots](#screenshots) · [Quick Start](#quick-start) · [Hardware List](#hardware-bill-of-materials) · [Documentation](#documentation)
+
+</div>
 
 ---
 
-## Architecture at a Glance
+## What is JukePI?
 
-1. **Raspberry Pi Appliance (`src/JukePI.Pi/`):**
-   - Self-contained `.NET 10` + Avalonia (`linux-arm64`) kiosk UI (`800×480`), headless `mpv` IPC playback with ReplayGain 2.0 (`-18.0 LUFS`), hardware volume cap protection, and offline local cache under `/var/lib/jukepi`.
-   - **Two Playback Modes:** Classic RFID/NFC **Tile Mode** (place a card to play, remove for grace-period pause) *or* **Touch Library Browser** (`ui.tiles_enabled = false`, filterable by Albums / Audiobooks / Radio / Spotify).
-   - **RFID Support:** MFRC522 SPI readers and plug-and-play USB RFID readers (HID keyboard wedge & USB-serial).
-   - **Bedtime & Family Features:** Sleep Timer with gentle 60 s volume fade, Sleep Trainer / OK-to-Wake traffic light & night light, offline alarms, and parent announcements (chime default `chime_only`, optional Piper TTS offline voice).
-   - **Optional Spotify Streaming Tiles:** Driven by an isolated external `go-librespot` daemon (disabled by default; Spotify Premium required).
-   - **Atomic OTA & On-Demand Component Provisioning:** SHA-256 verified bundle swaps plus idempotent post-update migration scripts (`scripts/ota-migrations/`).
+**JukePI** turns a Raspberry Pi and a 5-inch touchscreen into a kid-proof, offline-capable audio player — built for music, audiobooks, radio plays, and bedtime routines, without subscriptions or proprietary figurines.
 
-2. **Cloud WebApp (`src/JukePI.WebApp/`):**
-   - `.NET 10` ASP.NET Core + Blazor InteractiveServer + MudBlazor dark-theme portal.
-   - **Zero-dependency defaults:** Embedded **SQLite** database + built-in **Local Accounts** (first-run `/setup` wizard, invite links, PBKDF2 password hashing, lockout/rate limiting). Optional **PostgreSQL 16** and **OIDC** (Keycloak, Authentik, Pocket ID, etc.) supported out of the box.
-   - Parent dashboard (Play/Pause, Sleep Timer, Volume & Hardware Limit, Live Track/Battery/Sync status), multi-household tenant isolation, QR/one-click Pi provisioning (`/pair`), Android Web NFC writer, MP3/M4B upload & ReplayGain normalization, Web Radio & Spotify tile builders, and household backup ZIP export.
+Kids control playback by placing **RFID/NFC cards, stickers, or figures** onto the box — or simply tapping album covers on the **touchscreen library**. Meanwhile, parents manage everything comfortably from their phone or laptop via a **self-hosted web app**: upload MP3/M4B audiobooks, cap the maximum speaker volume, start a gentle bedtime sleep timer, set an OK-to-Wake sleep trainer light, or send a quick voice announcement to the kids' room (*"Dinner is ready!"*).
 
-3. **Desktop Media-Importer (`src/JukePI.DesktopImporter/`):**
-   - Optional Windows WPF tool to fetch media locally on a home PC, normalize audio with ReplayGain 2.0, and upload chunked albums straight into the Cloud household library.
+All audio is cached locally on the Raspberry Pi, so once synced, **JukePI works reliably even without Wi-Fi** (perfect for road trips or offline bedrooms).
+
+### Features
+
+- **Two Kid-Friendly Modes:** Classic **RFID/NFC Tile Mode** (place a card to play, lift to pause) *or* **Touch Library Browser** (tap covers, filter by Albums, Audiobooks, Radio, or Spotify).
+- **Zero-Hassle Self-Hosting:** Runs in a single Docker container with an embedded **SQLite** database and built-in **local accounts** — no external database or identity provider needed. (Optional **PostgreSQL 16** and **OIDC** like Keycloak/Authentik/Pocket ID are built in.)
+- **Parent Web Dashboard:** Remote Play/Pause, Sleep Timer with 60 s fade-out, hardware volume cap, live track & Wi-Fi status, multi-household support, and one-click backup ZIP export.
+- **Bedtime & Daily Routines:** Built-in **Sleep Trainer** (OK-to-Wake traffic light & night light), offline alarms, and parent announcements (chime by default, optional offline **Piper TTS** voice).
+- **Audio Quality Built In:** Automatic **ReplayGain 2.0** (`-18.0 LUFS`) loudness normalization and M4B audiobook chapter splitting.
+- **Optional Spotify Tiles:** Stream Spotify albums or playlists via an isolated `go-librespot` daemon (opt-in; requires Spotify Premium).
+- **Bilingual UI (English & German):** The Raspberry Pi touchscreen, Cloud WebApp, and Windows Desktop Media Importer all support **English** and **German**.
+
+---
+
+## Screenshots
+
+### WebApp Screenshots
+
+| Dashboard | Upload |
+| :---: | :---: |
+| ![WebApp Dashboard](docs/screenshots/webapp-dashboard.png) | ![WebApp Upload](docs/screenshots/webapp-upload.png) |
+
+| Library | Settings |
+| :---: | :---: |
+| ![WebApp Library](docs/screenshots/webapp-library.png) | ![WebApp Settings](docs/screenshots/webapp-settings.png) |
+
+### Included Raspberry Pi Screen Artwork
+
+| Boot Splash | Standby (Day) |
+| :---: | :---: |
+| ![Boot Splash](assets/splash-screen.jpg) | ![Standby Day](assets/idle-screen-day.jpg) |
+
+| Standby (Evening) | Bedtime / Locked Screen |
+| :---: | :---: |
+| ![Standby Evening](assets/idle-screen-evening.jpg) | ![Locked Screen](assets/locked-screen.jpg) |
 
 ---
 
 ## Quick Start
 
-### 1. Start the Cloud Server (Docker)
+You can have JukePI up and running in about **5 minutes** on any home server, NAS, VPS, or local PC with Docker.
+
+### 1. Start the WebApp (Minimal DIY Setup)
 
 ```bash
+git clone https://github.com/bkrieger1991/JukePI.git
+cd JukePI
+
 cp .env.example .env
-# Set Cloud__PublicBaseUrl in .env to your public URL (e.g., https://jukepi.example.com)
+# Edit .env and set Cloud__PublicBaseUrl to your server's URL:
+#   e.g. http://192.168.178.10:8080  (home LAN)
+#   or   https://jukepi.example.com  (behind a reverse proxy)
+
 docker compose up -d
 ```
 
-Open your browser at `https://jukepi.example.com` — the first-run wizard creates your initial admin user and household with zero external database or IdP setup required. See [INSTALL.md](INSTALL.md) for reverse-proxy (`Caddyfile`), PostgreSQL (`--profile postgres`), and OIDC options.
+Open **`http://localhost:8080`** (or your server IP/domain) in your browser. The first-run setup wizard (`/setup`) will guide you through creating your first parent account and household — no external database or OIDC server required.
 
-### 2. Provision a Raspberry Pi (One-Click Setup)
+> **Want PostgreSQL, OIDC, or a reverse-proxy setup?**
+> Use [`docker-compose.full.yml`](docker-compose.full.yml) together with [`.env.full.example`](.env.full.example) — every supported option is documented there with examples. See [INSTALL.md](INSTALL.md) for reverse-proxy (`Caddy` / `Nginx` / `Traefik`) tips.
 
-1. Flash **Raspberry Pi OS (Bookworm 64-bit, with desktop)** and enable SSH.
-2. In the WebApp, navigate to **Box koppeln** (`/pair`) → **„Neue Box einrichten“**, optionally toggle Piper TTS (`--with-piper`) or Spotify (`--with-spotify`), and generate the one-time setup command.
-3. SSH into the Pi and paste the generated `curl -fsSL .../api/setup/bootstrap.sh | bash -s -- ...` command.
+### 2. Provision Your Raspberry Pi (One-Click Setup)
+
+1. Flash **Raspberry Pi OS (Bookworm 64-bit, with desktop)** onto an SD card and enable SSH (e.g., via Raspberry Pi Imager).
+2. In the JukePI WebApp, open **Pair Box** (`/pair`) → **Set up a new box**, optionally toggle **Piper TTS** (`--with-piper`) or **Spotify** (`--with-spotify`), and generate your one-time setup command.
+3. SSH into your Raspberry Pi and paste the generated command:
+   ```bash
+   curl -fsSL https://your-server/api/setup/bootstrap.sh | bash -s -- --token jb_prov_... --server https://your-server
+   ```
+4. The script installs all dependencies, configures the kiosk touchscreen UI, pairs the Pi with your household, and reboots straight into JukePI.
+
+### 3. Add Music, Audiobooks & Radio
+
+- **Browser Upload:** Drag & drop MP3s or M4B audiobooks directly in the WebApp — ReplayGain normalization and chapter splitting happen automatically.
+- **Web Radio & Spotify:** Create kid-friendly radio tiles (built-in curated stations & Radio Browser search) or optional Spotify tiles.
+- **NFC/RFID Tags:** Write tags directly from your Android phone via **Web NFC** in Chrome, or scan any card on the Pi and assign it in the WebApp.
+- **Desktop Media Importer (Optional, Windows):** Download the standalone ZIP from [GitHub Releases](../../releases) to fetch, normalize, and bulk-upload albums from your PC.
 
 ---
 
 ## Hardware Bill of Materials
 
-- **Single-Board Computer:** Raspberry Pi 3B+ / 4 / 5 (64-bit) with Raspberry Pi OS Bookworm (desktop)
-- **Display:** 5-inch `800×480` touchscreen (DSI or HDMI + USB touch)
-- **Audio:** Active speaker connected via 3.5 mm jack / USB audio / HAT
-- **RFID Reader (Optional when `tiles_enabled = true`):**
-  - MFRC522 SPI module wired to SPI0, **or**
-  - USB 13.56 MHz / 125 kHz RFID reader (HID keyboard wedge or USB-serial)
-- **Tags (Optional):** NFC/RFID cards, stickers, or figures (also writable from Android Chrome via Web NFC)
+| Component | Recommendation |
+| --- | --- |
+| **Single-Board Computer** | Raspberry Pi 3B+, 4, or 5 (64-bit) with Raspberry Pi OS Bookworm (Desktop) |
+| **Display** | 5-inch `800×480` touchscreen (DSI or HDMI + USB touch) |
+| **Audio** | Active speaker via 3.5 mm jack, USB audio adapter, or I2S audio HAT |
+| **RFID Reader** *(optional)* | MFRC522 SPI module (wired to SPI0) **or** plug-and-play USB RFID reader (HID keyboard wedge / USB-serial) |
+| **Tags** *(optional)* | Standard 13.56 MHz NFC/RFID cards, stickers, or figures (writable via Android Chrome Web NFC) |
+
+> No RFID reader yet? No problem — simply disable **Tile Mode** (`tiles_enabled = false`) in the WebApp settings and use JukePI as a pure touchscreen library player!
+
+---
+
+## Architecture at a Glance
+
+JukePI is a clean, unified `.NET 10` solution split into three components:
+
+1. **Raspberry Pi Appliance (`src/JukePI.Pi/`):** Self-contained `linux-arm64` Avalonia kiosk UI (`800×480`), headless `mpv` audio playback, local offline cache (`/var/lib/jukepi`), RFID support (SPI & USB), Sleep Trainer, offline alarms, and atomic SHA-256 verified OTA updates.
+2. **Cloud WebApp (`src/JukePI.WebApp/`):** ASP.NET Core + Blazor InteractiveServer + MudBlazor dark-theme portal with SQLite/PostgreSQL storage, Local/OIDC authentication, WebSocket device control, QR/one-click Pi provisioning, and Web NFC tag writing.
+3. **Desktop Media Importer (`src/JukePI.DesktopImporter/`):** Optional Windows WPF companion app for discovering, normalizing (ReplayGain 2.0), and chunk-uploading albums into your household library.
 
 ---
 
 ## Documentation
 
-- [INSTALL.md](INSTALL.md) — Step-by-step Cloud Docker, Pi one-click & manual appliance setup, hardware wiring, and Desktop Importer guide
-- [PROJECT.md](PROJECT.md) — Complete system architecture, protocol specification, database schema, and security invariants
-- [CONTRIBUTING.md](CONTRIBUTING.md) — Local build & test workflow, coding conventions, and PR checklist
-- [SECURITY.md](SECURITY.md) — Vulnerability reporting policy and security model
-- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — Open-source component licenses and redistribution notes
-- [LICENSE](LICENSE) — MIT License
+- **[INSTALL.md](INSTALL.md)** — Detailed Docker, reverse proxy, Raspberry Pi one-click & manual setup, RFID wiring, and Desktop Importer guide
+- **[PROJECT.md](PROJECT.md)** — Full system architecture, WebSocket/HTTP protocol specification, database schema, and security model
+- **[CONTRIBUTING.md](CONTRIBUTING.md)** — Local build & test workflow, coding conventions, and PR checklist
+- **[SECURITY.md](SECURITY.md)** — Vulnerability reporting policy and security architecture
+- **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)** — Third-party open-source licenses and redistribution notices
+- **[LICENSE](LICENSE)** — MIT License

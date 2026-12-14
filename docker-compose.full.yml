@@ -1,0 +1,103 @@
+# =============================================================================
+# JukePI — Full / Production Docker Compose Example
+# =============================================================================
+# Demonstrates all supported deployment options:
+#   - Embedded SQLite (default) OR bundled/external PostgreSQL 16 (--profile postgres)
+#   - Built-in Local Accounts (default) OR external OIDC (Keycloak, Authentik, Pocket ID)
+#   - Reverse-proxy safe localhost port binding (Caddy, Nginx, Traefik, Dokploy)
+#   - Customizable storage quotas, upload limits, Pi setup tokens, and Spotify Web API
+#
+# Usage:
+#   cp .env.full.example .env
+#   # Edit .env with your domain, credentials, and desired options
+#   docker compose -f docker-compose.full.yml up -d
+#
+# With bundled PostgreSQL 16:
+#   docker compose -f docker-compose.full.yml --profile postgres up -d
+# =============================================================================
+
+services:
+  # Optional PostgreSQL 16 service (--profile postgres or --profile local-db).
+  # Only started when explicitly enabled; otherwise JukePI uses embedded SQLite.
+  postgres:
+    image: postgres:16-alpine
+    profiles: ["postgres", "local-db"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-jukepi}
+      POSTGRES_USER: ${POSTGRES_USER:-jukepi}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-jukepi} -d ${POSTGRES_DB:-jukepi}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    # image: ghcr.io/bkrieger1991/jukepi:latest
+    restart: unless-stopped
+    environment:
+      # --- Core & Public URL ---
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      Cloud__PublicBaseUrl: ${Cloud__PublicBaseUrl:-https://jukepi.example.com}
+
+      # --- Database (SQLite by default; set Provider=Postgres for PostgreSQL) ---
+      Database__Provider: ${Database__Provider:-Sqlite}
+      ConnectionStrings__Default: ${ConnectionStrings__Default:-Data Source=/data/jukepi.db}
+      Database__AutoMigrate: ${Database__AutoMigrate:-true}
+      Database__SqliteBusyTimeoutMs: ${Database__SqliteBusyTimeoutMs:-5000}
+
+      # --- Authentication (Local accounts by default; OIDC optional) ---
+      Auth__Mode: ${Auth__Mode:-Local}
+      Auth__Local__AllowRegistration: ${Auth__Local__AllowRegistration:-false}
+      Auth__Local__MinPasswordLength: ${Auth__Local__MinPasswordLength:-8}
+      Auth__Local__MaxFailedLoginAttempts: ${Auth__Local__MaxFailedLoginAttempts:-5}
+      Auth__Local__LockoutMinutes: ${Auth__Local__LockoutMinutes:-15}
+      Auth__Local__EmergencyResetEmail: ${Auth__Local__EmergencyResetEmail:-}
+      Auth__Local__EmergencyResetPassword: ${Auth__Local__EmergencyResetPassword:-}
+
+      # --- Optional OIDC (active when Auth__Mode=Oidc) ---
+      Auth__Oidc__Authority: ${Auth__Oidc__Authority:-}
+      Auth__Oidc__ClientId: ${Auth__Oidc__ClientId:-}
+      Auth__Oidc__ClientSecret: ${Auth__Oidc__ClientSecret:-}
+      Auth__Oidc__Scopes: ${Auth__Oidc__Scopes:-openid profile email}
+      Auth__Oidc__RequireHttpsMetadata: ${Auth__Oidc__RequireHttpsMetadata:-true}
+      Auth__Oidc__MetadataAddress: ${Auth__Oidc__MetadataAddress:-}
+
+      # --- Storage & Upload Limits ---
+      Storage__RootPath: /data/storage
+      Storage__DataProtectionKeysPath: /data/dpkeys
+      Storage__DefaultQuotaBytes: ${Storage__DefaultQuotaBytes:-21474836480}
+      Storage__MaxSingleFileBytes: ${Storage__MaxSingleFileBytes:-157286400}
+      Storage__MaxUploadSessionBytes: ${Storage__MaxUploadSessionBytes:-2147483648}
+
+      # --- Media Tools (browser upload ReplayGain & M4B chapter splitting) ---
+      Media__FfmpegPath: ${Media__FfmpegPath:-ffmpeg}
+      Media__FfprobePath: ${Media__FfprobePath:-ffprobe}
+
+      # --- Raspberry Pi One-Click Setup ---
+      Setup__TokenTtlMinutes: ${Setup__TokenTtlMinutes:-60}
+      Setup__MaxActiveTokensPerHousehold: ${Setup__MaxActiveTokensPerHousehold:-5}
+
+      # --- Optional Spotify Web API Metadata Enrichment (oEmbed works without keys) ---
+      Spotify__ClientId: ${Spotify__ClientId:-}
+      Spotify__ClientSecret: ${Spotify__ClientSecret:-}
+    volumes:
+      - jukepi_data:/data
+    ports:
+      # Bound to 127.0.0.1 by default for setups behind a reverse proxy (Caddy/Nginx/Traefik).
+      # Change to "${WEB_HTTP_PORT:-8080}:8080" to expose directly on your LAN.
+      - "127.0.0.1:${WEB_HTTP_PORT:-8080}:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  pg_data:
+  jukepi_data:
