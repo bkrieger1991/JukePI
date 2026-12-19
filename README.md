@@ -10,8 +10,10 @@
 [![.NET 10](https://img.shields.io/badge/.NET-10-512BD4.svg)](https://dotnet.microsoft.com/)
 [![Platform: Raspberry Pi](https://img.shields.io/badge/Platform-Raspberry%20Pi%20OS%2064--bit-C51A4A.svg)](https://www.raspberrypi.com/)
 [![Languages: EN / DE](https://img.shields.io/badge/UI%20Languages-English%20%7C%20Deutsch-2ea44f.svg)](#features)
+[![GitHub Sponsors](https://img.shields.io/badge/Sponsor-GitHub-EA4AAA?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/bkrieger1991)
+[![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20A%20Coffee-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/bennikrieger)
 
-[What is JukePI?](#what-is-jukepi) · [Screenshots](#screenshots) · [Quick Start](#quick-start) · [Hardware List](#hardware-bill-of-materials) · [Documentation](#documentation)
+[What is JukePI?](#what-is-jukepi) · [Screenshots](#screenshots) · [Quick Start](#quick-start) · [Hardware List](#hardware-bill-of-materials) · [Documentation](#documentation) · [Support](#support-the-project)
 
 </div>
 
@@ -135,3 +137,13 @@ JukePI is a clean, unified `.NET 10` solution split into three components:
 - **[SECURITY.md](SECURITY.md)** — Vulnerability reporting policy and security architecture
 - **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)** — Third-party open-source licenses and redistribution notices
 - **[LICENSE](LICENSE)** — MIT License
+
+---
+
+## Support the Project
+
+If JukePI is useful for your family and you would like to support its development, you can sponsor the project via:
+
+[![GitHub Sponsors](https://img.shields.io/badge/GitHub%20Sponsors-bkrieger1991-EA4AAA?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/bkrieger1991)
+
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-bennikrieger-FFDD00?logo=buymeacoffee&logoColor=000000)](https://buymeacoffee.com/bennikrieger)

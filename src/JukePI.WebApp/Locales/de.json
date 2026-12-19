@@ -79,7 +79,8 @@
     "Login": "Anmelden",
     "NoBoxes": "Noch keine Box gekoppelt",
     "SelectBox": "Box auswählen",
-    "StorageUsage": "Speicher: {0} / {1} ({2}%)"
+    "StorageUsage": "Speicher: {0} / {1} ({2}%)",
+    "FooterCredit": "JukePI by bkrieger1991"
   },
   "LoginPrompt": {
     "Title": "Willkommen bei JukePI",

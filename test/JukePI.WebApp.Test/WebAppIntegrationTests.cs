@@ -105,6 +105,8 @@ public sealed class WebAppIntegrationTests : IClassFixture<WebAppIntegrationTest
         Assert.Contains("Wecker", html);
         Assert.Contains("Einstellungen", html);
         Assert.Contains("5,00 GB", html);
+        Assert.Contains("https://github.com/bkrieger1991/JukePI", html);
+        Assert.Contains("JukePI by bkrieger1991", html);
 
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();

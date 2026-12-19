@@ -79,7 +79,8 @@
     "Login": "Sign in",
     "NoBoxes": "No box paired yet",
     "SelectBox": "Select box",
-    "StorageUsage": "Storage: {0} / {1} ({2}%)"
+    "StorageUsage": "Storage: {0} / {1} ({2}%)",
+    "FooterCredit": "JukePI by bkrieger1991"
   },
   "LoginPrompt": {
     "Title": "Welcome to JukePI",

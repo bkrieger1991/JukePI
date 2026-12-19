@@ -154,3 +154,19 @@ html, body {
     border-color: #2B7DE9;
     background-color: rgba(43, 125, 233, 0.12);
 }
+
+.jb-sidebar-credit {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: #94A3B8;
+    text-decoration: none;
+    font-size: 0.78rem;
+    font-weight: 500;
+    transition: color 0.15s ease;
+}
+
+.jb-sidebar-credit:hover,
+.jb-sidebar-credit:focus-visible {
+    color: #F1F5F9;
+}
